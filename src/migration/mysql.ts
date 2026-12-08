@@ -14,7 +14,7 @@ export function connect(url: string, expectedDb = 'helpdesk_pro_test') {
   return new PrismaClient({adapter: new PrismaMariaDb({
     host:u.hostname, port:Number(u.port || 3306), user:decodeURIComponent(u.username),
     password:decodeURIComponent(u.password), database:expectedDb, connectionLimit:3,
-    timezone:'+00:00', charset:'utf8mb4',
+    timezone:'+00:00', charset:'utf8mb4', allowPublicKeyRetrieval:true,
   }),log:[]});
 }
 
