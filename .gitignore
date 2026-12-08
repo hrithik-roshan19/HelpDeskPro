@@ -5,6 +5,7 @@
 *.sqlite*
 *.sql
 !**/migrations/**/migration.sql
+!prisma/seed-development.sql
 *.dump
 *.bak
 *.log

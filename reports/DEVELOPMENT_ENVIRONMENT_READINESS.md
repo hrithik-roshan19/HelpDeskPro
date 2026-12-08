@@ -1,5 +1,7 @@
 # Development environment readiness — 8 December 2026
 
+**Follow-up:** A separate npm-cached Node 24.23.0 ran successfully without replacing system Node. All declared frontend/backend/test dependencies resolved with engine-strict enabled; the lockfile records 315 installed packages (install scripts disabled in this check). TypeScript and the source preflight passed, and Prisma 7.10.1 validated the draft MySQL schema. This is install-time compatibility, not operational verification of each dependency. Project-only Git ignores were exercised in the new repository; the legacy Git findings below are unchanged.
+
 **Not ready for production migration.** Six legacy fixture suites passed; that does not establish Node/MySQL parity. Neither branch protection nor isolation of real records has been verified in the legacy folder.
 
 | Component | Observed version / actual result |

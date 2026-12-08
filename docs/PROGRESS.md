@@ -1,5 +1,7 @@
 # Phase checkpoint — 2026-12-08
 
+Phase 1 checkpoint: 55a9546. Phase 2 in progress: verified Node 24.23.0; npm engine-strict installation, locked dependencies, TypeScript check and synthetic source preflight test passed. Prisma 7.10.1 validated 31 MySQL models and generated the baseline migration; its collation was set to utf8mb4_bin to avoid case/accent folding of external IDs. No target SQL executed. The ERD documents relationships, not verified access isolation. Composite ownership rules and the legacy-to-target field mapping still require review. No live sessions, secrets or role grants were created.
+
 Phase 1: evidence collected. See the readiness report, route map, source schema and UI map. All six existing PHP fixture suites exited zero: master cache, pagination, sync diagnostics, planner rollover, sync snapshot state and Today snapshot cache. A code-only empty-data baseline loaded in both browsers. These are legacy tests, not SERN acceptance. Static inventory does not establish dynamic parity for all 38 paths.
 
 Critical rules for differential tests:

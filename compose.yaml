@@ -1,0 +1,30 @@
+name: helpdesk-sern-dev
+services:
+  db:
+    image: mysql:8.0.46
+    environment:
+      MYSQL_DATABASE: helpdesk_synthetic
+      MYSQL_USER: helpdesk_dev
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00"]
+    volumes:
+      - mysql_dev:/var/lib/mysql
+    secrets: [mysql_root, mysql_app]
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 4s
+      retries: 15
+volumes:
+  mysql_dev:
+networks:
+  private:
+    internal: true
+secrets:
+  mysql_app:
+    environment: HELPDESK_DEV_MYSQL_PASSWORD
+  mysql_root:
+    environment: HELPDESK_DEV_MYSQL_ROOT_PASSWORD

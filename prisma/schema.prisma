@@ -1,0 +1,335 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// Customer identity is not a tenant or an authorization grant.
+model Tenant {
+  id       BigInt   @id @default(autoincrement())
+  code     String   @unique @db.VarChar(64)
+  branches Branch[]
+}
+
+model Branch {
+  id               BigInt             @id @default(autoincrement())
+  tenantId         BigInt
+  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  code             String             @db.VarChar(64)
+  tickets          Ticket[]
+  customers        Customer[]
+  engineers        Engineer[]
+  grants           BranchGrant[]
+  audit            AuditEvent[]
+  externalMappings ExternalMapping[]
+  events           IntegrationEvent[]
+  streams          SyncState[]
+  settings         BranchSetting[]
+
+  @@unique([tenantId, code])
+}
+
+model Ticket {
+  id           BigInt               @id @default(autoincrement())
+  localId      String               @unique @db.VarChar(191)
+  ticketNo     String?              @db.Text
+  branchId     BigInt?
+  branch       Branch?              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  summary      String?              @db.Text
+  localStatus  String?              @db.VarChar(128)
+  fsmStatus    String?              @db.VarChar(128)
+  createdAtUtc DateTime?            @db.DateTime(3)
+  history      TicketHistory[]
+  visits       Visit[]
+  blockers     Blocker[]
+  feedback     Feedback[]
+  attachments  Attachment[]
+  plans        CallPlan[]
+  workOrders   WorkOrder[]
+  diagnostics  DiagnosticResponse[]
+  customerId   BigInt?
+  customer     Customer?            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([branchId, localStatus, createdAtUtc])
+}
+
+model TicketHistory {
+  id       BigInt   @id @default(autoincrement())
+  ticketId BigInt
+  ticket   Ticket   @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  kind     String   @db.VarChar(64)
+  atUtc    DateTime @db.DateTime(3)
+
+  @@index([ticketId, atUtc])
+}
+
+model CallPlan {
+  id          BigInt           @id @default(autoincrement())
+  ticketId    BigInt?
+  ticket      Ticket?          @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  planDate    DateTime         @db.Date
+  assignments PlanAssignment[]
+  summary     String           @db.Text
+
+  @@index([planDate, id])
+}
+
+model Visit {
+  id        BigInt   @id @default(autoincrement())
+  ticketId  BigInt
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  number    Int
+  outcome   String   @db.VarChar(128)
+  date      DateTime @db.Date
+  blockerId BigInt?
+  blocker   Blocker? @relation(fields: [blockerId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, number])
+}
+
+model Blocker {
+  id       BigInt  @id @default(autoincrement())
+  ticketId BigInt
+  ticket   Ticket  @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  reason   String  @db.VarChar(128)
+  status   String  @db.VarChar(128)
+  visits   Visit[]
+
+  @@index([ticketId, status])
+}
+
+model Attachment {
+  id         BigInt  @id @default(autoincrement())
+  ticketId   BigInt?
+  ticket     Ticket? @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  batchId    String  @db.VarChar(191)
+  storedName String  @db.Text
+
+  @@index([batchId])
+}
+
+model Feedback {
+  id             BigInt    @id @default(autoincrement())
+  ticketId       BigInt
+  ticket         Ticket    @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  tokenHash      Bytes     @unique @db.Binary(32)
+  expiresAtUtc   DateTime  @db.DateTime(3)
+  submittedAtUtc DateTime? @db.DateTime(3)
+}
+
+// Restricted import ledger. Never expose raw records through operational APIs.
+model ImportRecord {
+  source     String   @db.VarChar(64)
+  tableName  String   @db.VarChar(64)
+  sourceId   String   @db.VarChar(191)
+  recordHash Bytes    @db.Binary(32)
+  importedAt DateTime @default(now()) @db.DateTime(3)
+
+  @@id([source, tableName, sourceId])
+}
+
+model BackgroundJob {
+  id             BigInt    @id @default(autoincrement())
+  idempotencyKey String    @unique @db.VarChar(191)
+  kind           String    @db.VarChar(64)
+  status         String    @db.VarChar(32)
+  scheduledAtUtc DateTime  @db.DateTime(3)
+  leaseUntilUtc  DateTime? @db.DateTime(3)
+  leaseOwner     String?   @db.VarChar(191)
+  attempts       Int       @default(0)
+  finishedAtUtc  DateTime? @db.DateTime(3)
+
+  @@index([status, scheduledAtUtc])
+  @@index([status, leaseUntilUtc])
+}
+
+model Customer {
+  id        BigInt     @id @default(autoincrement())
+  branchId  BigInt
+  branch    Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name      String     @db.Text
+  contacts  Contact[]
+  sites     Site[]
+  contracts Contract[]
+  tickets   Ticket[]
+
+  @@index([branchId])
+}
+
+model Contact {
+  id         BigInt   @id @default(autoincrement())
+  customerId BigInt
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  name       String?  @db.Text
+  phone      String?  @db.VarChar(128)
+  email      String?  @db.Text
+}
+
+model Site {
+  id         BigInt   @id @default(autoincrement())
+  customerId BigInt
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  address    String?  @db.Text
+  assets     Asset[]
+}
+
+model Asset {
+  id     BigInt @id @default(autoincrement())
+  siteId BigInt
+  site   Site   @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  label  String @db.Text
+}
+
+model Contract {
+  id         BigInt    @id @default(autoincrement())
+  customerId BigInt
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  kind       String    @db.VarChar(32)
+  startDate  DateTime? @db.Date
+  endDate    DateTime? @db.Date
+  status     String?   @db.VarChar(64)
+}
+
+model Engineer {
+  id          BigInt           @id @default(autoincrement())
+  branchId    BigInt
+  branch      Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  displayName String           @db.Text
+  assignments PlanAssignment[]
+}
+
+model PlanAssignment {
+  planId     BigInt
+  engineerId BigInt
+  plan       CallPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  engineer   Engineer @relation(fields: [engineerId], references: [id], onDelete: Restrict)
+
+  @@id([planId, engineerId])
+}
+
+model WorkOrder {
+  id           BigInt               @id @default(autoincrement())
+  ticketId     BigInt
+  ticket       Ticket               @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  status       String?              @db.VarChar(128)
+  appointments ServiceAppointment[]
+}
+
+model ServiceAppointment {
+  id          BigInt    @id @default(autoincrement())
+  workOrderId BigInt
+  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  startUtc    DateTime? @db.DateTime(3)
+  endUtc      DateTime? @db.DateTime(3)
+  status      String?   @db.VarChar(128)
+}
+
+model DiagnosticResponse {
+  id       BigInt  @id @default(autoincrement())
+  ticketId BigInt
+  ticket   Ticket  @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  position Int
+  question String  @db.Text
+  answer   String? @db.Text
+
+  @@unique([ticketId, position])
+}
+
+model User {
+  id           BigInt        @id @default(autoincrement())
+  login        String        @unique @db.VarChar(191)
+  passwordHash String        @db.VarChar(255)
+  disabled     Boolean       @default(true)
+  grants       BranchGrant[]
+}
+
+model Role {
+  id          BigInt           @id @default(autoincrement())
+  code        String           @unique @db.VarChar(64)
+  grants      BranchGrant[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id    BigInt           @id @default(autoincrement())
+  code  String           @unique @db.VarChar(128)
+  roles RolePermission[]
+}
+
+model RolePermission {
+  permissionId BigInt
+  roleId       BigInt
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@id([roleId, permissionId])
+}
+
+model BranchGrant {
+  branchId BigInt
+  userId   BigInt
+  roleId   BigInt
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role     Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([branchId, userId, roleId])
+}
+
+model AuditEvent {
+  id         BigInt   @id @default(autoincrement())
+  branchId   BigInt
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  action     String   @db.VarChar(128)
+  actorRef   String?  @db.VarChar(191)
+  subjectRef String   @db.VarChar(191)
+  occurredAt DateTime @db.DateTime(3)
+
+  @@index([branchId, occurredAt])
+}
+
+model ExternalMapping {
+  id         BigInt @id @default(autoincrement())
+  branchId   BigInt
+  branch     Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  provider   String @db.VarChar(64)
+  moduleName String @db.VarChar(64)
+  externalId String @db.VarChar(191)
+  entityKey  String @db.VarChar(191)
+
+  @@unique([branchId, provider, moduleName, externalId])
+}
+
+model IntegrationEvent {
+  id             BigInt   @id @default(autoincrement())
+  branchId       BigInt
+  branch         Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  provider       String   @db.VarChar(64)
+  idempotencyKey String   @db.VarChar(191)
+  status         String   @db.VarChar(64)
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+
+  @@unique([branchId, provider, idempotencyKey])
+}
+
+model SyncState {
+  branchId         BigInt
+  branch           Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  stream           String    @db.VarChar(128)
+  publishedVersion String?   @db.VarChar(191)
+  lastSuccessUtc   DateTime? @db.DateTime(3)
+
+  @@id([branchId, stream])
+}
+
+model BranchSetting {
+  branchId BigInt
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name     String @db.VarChar(128)
+  value    Json
+
+  @@id([branchId, name])
+}
