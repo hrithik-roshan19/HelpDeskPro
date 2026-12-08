@@ -1,0 +1,183 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { apiFetch, type RequestContext } from './api.ts';
+import type { AuthUser, BranchSummary } from './types.ts';
+
+const TOKEN_STORAGE_KEY = 'helpdesk_auth_token';
+const BRANCH_STORAGE_KEY = 'helpdesk_active_branch';
+
+export type ToastItem = {
+  id: number;
+  message: string;
+  tone: 'ok' | 'warn' | 'err';
+};
+
+type AuthContextValue = {
+  token: string | null;
+  user: AuthUser | null;
+  branchId: string | null;
+  activeBranch: BranchSummary | null;
+  booting: boolean;
+  reqCtx: RequestContext;
+  loginWithCredentials: (login: string, password: string) => Promise<void>;
+  logout: () => void;
+  setBranchId: (id: string) => void;
+  can: (permission: string) => boolean;
+  notify: (message: string, tone?: 'ok' | 'warn' | 'err') => void;
+  toasts: ToastItem[];
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 20_000,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
+  const [branchId, setBranchIdState] = useState<string | null>(() => localStorage.getItem(BRANCH_STORAGE_KEY));
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [booting, setBooting] = useState<boolean>(Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)));
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const notify = useCallback((message: string, tone: 'ok' | 'warn' | 'err' = 'ok') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts(prev => [...prev.slice(-3), { id, message, tone }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4200);
+  }, []);
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(BRANCH_STORAGE_KEY);
+    setToken(null);
+    setUser(null);
+    setBranchIdState(null);
+    queryClient.clear();
+  }, []);
+
+  const syncUserFromMe = useCallback(
+    async (tok: string) => {
+      const me = await apiFetch<
+        { success: boolean; user?: AuthUser; userId?: string; login?: string; grants?: BranchSummary[] }
+      >({ token: tok, branchId: null, onUnauthorized: logout }, '/api/auth/me');
+      const resolved: AuthUser = me.user ?? {
+        userId: me.userId ?? '',
+        login: me.login ?? '',
+        grants: me.grants ?? [],
+      };
+      if (!resolved.userId) {
+        throw new Error('Malformed session response');
+      }
+      setUser(resolved);
+      setBranchIdState(prev => {
+        const grants = resolved.grants;
+        if (prev && grants.some(g => g.branchId === prev)) return prev;
+        const first = grants[0]?.branchId ?? null;
+        if (first) localStorage.setItem(BRANCH_STORAGE_KEY, first);
+        return first;
+      });
+    },
+    [logout],
+  );
+
+  useEffect(() => {
+    if (!token || user) {
+      setBooting(false);
+      return;
+    }
+    let cancelled = false;
+    setBooting(true);
+    syncUserFromMe(token)
+      .catch(() => {
+        if (!cancelled) logout();
+      })
+      .finally(() => {
+        if (!cancelled) setBooting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user, syncUserFromMe, logout]);
+
+  const loginWithCredentials = useCallback(
+    async (login: string, password: string) => {
+      const data = await apiFetch<{ success: boolean; token: string; user: AuthUser }>(
+        { token: null, branchId: null },
+        '/api/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ login, password }),
+        },
+      );
+      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      const defaultBranch = data.user.grants[0]?.branchId ?? null;
+      if (defaultBranch) localStorage.setItem(BRANCH_STORAGE_KEY, defaultBranch);
+      setToken(data.token);
+      setUser(data.user);
+      setBranchIdState(defaultBranch);
+      queryClient.clear();
+    },
+    [],
+  );
+
+  const setBranchId = useCallback((id: string) => {
+    localStorage.setItem(BRANCH_STORAGE_KEY, id);
+    setBranchIdState(id);
+    queryClient.invalidateQueries();
+  }, []);
+
+  const activeBranch = useMemo(
+    () => user?.grants.find(g => g.branchId === branchId) ?? user?.grants[0] ?? null,
+    [user, branchId],
+  );
+
+  const can = useCallback(
+    (permission: string) => {
+      if (!activeBranch) return false;
+      return activeBranch.permissions.includes('*') || activeBranch.permissions.includes(permission);
+    },
+    [activeBranch],
+  );
+
+  const reqCtx = useMemo<RequestContext>(
+    () => ({ token, branchId: activeBranch?.branchId ?? branchId, onUnauthorized: logout }),
+    [token, activeBranch, branchId, logout],
+  );
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthContext.Provider
+        value={{
+          token,
+          user,
+          branchId: activeBranch?.branchId ?? branchId,
+          activeBranch,
+          booting,
+          reqCtx,
+          loginWithCredentials,
+          logout,
+          setBranchId,
+          can,
+          notify,
+          toasts,
+        }}
+      >
+        {children}
+      </AuthContext.Provider>
+    </QueryClientProvider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

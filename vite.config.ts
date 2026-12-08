@@ -1,0 +1,56 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { resolve } from 'node:path';
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  build: {
+    outDir: resolve(import.meta.dirname, 'dist/client'),
+    emptyOutDir: true,
+    sourcemap: false,
+  },
+  server: {
+    port: 5173,
+    proxy: {
+      '/api': 'http://127.0.0.1:3000',
+      '/tickets.json': 'http://127.0.0.1:3000',
+      '/ticket-detail.json': 'http://127.0.0.1:3000',
+      '/submit_ticket.php': 'http://127.0.0.1:3000',
+      '/ticket-status': 'http://127.0.0.1:3000',
+      '/ticket-delete': 'http://127.0.0.1:3000',
+      '/duplicate-check.json': 'http://127.0.0.1:3000',
+      '/create-in-fsm': 'http://127.0.0.1:3000',
+      '/today.json': 'http://127.0.0.1:3000',
+      '/fsm-data.json': 'http://127.0.0.1:3000',
+      '/sync-status.json': 'http://127.0.0.1:3000',
+      '/sync-status-state.json': 'http://127.0.0.1:3000',
+      '/export.csv': 'http://127.0.0.1:3000',
+      '/planner.json': 'http://127.0.0.1:3000',
+      '/plan-to-call': 'http://127.0.0.1:3000',
+      '/pending-calls.json': 'http://127.0.0.1:3000',
+      '/assign-engineer': 'http://127.0.0.1:3000',
+      '/engineer-schedule.json': 'http://127.0.0.1:3000',
+      '/agents.json': 'http://127.0.0.1:3000',
+      '/agent-ignore': 'http://127.0.0.1:3000',
+      '/import-agents.json': 'http://127.0.0.1:3000',
+      '/import-fsm.json': 'http://127.0.0.1:3000',
+      '/visits.json': 'http://127.0.0.1:3000',
+      '/visit-outcome': 'http://127.0.0.1:3000',
+      '/blockers.json': 'http://127.0.0.1:3000',
+      '/blocker-resolve': 'http://127.0.0.1:3000',
+      '/feedback.json': 'http://127.0.0.1:3000',
+      '/feedback-data.json': 'http://127.0.0.1:3000',
+      '/feedback-submit': 'http://127.0.0.1:3000',
+      '/feedback-record': 'http://127.0.0.1:3000',
+      '/fsm-feedback.json': 'http://127.0.0.1:3000',
+      '/amc.json': 'http://127.0.0.1:3000',
+      '/charges.json': 'http://127.0.0.1:3000',
+      '/upload': 'http://127.0.0.1:3000',
+      '/attachment': 'http://127.0.0.1:3000',
+      '/attachment-delete': 'http://127.0.0.1:3000',
+      '/healthz': 'http://127.0.0.1:3000',
+      '/readyz': 'http://127.0.0.1:3000',
+    },
+  },
+});

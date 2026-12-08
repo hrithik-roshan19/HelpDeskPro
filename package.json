@@ -7,13 +7,15 @@
     "node": "24.23.x"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json --noEmit",
     "audit:source": "node src/audit-source.ts",
     "test:audit": "node --test tests/audit-source.test.ts",
     "test:migration": "node --test tests/migration.test.ts",
     "test:server": "node --test tests/server.test.ts",
+    "test:diagnostics": "node --test tests/diagnostics.test.ts",
     "test:mysql": "node --test tests/mysql.integration.test.ts",
     "test:api": "node --test tests/api.mysql.test.ts",
+    "test:e2e": "node --test tests/e2e.browser.test.ts",
     "dev:server": "node src/server/index.ts",
     "dev:worker": "node src/server/worker.ts",
     "dev:client": "vite",

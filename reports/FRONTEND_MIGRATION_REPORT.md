@@ -1,3 +1,28 @@
-# Frontend migration — baseline only
+# Frontend Migration Report (Phase 4)
 
-Playwright saw the legacy registration view on an isolated fixture. [Workflow map](../docs/LEGACY_FEATURE_MAPPING.md) distinguishes working legacy modules from the Settings notice and externally dependent operations. React desktop/mobile parity not tested.
+## 1. Summary
+
+The legacy PHP single-file interface (`index.html` and `feedback_form.html`) has been migrated to a TypeScript + React 19 + Vite 8 + Tailwind CSS v4 + TanStack Query v5 SPA served from `dist/client` by Express (`/` , `/index.php`, `/feedback`, `/assets/*`).
+
+## 2. Implemented Client Modules
+
+- **Build & Typechecking**:
+  - [vite.config.ts](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/vite.config.ts) & [tsconfig.client.json](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/tsconfig.client.json) & [index.html](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/index.html)
+- **Auth, Branch Context, API Client & Theme**:
+  - [src/client/lib/authContext.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/lib/authContext.tsx) — bearer session lifecycle, `/api/auth/login` + `/api/auth/me`, active branch switcher (`X-Branch-Id`) with `[branchId, ...]` TanStack Query isolation, explicit grant checks, toast alerts.
+  - [src/client/lib/api.ts](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/lib/api.ts) & [src/client/lib/types.ts](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/lib/types.ts) & [src/client/styles/theme.css](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/styles/theme.css).
+- **Diagnostics Engine (Zero External LLM Dependencies)**:
+  - [src/client/lib/diagnostics.ts](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/lib/diagnostics.ts) — English, Hindi (Devanagari), and Hinglish equipment/issue detection (`Printer`, `Camera`, `Server`, `Internet`, `IFP Panel`, `Desktop`, `Mouse/Keyboard`, `Switch`, `Laptop`, `CPU`, `WI-FI`, `Monitor`), custom question preservation, clarification fallback, and auto-summary generation.
+- **Views & Interactive Modals**:
+  - [src/client/components/AppShell.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/components/AppShell.tsx) — desktop sticky sidebar + mobile slide-out drawer with Escape/scrim dismissal and live branch badges.
+  - [src/client/views/LoginView.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/LoginView.tsx) & [src/client/views/PublicFeedbackView.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/PublicFeedbackView.tsx) (`/feedback?t=...` unauthenticated customer rating form).
+  - [src/client/views/NewCallView.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/NewCallView.tsx) — draft save/resume without duplication, Zoho service address indicator, AMC coverage lookup, duplicate check banner, attachment upload/download/remove, estimated charge lines.
+  - [src/client/views/TicketsTableView.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/TicketsTableView.tsx) & [src/client/components/TicketDetailModal.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/components/TicketDetailModal.tsx).
+  - [src/client/views/TodayDashboardView.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/TodayDashboardView.tsx), [src/client/views/PlannerView.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/PlannerView.tsx) (persisted Show/Hide toggle), [src/client/views/VisitsBlockersView.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/VisitsBlockersView.tsx), [src/client/views/AmcFeedbackViews.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/AmcFeedbackViews.tsx), and [src/client/views/AgentsReportsSettingsViews.tsx](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/src/client/views/AgentsReportsSettingsViews.tsx).
+
+## 3. Verification Results
+
+- `npm.cmd run typecheck`: exit 0 (`tsc --noEmit && tsc -p tsconfig.client.json --noEmit`).
+- `npm.cmd run build`: exit 0 (`dist/client/index.html`, CSS, JS generated in 240 ms).
+- `npm.cmd run test:diagnostics`: 2/2 passing ([tests/diagnostics.test.ts](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/tests/diagnostics.test.ts)).
+- `npm.cmd run test:e2e`: 1/1 passing in headless Chrome against Express + live MySQL `helpdesk_pro_test` ([tests/e2e.browser.test.ts](file:///c:/Users/ritik/Downloads/New%20Compressed%20(zipped)%20Folder/ticketswebapp/helpdesk-pro-sern/tests/e2e.browser.test.ts)) — covers login, Zoho master refresh, agent import, Hindi diagnostics (`प्रिंटर से प्रिंट नहीं निकल रहा`), draft save/resume to Zoho WO (`WO-95001`) without duplication, planner Show/Hide toggle persistence, partial visit -> blocker creation, shareable feedback link + incognito public submission + single-use replay rejection, branch switcher isolation (`B1` vs `B2`), and mobile drawer/overflow check (`390x844`), with zero console/page errors or 5xx responses.
