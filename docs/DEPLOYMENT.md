@@ -1,0 +1,3 @@
+# Deployment status: not approved
+
+No production deployment is available at this checkpoint. Do not serve this nested development directory through the legacy PHP static fallback. Use separate service roots; expose only built client assets and a reverse-proxied API, never the source tree or database port. Keep PHP and its registered tasks intact. Before release, verify secrets injection, TLS, scoped DB accounts, worker ownership, database backups and restore into a disposable instance; capture recovery time and reconcile writes before rollback. No production commands or credentials are supplied.
