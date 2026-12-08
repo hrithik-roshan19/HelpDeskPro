@@ -16,6 +16,7 @@
     "test:mysql": "node --test tests/mysql.integration.test.ts",
     "test:api": "node --test tests/api.mysql.test.ts",
     "test:e2e": "node --test tests/e2e.browser.test.ts",
+    "test:secperf": "node --test tests/security.perf.test.ts",
     "dev:server": "node src/server/index.ts",
     "dev:worker": "node src/server/worker.ts",
     "dev:client": "vite",

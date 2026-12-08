@@ -18,3 +18,4 @@
 - **Idempotency**: Running `src/migration/cli.ts --mode apply` twice against `helpdesk_pro_test` produced `inserted: 18, verified: 18` on Run 1 and `inserted: 0, verified: 18` on Run 2, with `mode: verify` confirming `0` discrepancies.
 - **Interrupted migration recovery**: Stopping after 2 committed batches (4 rows in `ImportRecord`) and re-running `reconcile()` cleanly verified the 4 committed rows and inserted the remaining 14 rows (`inserted: 14, verified: 18`).
 - **Quarantine ledger**: Unmapped/cross-branch rows were excluded from operational tables and recorded in `ImportRecord` with `status = 'quarantined'` and `branchId = NULL`.
+
