@@ -2,10 +2,11 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApp } from './app.ts';
 import { createPrismaClient, disconnectPrisma } from './db.ts';
-import { loadEnv } from './env.ts';
+import { loadEnv, loadLocalEnvFile } from './env.ts';
 import { StructuredLogger } from './logger.ts';
 
 export async function startServer() {
+  loadLocalEnvFile();
   const env = loadEnv();
   const logger = new StructuredLogger(env.LOG_LEVEL);
   const prisma = env.DATABASE_URL ? createPrismaClient(env.DATABASE_URL) : null;

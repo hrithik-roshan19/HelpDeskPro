@@ -9,11 +9,12 @@ import { analyzeSource, openFixture, project } from '../src/migration/source.ts'
 import { connect as connectMigrationTarget, reconcile } from '../src/migration/mysql.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword, signSessionToken } from '../src/server/auth.ts';
-import { loadEnv } from '../src/server/env.ts';
+import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
 import { StructuredLogger } from '../src/server/logger.ts';
 
+loadLocalEnvFile();
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
-const testDbUrl = process.env.HELPDESK_TEST_DATABASE_URL;
+const testDbUrl = resolveTestDatabaseUrl(process.env);
 const canRunMySql = approvedTestDb === 'helpdesk_pro_test' && Boolean(testDbUrl);
 
 test('MySQL 8.0 integration: schema, collation, isolation, synthetic migration, idempotent rerun, and Express RBAC', {

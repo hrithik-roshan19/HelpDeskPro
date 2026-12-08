@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import request from 'supertest';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword, signSessionToken, verifyPassword, verifySessionToken, type AuthContext } from '../src/server/auth.ts';
-import { loadEnv } from '../src/server/env.ts';
+import { loadEnv, resolveTestDatabaseUrl } from '../src/server/env.ts';
 import { StructuredLogger } from '../src/server/logger.ts';
 import { LEGACY_ROUTE_INVENTORY } from '../src/server/routes/legacyInventory.ts';
 
@@ -57,12 +57,32 @@ function makeTestApp() {
   return { app, env, logs };
 }
 
-test('env validation enforces production secrets and mysql:// URL scheme', () => {
+test('env validation enforces production secrets, isolated DB targets, and mysql:// URL scheme', () => {
   assert.throws(() => loadEnv({ NODE_ENV: 'production' }), /DATABASE_URL is required/);
   assert.throws(
     () => loadEnv({ NODE_ENV: 'development', DATABASE_URL: 'sqlite://local.db' }),
     /mysql:\/\//,
   );
+  assert.throws(
+    () => loadEnv({ NODE_ENV: 'test', SHADOW_DATABASE_URL: 'mysql://helpdesk_dev:pass@localhost:3306/helpdesk_pro_dev' }),
+    /helpdesk_pro_shadow/,
+  );
+  assert.throws(
+    () => resolveTestDatabaseUrl({ TEST_DATABASE_URL: 'mysql://helpdesk_dev:pass@localhost:3306/helpdesk_pro_dev' }),
+    /helpdesk_pro_test/,
+  );
+  assert.throws(
+    () =>
+      resolveTestDatabaseUrl({
+        HELPDESK_TEST_DATABASE_URL: 'mysql://helpdesk_dev:a@localhost:3306/helpdesk_pro_test',
+        TEST_DATABASE_URL: 'mysql://helpdesk_dev:b@localhost:3306/helpdesk_pro_test',
+      }),
+    /conflict/,
+  );
+  const aliasResolved = resolveTestDatabaseUrl({
+    TEST_DATABASE_URL: 'mysql://helpdesk_dev:pass@localhost:3306/helpdesk_pro_test',
+  });
+  assert.equal(aliasResolved?.endsWith('/helpdesk_pro_test'), true);
   const ok = loadEnv({ NODE_ENV: 'test', TZ: 'UTC' });
   assert.equal(ok.TZ, 'UTC');
   assert.equal(ok.PORT, 3001);

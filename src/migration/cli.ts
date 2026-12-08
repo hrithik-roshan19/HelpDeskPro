@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { loadLocalEnvFile, resolveTestDatabaseUrl } from '../server/env.ts';
 import { analyzeSource, openFixture, ownership, project } from './source.ts';
 
 async function main() {
+  loadLocalEnvFile();
   const {values} = parseArgs({options:{
     source:{type:'string'}, ownership:{type:'string'}, mode:{type:'string',default:'dry-run'},
     'batch-size':{type:'string',default:'50'},
@@ -33,7 +35,10 @@ async function main() {
       throw Error('Missing explicit target database approval');
     }
     const {connect,reconcile}=await import('./mysql.ts');
-    const target=connect(process.env.HELPDESK_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? '', targetDb);
+    const url = targetDb === 'helpdesk_pro_test'
+      ? (resolveTestDatabaseUrl(process.env) ?? '')
+      : (process.env.DATABASE_URL ?? '');
+    const target=connect(url, targetDb);
     try {
       const rows = values['quarantine-unowned'] ? analysis.projected : project(db, manifest);
       const result=await reconcile(target, manifest, rows, size, values.mode==='verify', {
