@@ -11,7 +11,7 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
     throw new Error('DATABASE_URL must include database name and username');
   }
 
-  const isLocalhost = ['localhost', '127.0.0.1'].includes(url.hostname);
+  const isLocalDev = ['localhost', '127.0.0.1'].includes(url.hostname) && process.env.NODE_ENV !== 'production';
   const adapter = new PrismaMariaDb({
     host: url.hostname,
     port: Number(url.port || 3306),
@@ -21,7 +21,7 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
     connectionLimit: 10,
     timezone: '+00:00',
     charset: 'utf8mb4',
-    ...(isLocalhost ? { allowPublicKeyRetrieval: true } : {}),
+    ...(isLocalDev ? { allowPublicKeyRetrieval: true } : {}),
   });
 
   return new PrismaClient({ adapter, log: [] });
