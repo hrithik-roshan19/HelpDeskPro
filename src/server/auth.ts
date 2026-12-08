@@ -40,8 +40,11 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return timingSafeEqual(derived, expected);
 }
 
-export function hashOpaqueToken(token: string): Buffer {
-  return createHash('sha256').update(token, 'utf8').digest();
+export function hashOpaqueToken(token: string): Uint8Array<ArrayBuffer> {
+  const digest = createHash('sha256').update(token, 'utf8').digest();
+  const out = new Uint8Array(new ArrayBuffer(digest.length));
+  out.set(digest);
+  return out;
 }
 
 export function signSessionToken(userId: string, secret: string, ttlSeconds = 28800): string {

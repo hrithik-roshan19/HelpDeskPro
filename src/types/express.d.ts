@@ -47,6 +47,7 @@ declare module 'express' {
     Router(): IRouter;
     json(options?: { limit?: string | number }): RequestHandler;
     urlencoded(options?: { extended?: boolean; limit?: string | number }): RequestHandler;
+    static(root: string): RequestHandler;
   }
 
   const express: ExpressFactory;
@@ -67,7 +68,8 @@ declare module 'supertest' {
 
   interface SupertestRequest extends PromiseLike<TestResponse> {
     set(field: string, val: string): this;
-    send(data?: string | Record<string, unknown>): this;
+    set(headers: Record<string, string>): this;
+    send(data?: string | Record<string, unknown> | unknown[]): this;
     query(val: Record<string, string>): this;
   }
 

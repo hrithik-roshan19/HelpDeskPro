@@ -1,22 +1,39 @@
 import express from 'express';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import { createAuthenticateMiddleware, createPrismaUserResolver, type AuthUserResolver } from './auth.ts';
 import type { AppEnv } from './env.ts';
 import { createErrorHandler, notFoundHandler } from './errors.ts';
+import { ZohoFsmClient, type ZohoTransport } from './integrations/zohoClient.ts';
 import { StructuredLogger } from './logger.ts';
+import { createAmcChargesAttachmentsRouter } from './routes/amcChargesAttachments.ts';
+import { createAuthRouter } from './routes/authRoutes.ts';
+import { createFeedbackRouter } from './routes/feedback.ts';
 import { createHealthRouter } from './routes/health.ts';
-import { createApiRouter } from './routes/legacyInventory.ts';
+import { createRouteInventoryRouter } from './routes/legacyInventory.ts';
+import { createPlannerAndAgentsRouter } from './routes/plannerAndAgents.ts';
+import { createTicketsRouter } from './routes/tickets.ts';
+import { createTodayAndExportRouter } from './routes/todayAndExport.ts';
+import { createVisitsAndBlockersRouter } from './routes/visitsAndBlockers.ts';
 
 export type CreateAppOptions = {
   env: AppEnv;
   prisma: PrismaClient | null;
   logger?: StructuredLogger;
   userResolver?: AuthUserResolver | null;
+  zoho?: ZohoFsmClient;
+  zohoTransport?: ZohoTransport;
+  attachmentsDir?: string;
+  distDir?: string;
 };
 
 export function createApp(options: CreateAppOptions) {
   const app = express();
   const logger = options.logger ?? new StructuredLogger(options.env.LOG_LEVEL);
+  const zoho = options.zoho ?? new ZohoFsmClient(undefined, options.zohoTransport);
+  const attachmentsDir = options.attachmentsDir ?? resolve('runtime/attachments');
+  const distDir = options.distDir ?? resolve('dist/client');
 
   app.set('trust proxy', options.env.TRUST_PROXY);
   app.use(express.json({ limit: '1mb' }));
@@ -36,15 +53,30 @@ export function createApp(options: CreateAppOptions) {
   });
 
   app.use(createHealthRouter(options.prisma));
+  app.use(createRouteInventoryRouter());
 
-  const resolver = options.userResolver !== undefined
-    ? options.userResolver
-    : options.prisma
-      ? createPrismaUserResolver(options.prisma)
-      : null;
+  const resolver =
+    options.userResolver !== undefined
+      ? options.userResolver
+      : options.prisma
+        ? createPrismaUserResolver(options.prisma)
+        : null;
 
   const authenticate = createAuthenticateMiddleware(options.env.sessionSecret, resolver);
-  app.use(createApiRouter({ prisma: options.prisma, authenticate }));
+  app.use(createAuthRouter({ prisma: options.prisma, sessionSecret: options.env.sessionSecret, authenticate }));
+
+  if (options.prisma) {
+    app.use(createTicketsRouter({ prisma: options.prisma, authenticate, zoho, attachmentsDir }));
+    app.use(createTodayAndExportRouter({ prisma: options.prisma, authenticate }));
+    app.use(createVisitsAndBlockersRouter({ prisma: options.prisma, authenticate, zoho }));
+    app.use(createPlannerAndAgentsRouter({ prisma: options.prisma, authenticate, zoho }));
+    app.use(createFeedbackRouter({ prisma: options.prisma, authenticate, zoho }));
+    app.use(createAmcChargesAttachmentsRouter({ prisma: options.prisma, authenticate, zoho, attachmentsDir, distDir }));
+  }
+
+  if (existsSync(resolve(distDir, 'assets'))) {
+    app.use('/assets', express.static(resolve(distDir, 'assets')));
+  }
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));

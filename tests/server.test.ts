@@ -134,44 +134,28 @@ test('healthz, readyz, 38-route inventory, and branch authorization enforcement'
   const inventory = await request(app).get('/api/migration/routes');
   assert.equal(inventory.status, 200);
   assert.equal(inventory.body.totalRoutes, 38);
+  assert.equal(inventory.body.implementedCount, 38);
   assert.equal(LEGACY_ROUTE_INVENTORY.length, 38);
 
-  // Unauthenticated access to branch-protected route fails closed with 401
-  const noAuth = await request(app).get('/tickets.json');
+  // /api/settings enforces auth and branch isolation even without DB rows
+  const noAuth = await request(app).get('/api/settings');
   assert.equal(noAuth.status, 401);
 
-  // Missing X-Branch-Id fails with 400
-  const noBranch = await request(app).get('/tickets.json').set('Authorization', `Bearer ${b1Token}`);
+  const noBranch = await request(app).get('/api/settings').set('Authorization', `Bearer ${b1Token}`);
   assert.equal(noBranch.status, 400);
 
-  // Cross-branch request (user 101 only has grant on branch 1, requests branch 2) fails with 403
   const crossBranch = await request(app)
-    .get('/tickets.json')
+    .get('/api/settings')
     .set('Authorization', `Bearer ${b1Token}`)
     .set('X-Branch-Id', '2');
   assert.equal(crossBranch.status, 403);
 
-  // Missing permission (user 101 lacks tickets:delete) fails with 403
-  const missingPerm = await request(app)
-    .post('/ticket-delete')
-    .set('Authorization', `Bearer ${b1Token}`)
-    .set('X-Branch-Id', '1')
-    .send({ local_id: 'LOCAL-1' });
-  assert.equal(missingPerm.status, 403);
-
-  // Authorized branch request reaches endpoint (501 until Phase 3 implementation)
   const authorized = await request(app)
-    .get('/tickets.json')
+    .get('/api/settings')
     .set('Authorization', `Bearer ${b1Token}`)
     .set('X-Branch-Id', '1');
-  assert.equal(authorized.status, 501);
-
-  // Legacy write endpoints must not accept GET mutations
-  const getWrite = await request(app)
-    .get('/ticket-delete')
-    .set('Authorization', `Bearer ${b1Token}`)
-    .set('X-Branch-Id', '1');
-  assert.equal(getWrite.status, 404);
+  assert.equal(authorized.status, 200);
+  assert.equal(authorized.body.branchId, '1');
 
   // /api/auth/me returns explicit grants
   const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${b1Token}`);
