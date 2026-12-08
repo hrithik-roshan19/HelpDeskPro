@@ -1,16 +1,28 @@
 # Phase checkpoint — 2026-12-08
 
-Phase 1 checkpoint: 55a9546. Phase 2 in progress: verified Node 24.23.0; npm engine-strict installation, locked dependencies, TypeScript check and synthetic source preflight test passed. Prisma 7.10.1 validated 31 MySQL models and generated the baseline migration; its collation was set to utf8mb4_bin to avoid case/accent folding of external IDs. No target SQL executed. The ERD documents relationships, not verified access isolation. Composite ownership rules and the legacy-to-target field mapping still require review. No live sessions, secrets or role grants were created.
+Phase 1 checkpoint: `55a9546`. Baseline Phase 2 checkpoint: `8511a4b`.
 
-Phase 1: evidence collected. See the readiness report, route map, source schema and UI map. All six existing PHP fixture suites exited zero: master cache, pagination, sync diagnostics, planner rollover, sync snapshot state and Today snapshot cache. A code-only empty-data baseline loaded in both browsers. These are legacy tests, not SERN acceptance. Static inventory does not establish dynamic parity for all 38 paths.
+## Completed in Phase 2 (offline & non-destructive)
 
-Critical rules for differential tests:
+- **Prisma schema audit & collation fix**: Audited all 35 MySQL models against all 9 SQLite business tables, PHP modules, `index.html` (`collectDiagnostics()`), and runtime JSON/state files. Fixed `202612080002_branch_import` collation mismatch (`utf8mb4_unicode_ci` -> `utf8mb4_bin` on `DeletedTicket`, `FsmFeedback`, `AppointmentTechnician`, `CacheSnapshot`) and added `202612080003_phase2_schema_audit`. Regenerated Prisma Client `7.10.1`.
+- **Tenant & branch isolation**: Added composite `(branchId, ...)` foreign keys on `TicketHistory`, `DiagnosticResponse`, and `Asset` (plus `Ticket` normalized `contactId`, `serviceSiteId`, `billingSiteId` composite FKs); scoped `FsmFeedback` uniqueness to `(branchId, reportId)`; added quarantine ledger fields on `ImportRecord`.
+- **SQLite-to-MySQL migration utility**: Added `analyzeSource()` dry-run analysis (row counts, status distributions, per-table deterministic hashes, duplicate detection, and cascading quarantine of unowned/cross-branch rows) alongside batched transactional `reconcile()`, Unicode preservation, UTC normalization, SHA-256 feedback token hashing, and idempotent rerun ledger checks.
+- **Express 5 backend foundation**: Implemented `src/server/*` (Zod env validation, structured secret-redacting logger, Prisma MariaDB lifecycle, `/healthz` and `/readyz`, centralized error handling, scrypt + HMAC-SHA256 auth, branch RBAC authorization middleware, 38-route compatibility inventory with method guards, and graceful shutdown).
+- **Documentation & verification**: Updated `DATABASE_SCHEMA.md`, `LEGACY_FIELD_MAPPING.md`, `BRANCH_ISOLATION_DESIGN.md`, `MIGRATION_PLAN.md`, `PROGRESS.md`, `MYSQL_SCHEMA_VERIFICATION.md`, `DATABASE_MIGRATION_REPORT.md`, and `PHASE_2_ACCEPTANCE_REPORT.md`.
 
-- Draft: company and summary; final registration also requires contact, service and service address. AMC-labelled final service requires a contract. No engineer required at registration. Save locally before attempting a WO; finishing an existing draft must not duplicate the job.
-- Planner add requires date, summary, at least one engineer and end after start when both times exist. Keep record ID through rollover. Skip missing linked tickets, completed visits, closed/terminal jobs and invalid dates. Reconcile linked appointment rescheduling before moving rows; a failed external step is not success.
-- Non-completed visit requires a reason and at least five characters of trimmed notes; completed visits set completed and check feedback. Do not conflate completed with closed. Local status choices: open, in_progress, pending, completed, cancelled, closed.
-- Feedback rejects unknown, expired and already-used tokens; overall rating 1–5, engineer rating optional. Preserve phone vs public vs external provenance.
-- Sync status every 15 minutes, master cache hourly (historical scheduler snapshot), planner rollover at midnight Asia/Kolkata with catch-up. Legacy locking/state files are evidence of behavior, not shared worker storage for the new service. No tasks changed.
-- Pagination tests cover boolean and string more_records, full/short pages without metadata, and inconsistent empty pages. Preserve the last valid snapshot. Historical populated-cache median 8.994 ms; unavailable-cache median 9.698 ms is a different population. Neither is a SERN result.
+## Verified Execution Summary (Node v24.23.0)
 
-Open: identity/branch assignment source not established. No live import, OAuth mutation, production scheduler switch or cutover authorized. No parity claim for untested routes or external systems.
+- **Passed (9/9 offline & HTTP tests)**:
+  - `npx prisma validate` (35 models) — passed
+  - `npm.cmd run typecheck` (`tsc --noEmit`) — passed
+  - `npm.cmd run test:audit` — 1 passed, 0 failed, 0 skipped
+  - `npm.cmd run test:migration` — 4 passed, 0 failed, 0 skipped
+  - `npm.cmd run test:server` — 4 passed, 0 failed, 0 skipped
+- **Blocked / Skipped (1 test)**:
+  - `npm.cmd run test:mysql` (`tests/mysql.integration.test.ts`) — 1 skipped: blocked awaiting explicit approval to provision isolated MySQL target (`helpdesk_pro_test`) and least-privilege credentials (and Docker daemon is currently unavailable in this environment).
+
+## Open Gates Before Phase 2 Acceptance & Phase 3
+
+1. Explicit approval to create isolated MySQL databases (`helpdesk_pro_dev`, `helpdesk_pro_test`, `helpdesk_pro_shadow`) and dedicated least-privilege users (or start Docker daemon for `compose.yaml`).
+2. Execution of `prisma migrate deploy`, `tests/mysql.integration.test.ts`, and twice-run synthetic migration against `helpdesk_pro_test`.
+3. Implementation of remaining 37 legacy endpoint handlers and React UI workflows (Phase 3). No production import, OAuth mutation, scheduler change, or cutover is authorized.

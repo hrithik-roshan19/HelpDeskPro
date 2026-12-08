@@ -6,6 +6,7 @@
 *.sql
 !**/migrations/**/migration.sql
 !prisma/seed-development.sql
+!tests/fixtures/legacy-schema.sql
 *.dump
 *.bak
 *.log
@@ -28,3 +29,6 @@ coverage/
 .playwright-mcp/
 playwright-report/
 test-results/
+src/generated/
+*.ownership.json
+*.fixture.sqlite

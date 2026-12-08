@@ -9,7 +9,11 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "audit:source": "node src/audit-source.ts",
-    "test:audit": "node --test tests/audit-source.test.ts"
+    "test:audit": "node --test tests/audit-source.test.ts",
+    "test:migration": "node --test tests/migration.test.ts",
+    "test:server": "node --test tests/server.test.ts",
+    "test:mysql": "node --test tests/mysql.integration.test.ts",
+    "dev:server": "node src/server/index.ts"
   },
   "dependencies": {
     "@prisma/client": "^7.0.0",

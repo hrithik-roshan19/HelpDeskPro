@@ -1,0 +1,90 @@
+import type { Request, RequestHandler } from 'express';
+import type { PrismaClient, Prisma } from '../generated/prisma/client.ts';
+import { getAuthContext, type BranchGrantContext } from './auth.ts';
+import { BadRequestError, ForbiddenError, UnauthorizedError } from './errors.ts';
+
+const positiveBigIntId = /^[1-9]\d{0,18}$/;
+
+export function resolveRequestedBranchId(req: Request): string {
+  const fromHeader = req.get('x-branch-id')?.trim();
+  const fromParam = typeof req.params.branchId === 'string' ? req.params.branchId.trim() : undefined;
+  const fromQuery = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : undefined;
+
+  const candidates = [fromHeader, fromParam, fromQuery].filter((v): v is string => Boolean(v));
+  if (!candidates.length) {
+    throw new BadRequestError('Explicit branchId (X-Branch-Id header or branchId parameter) is required');
+  }
+  const unique = new Set(candidates);
+  if (unique.size > 1) {
+    throw new BadRequestError('Conflicting branchId values across request header/parameters');
+  }
+  const branchId = candidates[0];
+  if (!positiveBigIntId.test(branchId)) {
+    throw new BadRequestError('Invalid branchId format');
+  }
+  return branchId;
+}
+
+export function getAuthorizedBranch(req: Request): BranchGrantContext | undefined {
+  return (req as unknown as { authorizedBranch?: BranchGrantContext }).authorizedBranch;
+}
+
+/**
+ * Enforces explicit branch-scoped RBAC.
+ * Never infers branch ownership or role grants from customer names, engineer names, or external record owners.
+ */
+export function requireBranchAccess(requiredPermission?: string): RequestHandler {
+  return (req, _res, next) => {
+    const auth = getAuthContext(req);
+    if (!auth) {
+      next(new UnauthorizedError());
+      return;
+    }
+
+    const branchId = resolveRequestedBranchId(req);
+    const matchingGrants = auth.grants.filter(g => g.branchId === branchId);
+    if (!matchingGrants.length) {
+      next(new ForbiddenError('No active grant for the requested branch'));
+      return;
+    }
+
+    if (requiredPermission) {
+      const permitted = matchingGrants.find(g =>
+        g.permissions.includes(requiredPermission) || g.permissions.includes('*'),
+      );
+      if (!permitted) {
+        next(new ForbiddenError(`Missing permission ${requiredPermission} for the requested branch`));
+        return;
+      }
+      (req as unknown as { authorizedBranch: BranchGrantContext }).authorizedBranch = permitted;
+    } else {
+      (req as unknown as { authorizedBranch: BranchGrantContext }).authorizedBranch = matchingGrants[0];
+    }
+
+    next();
+  };
+}
+
+export async function recordAuditEvent(
+  prisma: PrismaClient,
+  input: {
+    branchId: bigint;
+    action: string;
+    actorRef: string | null;
+    subjectRef: string;
+    outcome: 'allowed' | 'denied' | 'succeeded' | 'failed';
+    metadata?: Prisma.InputJsonValue;
+  },
+) {
+  await prisma.auditEvent.create({
+    data: {
+      branchId: input.branchId,
+      action: input.action,
+      actorRef: input.actorRef,
+      subjectRef: input.subjectRef,
+      outcome: input.outcome,
+      metadata: input.metadata,
+      occurredAt: new Date(),
+    },
+  });
+}
