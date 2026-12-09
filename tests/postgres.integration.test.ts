@@ -20,41 +20,9 @@ const canRunPg = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUr
 
 async function resetSyntheticTestDb(client: ReturnType<typeof connectMigrationTarget>) {
   await client.$transaction(async tx => {
-    await tx.auditEvent.deleteMany();
-    await tx.ticketHistory.deleteMany();
-    await tx.diagnosticResponse.deleteMany();
-    await tx.appointmentTechnician.deleteMany();
-    await tx.serviceAppointment.deleteMany();
-    await tx.workOrder.deleteMany();
-    await tx.planAssignment.deleteMany();
-    await tx.visit.deleteMany();
-    await tx.blocker.deleteMany();
-    await tx.attachment.deleteMany();
-    await tx.feedback.deleteMany();
-    await tx.fsmFeedback.deleteMany();
-    await tx.callPlan.deleteMany();
-    await tx.deletedTicket.deleteMany();
-    await tx.asset.deleteMany();
-    await tx.externalMapping.deleteMany();
-    await tx.syncState.deleteMany();
-    await tx.cacheSnapshot.deleteMany();
-    await tx.backgroundJob.deleteMany();
-    await tx.integrationEvent.deleteMany();
-    await tx.branchSetting.deleteMany();
-    await tx.ticket.deleteMany();
-    await tx.contract.deleteMany();
-    await tx.contact.deleteMany();
-    await tx.site.deleteMany();
-    await tx.customer.deleteMany();
-    await tx.engineer.deleteMany();
-    await tx.importRecord.deleteMany();
-    await tx.branchGrant.deleteMany();
-    await tx.rolePermission.deleteMany();
-    await tx.permission.deleteMany();
-    await tx.user.deleteMany();
-    await tx.role.deleteMany();
-    await tx.branch.deleteMany();
-    await tx.tenant.deleteMany();
+    await tx.$executeRawUnsafe(
+      'TRUNCATE TABLE "Tenant", "User", "Role", "Permission" RESTART IDENTITY CASCADE',
+    );
 
     await tx.tenant.createMany({ data: [{ id: 1n, code: 'synth-t1' }, { id: 2n, code: 'synth-t2' }] });
     await tx.branch.createMany({
@@ -88,13 +56,13 @@ test('PostgreSQL 18 integration: schema, FKs, isolation, Unicode, dates, synthet
   assert.equal(info[0]?.db, 'helpdesk_pro_pern_test');
   assert.match(info[0]?.version ?? '', /PostgreSQL 18\./);
 
-  // 2. Verify all 35 tables, FKs, and composite branch-scoped foreign keys
+  // 2. Verify all 47 tables (35 baseline + 12 Stage A), FKs, and composite branch-scoped foreign keys
   const tableRows = await client.$queryRaw<Array<{ table_name: string }>>`
     SELECT table_name
     FROM information_schema.tables
     WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'
   `;
-  assert.equal(tableRows.length, 35);
+  assert.equal(tableRows.length, 47);
 
   const fkRows = await client.$queryRaw<Array<{ cnt: bigint }>>`
     SELECT COUNT(*) AS cnt

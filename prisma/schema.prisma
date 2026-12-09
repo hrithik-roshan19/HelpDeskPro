@@ -48,6 +48,18 @@ model Branch {
   appointmentTechnicianRows AppointmentTechnician[]
   cacheSnapshotRows         CacheSnapshot[]
   imports                   ImportRecord[]
+  skills                    Skill[]
+  engineerSkills            EngineerSkill[]
+  amcContractSites          AmcContractSite[]
+  amcContractCategories     AmcContractCategory[]
+  ticketCategories          TicketCategory[]
+  slaPolicies               SlaPolicy[]
+  businessHours             BusinessHour[]
+  erpnextHolidays           ErpnextHoliday[]
+  diagnosticQuestions       DiagnosticQuestion[]
+  ticketAssets              TicketAsset[]
+  slaHoldLogs               SlaHoldLog[]
+  numberSequences           NumberSequence[]
 
   @@unique([tenantId, code])
 }
@@ -134,14 +146,50 @@ model Ticket {
   altContactPhone       String?              @db.Text
   legacyAmcId           String?              @db.Text
   mappings              ExternalMapping[]
+  ticketNumber          String?              @map("ticket_number") @db.VarChar(32)
+  categoryId            BigInt?              @map("category_id")
+  ticketCategory        TicketCategory?      @relation("TicketPrimaryCategory", fields: [branchId, categoryId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  subcategoryId         BigInt?              @map("subcategory_id")
+  ticketSubcategory     TicketCategory?      @relation("TicketSubCategory", fields: [branchId, subcategoryId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  coverageType          String?              @map("coverage_type") @db.VarChar(32)
+  coverageOverrideReason String?             @map("coverage_override_reason") @db.Text
+  coverageOverriddenBy  BigInt?              @map("coverage_overridden_by")
+  serviceCharge         Decimal?             @map("service_charge") @db.Decimal(12, 2)
+  slaPolicyId           BigInt?              @map("sla_policy_id")
+  slaPolicy             SlaPolicy?           @relation(fields: [branchId, slaPolicyId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  responseDueAt         DateTime?            @map("response_due_at") @db.Timestamptz(3)
+  resolutionDueAt       DateTime?            @map("resolution_due_at") @db.Timestamptz(3)
+  firstRespondedAt      DateTime?            @map("first_responded_at") @db.Timestamptz(3)
+  resolvedAt            DateTime?            @map("resolved_at") @db.Timestamptz(3)
+  slaStatus             String?              @map("sla_status") @db.VarChar(32)
+  holdStartedAt         DateTime?            @map("hold_started_at") @db.Timestamptz(3)
+  customerHoldMs        BigInt               @default(0) @map("customer_hold_ms")
+  slaAlert75SentAt      DateTime?            @map("sla_alert_75_sent_at") @db.Timestamptz(3)
+  slaAlert100SentAt     DateTime?            @map("sla_alert_100_sent_at") @db.Timestamptz(3)
+  slaAlert150SentAt     DateTime?            @map("sla_alert_150_sent_at") @db.Timestamptz(3)
+  resolutionType        String?              @map("resolution_type") @db.VarChar(64)
+  resolutionNotes       String?              @map("resolution_notes") @db.Text
+  parentTicketId        BigInt?              @map("parent_ticket_id")
+  parentTicket          Ticket?              @relation("TicketRepeatLink", fields: [branchId, parentTicketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  childTickets          Ticket[]             @relation("TicketRepeatLink")
+  fsmWoId               String?              @map("fsm_wo_id") @db.VarChar(191)
+  createdBy             BigInt?              @map("created_by")
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy             BigInt?              @map("updated_by")
+  updatedAt             DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted             Boolean              @default(false) @map("is_deleted")
+  ticketAssets          TicketAsset[]
+  slaHoldLogs           SlaHoldLog[]
 
   @@unique([branchId, id])
   @@unique([branchId, localId])
+  @@unique([branchId, ticketNumber])
   @@index([branchId, localStatus, createdAtUtc])
   @@index([branchId, createdAtUtc])
   @@index([branchId, zohoStatus])
   @@index([branchId, legacyCompanyId])
   @@index([branchId, zohoRecordId])
+  @@index([branchId, isDeleted, slaStatus, resolutionDueAt])
 }
 
 model TicketHistory {
@@ -273,10 +321,19 @@ model Attachment {
   uploadedAtUtcSource String?  @db.Text
   fsmFileId           String?  @db.Text
   fsmStatus           String?  @db.Text
+  entityType          String?  @map("entity_type") @db.VarChar(32)
+  entityId            BigInt?  @map("entity_id")
+  fileType            String?  @map("file_type") @db.VarChar(32)
+  createdBy           BigInt?  @map("created_by")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy           BigInt?  @map("updated_by")
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted           Boolean  @default(false) @map("is_deleted")
 
   @@index([branchId, batchId])
   @@index([branchId, ticketId])
   @@index([batchId])
+  @@index([branchId, entityType, entityId, isDeleted])
 }
 
 model Feedback {
@@ -363,14 +420,26 @@ model Customer {
   defaultServiceAddressId String?           @db.VarChar(191)
   defaultBillingAddressId String?           @db.VarChar(191)
   defaultAddressText      String?           @db.Text
+  erpnextId               String?           @map("erpnext_id") @db.VarChar(191)
+  customerGroup           String?           @map("customer_group") @db.VarChar(191)
+  gstin                   String?           @db.VarChar(64)
+  status                  String            @default("Active") @db.VarChar(32)
+  lastSyncedAt            DateTime?         @map("last_synced_at") @db.Timestamptz(3)
+  createdBy               BigInt?           @map("created_by")
+  createdAt               DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy               BigInt?           @map("updated_by")
+  updatedAt               DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted               Boolean           @default(false) @map("is_deleted")
   contacts                Contact[]
   sites                   Site[]
+  assets                  Asset[]
   contracts               Contract[]
   tickets                 Ticket[]
   mappings                ExternalMapping[]
 
   @@unique([branchId, id])
-  @@index([branchId])
+  @@unique([branchId, erpnextId])
+  @@index([branchId, isDeleted, status])
 }
 
 model Contact {
@@ -383,12 +452,22 @@ model Contact {
   firstName  String?           @db.VarChar(191)
   lastName   String?           @db.VarChar(191)
   phone      String?           @db.VarChar(128)
-  email      String?           @db.Text
-  tickets    Ticket[]
-  mappings   ExternalMapping[]
+  email       String?           @db.Text
+  erpnextId   String?           @map("erpnext_id") @db.VarChar(191)
+  whatsapp    String?           @db.VarChar(32)
+  designation String?           @db.VarChar(128)
+  isPrimary   Boolean           @default(false) @map("is_primary")
+  createdBy   BigInt?           @map("created_by")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy   BigInt?           @map("updated_by")
+  updatedAt   DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted   Boolean           @default(false) @map("is_deleted")
+  tickets     Ticket[]
+  mappings    ExternalMapping[]
 
   @@unique([branchId, id])
-  @@index([branchId, customerId])
+  @@unique([branchId, erpnextId])
+  @@index([branchId, customerId, isDeleted])
 }
 
 model Site {
@@ -404,15 +483,28 @@ model Site {
   city           String?           @db.VarChar(191)
   state          String?           @db.VarChar(191)
   zipCode        String?           @db.VarChar(64)
-  territoryId    String?           @db.VarChar(191)
-  territoryName  String?           @db.VarChar(191)
-  assets         Asset[]
-  serviceTickets Ticket[]          @relation("TicketServiceSite")
-  billingTickets Ticket[]          @relation("TicketBillingSite")
-  mappings       ExternalMapping[]
+  territoryId      String?           @db.VarChar(191)
+  territoryName    String?           @db.VarChar(191)
+  siteCode         String?           @map("site_code") @db.VarChar(32)
+  zone             String?           @db.VarChar(64)
+  latitude         Decimal?          @db.Decimal(10, 7)
+  longitude        Decimal?          @db.Decimal(10, 7)
+  geofenceM        Int               @default(200) @map("geofence_m")
+  status           String            @default("Active") @db.VarChar(32)
+  createdBy        BigInt?           @map("created_by")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy        BigInt?           @map("updated_by")
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted        Boolean           @default(false) @map("is_deleted")
+  assets           Asset[]
+  serviceTickets   Ticket[]          @relation("TicketServiceSite")
+  billingTickets   Ticket[]          @relation("TicketBillingSite")
+  amcContractSites AmcContractSite[]
+  mappings         ExternalMapping[]
 
   @@unique([branchId, id])
-  @@index([branchId, customerId])
+  @@unique([branchId, siteCode])
+  @@index([branchId, customerId, isDeleted])
 }
 
 model Asset {
@@ -426,11 +518,33 @@ model Asset {
   label            String    @db.Text
   serialNumber     String?   @db.VarChar(191)
   warrantyProvider String?   @db.VarChar(191)
-  warrantyExpiry   String?   @db.VarChar(128)
-  warrantyRef      String?   @db.VarChar(191)
+  warrantyExpiry   String?       @db.VarChar(128)
+  warrantyRef      String?       @db.VarChar(191)
+  assetCode        String?       @map("asset_code") @db.VarChar(32)
+  customerId       BigInt?       @map("customer_id")
+  customer         Customer?     @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  erpnextItemCode  String?       @map("erpnext_item_code") @db.VarChar(191)
+  brand            String?       @db.VarChar(128)
+  modelName        String?       @map("model_name") @db.VarChar(191)
+  category         String?       @db.VarChar(64)
+  parentAssetId    BigInt?       @map("parent_asset_id")
+  parentAsset      Asset?        @relation("AssetHierarchy", fields: [branchId, parentAssetId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  childAssets      Asset[]       @relation("AssetHierarchy")
+  installationDate DateTime?     @map("installation_date") @db.Date
+  warrantyStart    DateTime?     @map("warranty_start") @db.Date
+  warrantyEnd      DateTime?     @map("warranty_end") @db.Date
+  warrantyStatus   String?       @map("warranty_status") @db.VarChar(32)
+  createdBy        BigInt?       @map("created_by")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy        BigInt?       @map("updated_by")
+  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted        Boolean       @default(false) @map("is_deleted")
+  ticketAssets     TicketAsset[]
 
   @@unique([branchId, id])
-  @@index([branchId, siteId])
+  @@unique([branchId, assetCode])
+  @@unique([branchId, brand, serialNumber])
+  @@index([branchId, siteId, isDeleted])
   @@index([branchId, contractId])
 }
 
@@ -456,11 +570,24 @@ model Contract {
   value              String?   @db.Text
   notes              String?   @db.Text
   coveredProducts    String?   @db.Text
-  createdAtUtc       DateTime  @db.Timestamptz(3)
-  createdAtUtcSource String?   @db.Text
+  createdAtUtc       DateTime              @db.Timestamptz(3)
+  createdAtUtcSource String?               @db.Text
+  contractCode       String?               @map("contract_code") @db.VarChar(32)
+  slaPolicyId        BigInt?               @map("sla_policy_id")
+  slaPolicy          SlaPolicy?            @relation(fields: [branchId, slaPolicyId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  billingCycle       String?               @map("billing_cycle") @db.VarChar(32)
+  documentPath       String?               @map("document_path") @db.Text
+  createdBy          BigInt?               @map("created_by")
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy          BigInt?               @map("updated_by")
+  updatedAt          DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted          Boolean               @default(false) @map("is_deleted")
+  amcContractSites   AmcContractSite[]
+  amcContractCategories AmcContractCategory[]
 
   @@unique([branchId, id])
-  @@index([branchId, status, endDate])
+  @@unique([branchId, contractCode])
+  @@index([branchId, status, endDate, isDeleted])
   @@index([branchId, customerId])
 }
 
@@ -477,15 +604,28 @@ model Engineer {
   email         String?                 @db.VarChar(191)
   status        String                  @default("Active") @db.VarChar(32)
   notes         String?                 @db.Text
-  isIgnored     Boolean                 @default(false)
-  ignoredAtUtc  DateTime?               @db.Timestamptz(3)
-  assignments   PlanAssignment[]
-  appointments  AppointmentTechnician[]
-  visits        Visit[]
-  mappings      ExternalMapping[]
+  isIgnored         Boolean                 @default(false)
+  ignoredAtUtc      DateTime?               @db.Timestamptz(3)
+  erpnextEmployeeId String?                 @map("erpnext_employee_id") @db.VarChar(191)
+  lystlocId         String?                 @map("lystloc_id") @db.VarChar(191)
+  baseZone          String?                 @map("base_zone") @db.VarChar(64)
+  canLead           Boolean                 @default(false) @map("can_lead")
+  maxJobsPerDay     Int                     @default(4) @map("max_jobs_per_day")
+  userId            BigInt?                 @map("user_id")
+  createdBy         BigInt?                 @map("created_by")
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy         BigInt?                 @map("updated_by")
+  updatedAt         DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted         Boolean                 @default(false) @map("is_deleted")
+  assignments       PlanAssignment[]
+  appointments      AppointmentTechnician[]
+  visits            Visit[]
+  mappings          ExternalMapping[]
+  engineerSkills    EngineerSkill[]
 
   @@unique([branchId, id])
-  @@index([branchId, status, isIgnored])
+  @@unique([branchId, erpnextEmployeeId])
+  @@index([branchId, status, isIgnored, isDeleted])
   @@index([branchId, fsmUserId])
 }
 
@@ -559,11 +699,23 @@ model DiagnosticResponse {
 }
 
 model User {
-  id           BigInt        @id @default(autoincrement())
-  login        String        @unique @db.VarChar(191)
-  passwordHash String        @db.VarChar(255)
-  disabled     Boolean       @default(true)
-  grants       BranchGrant[]
+  id                  BigInt        @id @default(autoincrement())
+  login               String        @unique @db.VarChar(191)
+  passwordHash        String        @db.VarChar(255)
+  disabled            Boolean       @default(true)
+  fullName            String?       @map("full_name") @db.VarChar(191)
+  mobile              String?       @db.VarChar(32)
+  telegramChatId      String?       @map("telegram_chat_id") @db.VarChar(64)
+  engineerId          BigInt?       @map("engineer_id")
+  isActive            Boolean       @default(true) @map("is_active")
+  createdBy           BigInt?       @map("created_by")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy           BigInt?       @map("updated_by")
+  updatedAt           DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted           Boolean       @default(false) @map("is_deleted")
+  grants              BranchGrant[]
+  l1EscalationPolicies SlaPolicy[]  @relation("SlaEscalateL1")
+  l2EscalationPolicies SlaPolicy[]  @relation("SlaEscalateL2")
 }
 
 model Role {
@@ -749,4 +901,227 @@ model CacheSnapshot {
   currentFor   SyncState[]
 
   @@id([branchId, stream, version])
+}
+
+
+model Skill {
+  id             BigInt          @id @default(autoincrement())
+  branchId       BigInt          @map("branch_id")
+  branch         Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  skillName      String          @map("skill_name") @db.VarChar(128)
+  category       String?         @db.VarChar(64)
+  createdBy      BigInt?         @map("created_by")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy      BigInt?         @map("updated_by")
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted      Boolean         @default(false) @map("is_deleted")
+  engineerSkills EngineerSkill[]
+  categories     TicketCategory[]
+
+  @@unique([branchId, id])
+  @@unique([branchId, skillName])
+  @@index([branchId, isDeleted])
+  @@map("skills")
+}
+
+model EngineerSkill {
+  branchId   BigInt   @map("branch_id")
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  engineerId BigInt   @map("engineer_id")
+  engineer   Engineer @relation(fields: [branchId, engineerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  skillId    BigInt   @map("skill_id")
+  skill      Skill    @relation(fields: [branchId, skillId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  level      Int      @default(1)
+  createdBy  BigInt?  @map("created_by")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy  BigInt?  @map("updated_by")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([engineerId, skillId])
+  @@index([branchId, skillId])
+  @@map("engineer_skills")
+}
+
+model AmcContractSite {
+  branchId   BigInt   @map("branch_id")
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  contractId BigInt   @map("contract_id")
+  contract   Contract @relation(fields: [branchId, contractId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  siteId     BigInt   @map("site_id")
+  site       Site     @relation(fields: [branchId, siteId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy  BigInt?  @map("created_by")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([contractId, siteId])
+  @@index([branchId, siteId])
+  @@map("amc_contract_sites")
+}
+
+model AmcContractCategory {
+  branchId   BigInt   @map("branch_id")
+  branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  contractId BigInt   @map("contract_id")
+  contract   Contract @relation(fields: [branchId, contractId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  category   String   @db.VarChar(64)
+  createdBy  BigInt?  @map("created_by")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([contractId, category])
+  @@index([branchId, category])
+  @@map("amc_contract_categories")
+}
+
+model TicketCategory {
+  id                  BigInt               @id @default(autoincrement())
+  branchId            BigInt               @map("branch_id")
+  branch              Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name                String               @db.VarChar(128)
+  parentId            BigInt?              @map("parent_id")
+  parent              TicketCategory?      @relation("CategoryHierarchy", fields: [branchId, parentId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  subcategories       TicketCategory[]     @relation("CategoryHierarchy")
+  defaultPriority     String               @default("P3") @map("default_priority") @db.VarChar(8)
+  skillId             BigInt?              @map("skill_id")
+  skill               Skill?               @relation(fields: [branchId, skillId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  estHours            Decimal?             @map("est_hours") @db.Decimal(6, 2)
+  createdBy           BigInt?              @map("created_by")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy           BigInt?              @map("updated_by")
+  updatedAt           DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted           Boolean              @default(false) @map("is_deleted")
+  primaryTickets      Ticket[]             @relation("TicketPrimaryCategory")
+  subTickets          Ticket[]             @relation("TicketSubCategory")
+  diagnosticQuestions DiagnosticQuestion[]
+
+  @@unique([branchId, id])
+  @@unique([branchId, parentId, name])
+  @@index([branchId, isDeleted])
+  @@map("ticket_categories")
+}
+
+model SlaPolicy {
+  id                BigInt     @id @default(autoincrement())
+  branchId          BigInt     @map("branch_id")
+  branch            Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  policyName        String     @map("policy_name") @db.VarChar(128)
+  priority          String     @db.VarChar(8)
+  responseHrs       Decimal    @map("response_hrs") @db.Decimal(6, 2)
+  resolutionHrs     Decimal    @map("resolution_hrs") @db.Decimal(6, 2)
+  businessHoursOnly Boolean    @default(true) @map("business_hours_only")
+  escalateL1UserId  BigInt?    @map("escalate_l1_user_id")
+  escalateL1User    User?      @relation("SlaEscalateL1", fields: [escalateL1UserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  escalateL2UserId  BigInt?    @map("escalate_l2_user_id")
+  escalateL2User    User?      @relation("SlaEscalateL2", fields: [escalateL2UserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  isDefault         Boolean    @default(false) @map("is_default")
+  createdBy         BigInt?    @map("created_by")
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy         BigInt?    @map("updated_by")
+  updatedAt         DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted         Boolean    @default(false) @map("is_deleted")
+  tickets           Ticket[]
+  contracts         Contract[]
+
+  @@unique([branchId, id])
+  @@unique([branchId, policyName, priority])
+  @@index([branchId, priority, isDefault, isDeleted])
+  @@map("sla_policies")
+}
+
+model BusinessHour {
+  id        BigInt   @id @default(autoincrement())
+  branchId  BigInt   @map("branch_id")
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  dayOfWeek Int      @map("day_of_week")
+  startTime String   @map("start_time") @db.VarChar(8)
+  endTime   String   @map("end_time") @db.VarChar(8)
+  isWorking Boolean  @default(true) @map("is_working")
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([branchId, dayOfWeek])
+  @@map("business_hours")
+}
+
+model ErpnextHoliday {
+  id          BigInt   @id @default(autoincrement())
+  branchId    BigInt   @map("branch_id")
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  holidayList String   @map("holiday_list") @db.VarChar(128)
+  holidayDate DateTime @map("holiday_date") @db.Date
+  description String?  @db.VarChar(255)
+  createdBy   BigInt?  @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy   BigInt?  @map("updated_by")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted   Boolean  @default(false) @map("is_deleted")
+
+  @@unique([branchId, holidayList, holidayDate])
+  @@index([branchId, holidayDate, isDeleted])
+  @@map("erpnext_holidays")
+}
+
+model DiagnosticQuestion {
+  id           BigInt          @id @default(autoincrement())
+  branchId     BigInt          @map("branch_id")
+  branch       Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  categoryId   BigInt?         @map("category_id")
+  category     TicketCategory? @relation(fields: [branchId, categoryId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  questionText String          @map("question_text") @db.Text
+  answerType   String          @map("answer_type") @db.VarChar(32)
+  options      Json?
+  isMandatory  Boolean         @default(false) @map("is_mandatory")
+  sortOrder    Int             @default(0) @map("sort_order")
+  createdBy    BigInt?         @map("created_by")
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy    BigInt?         @map("updated_by")
+  updatedAt    DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted    Boolean         @default(false) @map("is_deleted")
+
+  @@unique([branchId, id])
+  @@index([branchId, categoryId, isDeleted, sortOrder])
+  @@map("diagnostic_questions")
+}
+
+model TicketAsset {
+  branchId  BigInt   @map("branch_id")
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ticketId  BigInt   @map("ticket_id")
+  ticket    Ticket   @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  assetId   BigInt   @map("asset_id")
+  asset     Asset    @relation(fields: [branchId, assetId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([ticketId, assetId])
+  @@index([branchId, assetId])
+  @@map("ticket_assets")
+}
+
+model SlaHoldLog {
+  id         BigInt    @id @default(autoincrement())
+  branchId   BigInt    @map("branch_id")
+  branch     Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ticketId   BigInt    @map("ticket_id")
+  ticket     Ticket    @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  holdReason String    @map("hold_reason") @db.VarChar(64)
+  startedAt  DateTime  @map("started_at") @db.Timestamptz(3)
+  endedAt    DateTime? @map("ended_at") @db.Timestamptz(3)
+  pausedMs   BigInt    @default(0) @map("paused_ms")
+  createdBy  BigInt?   @map("created_by")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([branchId, ticketId, startedAt])
+  @@map("sla_hold_logs")
+}
+
+model NumberSequence {
+  branchId  BigInt   @map("branch_id")
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  scopeKey  String   @map("scope_key") @db.VarChar(32)
+  lastValue BigInt   @default(0) @map("last_value")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([branchId, scopeKey])
+  @@map("number_sequences")
 }
