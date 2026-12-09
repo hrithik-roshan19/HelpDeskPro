@@ -52,11 +52,75 @@ export function createTodayAndExportRouter(options: {
       const markMs = isToday ? Date.now() : endUtc.getTime();
       const endOfDayMs = endUtc.getTime();
 
-      const rows = await prisma.ticket.findMany({
-        where: { branchId },
-        orderBy: { id: 'desc' },
-        take: 2000,
-      });
+      const [rows, allVisits, openBlockers, snapState] = await Promise.all([
+        prisma.ticket.findMany({
+          where: { branchId },
+          select: {
+            localId: true,
+            ticketNo: true,
+            companyName: true,
+            contactName: true,
+            phone: true,
+            summary: true,
+            priority: true,
+            sla: true,
+            agent: true,
+            createdAtUtc: true,
+            zohoStatus: true,
+            zohoRecordId: true,
+            isClosed: true,
+            fsmStatus: true,
+          },
+          orderBy: { id: 'desc' },
+          take: 2000,
+        }),
+        prisma.visit.findMany({
+          where: { branchId },
+          select: {
+            ticketId: true,
+            outcome: true,
+            nextVisitOn: true,
+            ticket: {
+              select: {
+                localId: true,
+                isClosed: true,
+                ticketNo: true,
+                companyName: true,
+                summary: true,
+                agent: true,
+                phone: true,
+              },
+            },
+          },
+          orderBy: [{ ticketId: 'asc' }, { number: 'asc' }],
+        }),
+        prisma.blocker.findMany({
+          where: { branchId, status: 'open' },
+          select: {
+            id: true,
+            localId: true,
+            reason: true,
+            reasonLabel: true,
+            responsible: true,
+            severity: true,
+            details: true,
+            reportedAtUtc: true,
+            expectedClearOn: true,
+            revisitOn: true,
+            status: true,
+            ticket: {
+              select: {
+                ticketNo: true,
+                companyName: true,
+                phone: true,
+              },
+            },
+          },
+          orderBy: { expectedClearOn: 'asc' },
+          take: 60,
+        }),
+        readTodaySnapshotState(prisma, branchId),
+      ]);
 
       const breaching: Array<Record<string, unknown>> = [];
       const dueToday: Array<Record<string, unknown>> = [];
@@ -112,13 +176,6 @@ export function createTodayAndExportRouter(options: {
 
       breaching.sort((a, b) => Number(b.hours_late) - Number(a.hours_late));
 
-      // Incomplete visits with nextVisitOn <= todayStr
-      const allVisits = await prisma.visit.findMany({
-        where: { branchId },
-        include: { ticket: true },
-        orderBy: [{ ticketId: 'asc' }, { number: 'asc' }],
-      });
-
       const byTicket = new Map<bigint, typeof allVisits>();
       for (const v of allVisits) {
         const list = byTicket.get(v.ticketId) ?? [];
@@ -151,13 +208,6 @@ export function createTodayAndExportRouter(options: {
       }
       revisits.sort((a, b) => String(a.next_visit).localeCompare(String(b.next_visit)));
 
-      // Open blockers due on or before todayStr, or with no expected_clear_on
-      const openBlockers = await prisma.blocker.findMany({
-        where: { branchId, status: 'open' },
-        include: { ticket: true },
-        orderBy: { expectedClearOn: 'asc' },
-        take: 60,
-      });
       const blockers: Array<Record<string, unknown>> = [];
       for (const b of openBlockers) {
         const exp = (b.expectedClearOn ?? '').trim();
@@ -183,8 +233,7 @@ export function createTodayAndExportRouter(options: {
         }
       }
 
-      // Read published Today FSM snapshot from MySQL (never calls Zoho synchronously)
-      const snapState = await readTodaySnapshotState(prisma, branchId);
+      // Read published Today FSM snapshot from PostgreSQL (never calls Zoho synchronously)
       const fsmJobs: Array<Record<string, unknown>> = [];
       if (snapState.available && snapState.snapshot) {
         const seen = new Set<string>();

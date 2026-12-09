@@ -207,9 +207,9 @@ export function AppShell(props: {
         id="app-sidebar"
         aria-label="Primary navigation"
         className={[
-          'fixed inset-y-0 left-0 z-40 flex flex-shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-primary)] transition-all duration-200 md:static md:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex flex-shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-primary)] transition-transform duration-200 ease-out md:transition-[width] motion-reduce:transition-none md:static md:translate-x-0',
           collapsed ? 'w-[236px] md:w-[68px]' : 'w-[236px]',
-          drawerOpen ? 'translate-x-0' : '-translate-x-full',
+          drawerOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none md:pointer-events-auto',
         ].join(' ')}
       >
         <div className="border-b border-[var(--border)] px-3.5 py-3.5">

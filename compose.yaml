@@ -1,30 +1,103 @@
-name: helpdesk-sern-dev
+name: helpdesk-pro-pern-prototype
+
 services:
   db:
-    image: mysql:8.0.46
+    image: postgres:18-alpine
+    restart: unless-stopped
     environment:
-      MYSQL_DATABASE: helpdesk_synthetic
-      MYSQL_USER: helpdesk_dev
-      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app
-      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root
+      POSTGRES_DB: helpdesk_pro_pern_docker
+      POSTGRES_USER: helpdesk_pern_docker
+      POSTGRES_PASSWORD: ${HELPDESK_DOCKER_PG_PASSWORD:?Set HELPDESK_DOCKER_PG_PASSWORD in environment}
       TZ: UTC
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00"]
     volumes:
-      - mysql_dev:/var/lib/mysql
-    secrets: [mysql_root, mysql_app]
-    networks: [private]
+      - pern_pg_data:/var/lib/postgresql/data
+    networks:
+      - pern_private
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--silent"]
+      test: ["CMD-SHELL", "pg_isready -U helpdesk_pern_docker -d helpdesk_pro_pern_docker"]
       interval: 10s
-      timeout: 4s
-      retries: 15
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://helpdesk_pern_docker:${HELPDESK_DOCKER_PG_PASSWORD:?Set HELPDESK_DOCKER_PG_PASSWORD in environment}@db:5432/helpdesk_pro_pern_docker?schema=public
+      HELPDESK_ALLOWED_DBS: helpdesk_pro_pern_docker
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - pern_private
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "src/server/index.ts"]
+    ports:
+      - "127.0.0.1:3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOST: "0.0.0.0"
+      TZ: UTC
+      DATABASE_URL: postgresql://helpdesk_pern_docker:${HELPDESK_DOCKER_PG_PASSWORD:?Set HELPDESK_DOCKER_PG_PASSWORD in environment}@db:5432/helpdesk_pro_pern_docker?schema=public
+      HELPDESK_ALLOWED_DBS: helpdesk_pro_pern_docker
+      HELPDESK_SESSION_SECRET: ${HELPDESK_DOCKER_SESSION_SECRET:?Set HELPDESK_DOCKER_SESSION_SECRET in environment}
+      HELPDESK_ATTACHMENTS_DIR: /app/data/attachments
+      ZOHO_ENABLED: "false"
+      ERPNEXT_MODE: "simulated"
+      LYSTLOC_MODE: "simulated"
+      TELEGRAM_MODE: "simulated"
+      WHATSAPP_MODE: "simulated"
+      EMAIL_MODE: "simulated"
+      SMS_MODE: "simulated"
+    volumes:
+      - pern_attachments:/app/data/attachments
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - pern_private
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "src/server/worker.ts"]
+    environment:
+      NODE_ENV: production
+      TZ: UTC
+      DATABASE_URL: postgresql://helpdesk_pern_docker:${HELPDESK_DOCKER_PG_PASSWORD:?Set HELPDESK_DOCKER_PG_PASSWORD in environment}@db:5432/helpdesk_pro_pern_docker?schema=public
+      HELPDESK_ALLOWED_DBS: helpdesk_pro_pern_docker
+      HELPDESK_ATTACHMENTS_DIR: /app/data/attachments
+      ZOHO_ENABLED: "false"
+      ERPNEXT_MODE: "simulated"
+      LYSTLOC_MODE: "simulated"
+      TELEGRAM_MODE: "simulated"
+      WHATSAPP_MODE: "simulated"
+      EMAIL_MODE: "simulated"
+      SMS_MODE: "simulated"
+    volumes:
+      - pern_attachments:/app/data/attachments
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - pern_private
+    restart: unless-stopped
+
 volumes:
-  mysql_dev:
+  pern_pg_data:
+  pern_attachments:
+
 networks:
-  private:
-    internal: true
-secrets:
-  mysql_app:
-    environment: HELPDESK_DEV_MYSQL_PASSWORD
-  mysql_root:
-    environment: HELPDESK_DEV_MYSQL_ROOT_PASSWORD
+  pern_private:
+    driver: bridge

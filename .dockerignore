@@ -1,0 +1,12 @@
+node_modules
+.git
+.env
+.env.*
+!.env.example
+dist
+reports
+backups
+uploads
+data
+*.log
+*.dump
