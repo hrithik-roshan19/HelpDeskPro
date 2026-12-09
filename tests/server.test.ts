@@ -57,32 +57,36 @@ function makeTestApp() {
   return { app, env, logs };
 }
 
-test('env validation enforces production secrets, isolated DB targets, and mysql:// URL scheme', () => {
+test('env validation enforces production secrets, isolated DB targets, and postgresql:// URL scheme', () => {
   assert.throws(() => loadEnv({ NODE_ENV: 'production' }), /DATABASE_URL is required/);
   assert.throws(
     () => loadEnv({ NODE_ENV: 'development', DATABASE_URL: 'sqlite://local.db' }),
-    /mysql:\/\//,
+    /postgresql:\/\//,
   );
   assert.throws(
-    () => loadEnv({ NODE_ENV: 'test', SHADOW_DATABASE_URL: 'mysql://helpdesk_dev:pass@localhost:3306/helpdesk_pro_dev' }),
-    /helpdesk_pro_shadow/,
+    () => loadEnv({ NODE_ENV: 'test', DATABASE_URL: 'postgresql://helpdesk_pern:pass@localhost:5432/helpdesk_pro_dev' }),
+    /allowlisted prototype database/,
   );
   assert.throws(
-    () => resolveTestDatabaseUrl({ TEST_DATABASE_URL: 'mysql://helpdesk_dev:pass@localhost:3306/helpdesk_pro_dev' }),
-    /helpdesk_pro_test/,
+    () => loadEnv({ NODE_ENV: 'test', SHADOW_DATABASE_URL: 'postgresql://helpdesk_pern:pass@localhost:5432/helpdesk_pro_pern' }),
+    /helpdesk_pro_pern_shadow/,
+  );
+  assert.throws(
+    () => resolveTestDatabaseUrl({ TEST_DATABASE_URL: 'postgresql://helpdesk_pern:pass@localhost:5432/helpdesk_pro_pern' }),
+    /helpdesk_pro_pern_test/,
   );
   assert.throws(
     () =>
       resolveTestDatabaseUrl({
-        HELPDESK_TEST_DATABASE_URL: 'mysql://helpdesk_dev:a@localhost:3306/helpdesk_pro_test',
-        TEST_DATABASE_URL: 'mysql://helpdesk_dev:b@localhost:3306/helpdesk_pro_test',
+        HELPDESK_TEST_DATABASE_URL: 'postgresql://helpdesk_pern:a@localhost:5432/helpdesk_pro_pern_test',
+        TEST_DATABASE_URL: 'postgresql://helpdesk_pern:b@localhost:5432/helpdesk_pro_pern_test',
       }),
     /conflict/,
   );
   const aliasResolved = resolveTestDatabaseUrl({
-    TEST_DATABASE_URL: 'mysql://helpdesk_dev:pass@localhost:3306/helpdesk_pro_test',
+    TEST_DATABASE_URL: 'postgresql://helpdesk_pern:pass@localhost:5432/helpdesk_pro_pern_test',
   });
-  assert.equal(aliasResolved?.endsWith('/helpdesk_pro_test'), true);
+  assert.equal(aliasResolved?.endsWith('/helpdesk_pro_pern_test'), true);
   const ok = loadEnv({ NODE_ENV: 'test', TZ: 'UTC' });
   assert.equal(ok.TZ, 'UTC');
   assert.equal(ok.PORT, 3001);

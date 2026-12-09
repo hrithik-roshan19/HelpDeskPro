@@ -16,7 +16,7 @@ import { istDateString } from '../src/server/utils/calendar.ts';
 loadLocalEnvFile();
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
-const canRun = approvedTestDb === 'helpdesk_pro_test' && Boolean(testDbUrl);
+const canRun = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);
 
 class SpyZeroZohoTransport implements ZohoTransport {
   calls: ZohoHttpRequest[] = [];
@@ -30,7 +30,7 @@ test(
   'Phase 6 security & performance: RBAC, cross-branch isolation, upload validation, CSV/secret hygiene, and populated /today.json <200ms p50',
   { skip: !canRun },
   async () => {
-    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_test');
+    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
     const attachDir = mkdtempSync(join(tmpdir(), 'hd-secperf-'));
     const loggedLines: string[] = [];
 

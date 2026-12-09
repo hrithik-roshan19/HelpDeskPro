@@ -19,7 +19,7 @@ const chromePath = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ].find(p => existsSync(p));
 const distExists = existsSync(resolve('dist/client/index.html'));
-const canRunBrowser = approvedTestDb === 'helpdesk_pro_test' && Boolean(testDbUrl) && Boolean(chromePath) && distExists;
+const canRunBrowser = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl) && Boolean(chromePath) && distExists;
 
 class E2eZohoTransport implements ZohoTransport {
   woCounter = 95000;
@@ -160,7 +160,7 @@ test(
   'Playwright browser E2E: login, Hindi diagnostics, draft->final ticket, planner toggle, blocker, public feedback, branch switch, mobile drawer',
   { skip: !canRunBrowser },
   async () => {
-    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_test');
+    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
     const attachDir = mkdtempSync(join(tmpdir(), 'hd-e2e-attach-'));
     let server: import('node:http').Server | null = null;
     let browser: import('@playwright/test').Browser | null = null;

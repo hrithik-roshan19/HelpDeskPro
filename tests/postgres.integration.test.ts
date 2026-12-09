@@ -16,7 +16,7 @@ import { StructuredLogger } from '../src/server/logger.ts';
 loadLocalEnvFile();
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
-const canRunMySql = approvedTestDb === 'helpdesk_pro_test' && Boolean(testDbUrl);
+const canRunPg = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);
 
 async function resetSyntheticTestDb(client: ReturnType<typeof connectMigrationTarget>) {
   await client.$transaction(async tx => {
@@ -73,44 +73,44 @@ async function resetSyntheticTestDb(client: ReturnType<typeof connectMigrationTa
   });
 }
 
-test('MySQL 8.0 integration: schema, collation, FKs, isolation, Unicode, dates, synthetic migration, and Express RBAC', {
-  skip: canRunMySql ? false : 'Blocked: requires approved isolated helpdesk_pro_test DB and HELPDESK_TEST_DATABASE_URL',
+test('PostgreSQL 18 integration: schema, FKs, isolation, Unicode, dates, synthetic migration, and Express RBAC', {
+  skip: canRunPg ? false : 'Blocked: requires approved isolated helpdesk_pro_pern_test DB and HELPDESK_TEST_DATABASE_URL',
 }, async t => {
-  const client = connectMigrationTarget(testDbUrl!, 'helpdesk_pro_test');
+  const client = connectMigrationTarget(testDbUrl!, 'helpdesk_pro_pern_test');
   t.after(async () => {
     await client.$disconnect();
   });
 
-  // 1. Verify connectivity and MySQL 8.0.x version
+  // 1. Verify connectivity and PostgreSQL 18.x version
   const info = await client.$queryRaw<Array<{ db: string; version: string }>>`
-    SELECT DATABASE() AS db, VERSION() AS version
+    SELECT current_database() AS db, version() AS version
   `;
-  assert.equal(info[0]?.db, 'helpdesk_pro_test');
-  assert.match(info[0]?.version ?? '', /^8\./);
+  assert.equal(info[0]?.db, 'helpdesk_pro_pern_test');
+  assert.match(info[0]?.version ?? '', /PostgreSQL 18\./);
 
-  // 2. Verify all 35 tables, utf8mb4_bin collation, FKs, and indexes
-  const tableRows = await client.$queryRaw<Array<{ TABLE_NAME: string; TABLE_COLLATION: string }>>`
-    SELECT TABLE_NAME, TABLE_COLLATION
-    FROM information_schema.TABLES
-    WHERE TABLE_SCHEMA = 'helpdesk_pro_test' AND TABLE_NAME <> '_prisma_migrations'
+  // 2. Verify all 35 tables, FKs, and composite branch-scoped foreign keys
+  const tableRows = await client.$queryRaw<Array<{ table_name: string }>>`
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'
   `;
   assert.equal(tableRows.length, 35);
-  for (const row of tableRows) {
-    assert.equal(row.TABLE_COLLATION, 'utf8mb4_bin', `Expected utf8mb4_bin on ${row.TABLE_NAME}`);
-  }
 
   const fkRows = await client.$queryRaw<Array<{ cnt: bigint }>>`
-    SELECT COUNT(*) AS cnt FROM information_schema.REFERENTIAL_CONSTRAINTS
-    WHERE CONSTRAINT_SCHEMA = 'helpdesk_pro_test'
+    SELECT COUNT(*) AS cnt
+    FROM information_schema.table_constraints
+    WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY'
   `;
   assert.ok(Number(fkRows[0]?.cnt ?? 0) >= 50, 'Expected full set of branch and composite foreign keys');
 
   const compositeFkRows = await client.$queryRaw<Array<{ cnt: bigint }>>`
     SELECT COUNT(*) AS cnt FROM (
-      SELECT CONSTRAINT_NAME
-      FROM information_schema.KEY_COLUMN_USAGE
-      WHERE TABLE_SCHEMA = 'helpdesk_pro_test' AND REFERENCED_TABLE_NAME IS NOT NULL
-      GROUP BY TABLE_NAME, CONSTRAINT_NAME
+      SELECT tc.constraint_name
+      FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu
+        ON tc.constraint_schema = kcu.constraint_schema AND tc.constraint_name = kcu.constraint_name
+      WHERE tc.table_schema = 'public' AND tc.constraint_type = 'FOREIGN KEY'
+      GROUP BY tc.table_name, tc.constraint_name
       HAVING COUNT(*) >= 2
     ) AS c
   `;
@@ -228,7 +228,7 @@ test('MySQL 8.0 integration: schema, collation, FKs, isolation, Unicode, dates, 
     sqlite.close();
   }
 
-  // 8. Verify Express app against live MySQL
+  // 8. Verify Express app against live PostgreSQL
   const env = loadEnv({
     NODE_ENV: 'test',
     TZ: 'UTC',
@@ -240,7 +240,7 @@ test('MySQL 8.0 integration: schema, collation, FKs, isolation, Unicode, dates, 
 
   const ready = await request(app).get('/readyz');
   assert.equal(ready.status, 200);
-  assert.equal(ready.body.database, 'helpdesk_pro_test');
+  assert.equal(ready.body.database, 'helpdesk_pro_pern_test');
 
   const statusB1 = await request(app)
     .get('/ticket-status')

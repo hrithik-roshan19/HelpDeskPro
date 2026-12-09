@@ -17,7 +17,7 @@ import { enqueueJob, ensureScheduledBranchJobs, processJob } from '../src/server
 loadLocalEnvFile();
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
-const canRunMySql = approvedTestDb === 'helpdesk_pro_test' && Boolean(testDbUrl);
+const canRunMySql = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);
 
 class SyntheticZohoTransport implements ZohoTransport {
   calls: ZohoHttpRequest[] = [];
@@ -190,9 +190,9 @@ class SyntheticZohoTransport implements ZohoTransport {
 }
 
 test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background workers against MySQL 8.0.46', {
-  skip: canRunMySql ? false : 'Blocked: requires approved helpdesk_pro_test DB',
+  skip: canRunMySql ? false : 'Blocked: requires approved helpdesk_pro_pern_test DB',
 }, async t => {
-  const prisma = connectDb(testDbUrl!, 'helpdesk_pro_test');
+  const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
   const attachDir = mkdtempSync(join(tmpdir(), 'helpdesk-attach-'));
   t.after(async () => {
     await prisma.$disconnect();

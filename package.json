@@ -1,10 +1,10 @@
 {
-  "name": "helpdesk-pro-sern",
+  "name": "helpdesk-pro-pern",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
-    "node": "24.23.x"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json --noEmit",
@@ -13,8 +13,8 @@
     "test:migration": "node --test tests/migration.test.ts",
     "test:server": "node --test tests/server.test.ts",
     "test:diagnostics": "node --test tests/diagnostics.test.ts",
-    "test:mysql": "node --test tests/mysql.integration.test.ts",
-    "test:api": "node --test tests/api.mysql.test.ts",
+    "test:pg": "node --test tests/postgres.integration.test.ts",
+    "test:api": "node --test tests/api.pg.test.ts",
     "test:e2e": "node --test tests/e2e.browser.test.ts",
     "test:secperf": "node --test tests/security.perf.test.ts",
     "dev:server": "node src/server/index.ts",
@@ -24,9 +24,10 @@
   },
   "dependencies": {
     "@prisma/client": "^7.0.0",
-    "@prisma/adapter-mariadb": "^7.0.0",
+    "@prisma/adapter-pg": "^7.0.0",
     "@tanstack/react-query": "^5.0.0",
     "express": "^5.1.0",
+    "pg": "^8.16.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.0.0",
@@ -37,6 +38,7 @@
     "@playwright/test": "^1.55.0",
     "@tailwindcss/vite": "^4.0.0",
     "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
     "@vitejs/plugin-react": "^6.0.0",
     "prisma": "^7.0.0",
     "supertest": "^7.0.0",

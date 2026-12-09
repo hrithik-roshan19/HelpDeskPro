@@ -7,25 +7,36 @@ const booleanString = z
   .optional()
   .transform(v => v === 'true' || v === '1');
 
-const mysqlUrl = z
+const postgresUrl = z
   .string()
   .optional()
   .refine(
-    v => !v || v.startsWith('mysql://'),
-    'Connection URL must use the mysql:// scheme',
+    v => !v || v.startsWith('postgresql://') || v.startsWith('postgres://'),
+    'Connection URL must use the postgresql:// scheme',
   );
+
+const ALLOWED_PROTOTYPE_DBS = new Set([
+  'helpdesk_pro_pern',
+  'helpdesk_pro_pern_test',
+  'helpdesk_pro_pern_shadow',
+]);
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.string().min(1).default('127.0.0.1'),
   TZ: z.string().min(1).default('UTC'),
-  DATABASE_URL: mysqlUrl,
-  SHADOW_DATABASE_URL: mysqlUrl,
-  HELPDESK_TEST_DATABASE_URL: mysqlUrl,
-  TEST_DATABASE_URL: mysqlUrl,
+  DATABASE_URL: postgresUrl,
+  SHADOW_DATABASE_URL: postgresUrl,
+  HELPDESK_TEST_DATABASE_URL: postgresUrl,
+  TEST_DATABASE_URL: postgresUrl,
+  HELPDESK_ALLOWED_DBS: z.string().optional(),
   HELPDESK_APPROVED_TEST_DB: z.string().optional(),
   HELPDESK_SESSION_SECRET: z.string().optional(),
+  ZOHO_ENABLED: booleanString,
+  ERPNEXT_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
+  LYSTLOC_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
+  TELEGRAM_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
   TRUST_PROXY: booleanString,
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 });
@@ -51,11 +62,11 @@ export function resolveTestDatabaseUrl(
   const primary = source.HELPDESK_TEST_DATABASE_URL?.trim() || undefined;
   const alias = source.TEST_DATABASE_URL?.trim() || undefined;
   if (primary && alias && primary !== alias) {
-    throw new Error('HELPDESK_TEST_DATABASE_URL and TEST_DATABASE_URL conflict; align both to helpdesk_pro_test');
+    throw new Error('HELPDESK_TEST_DATABASE_URL and TEST_DATABASE_URL conflict; align both to helpdesk_pro_pern_test');
   }
   const chosen = primary ?? alias;
-  if (chosen && parseDbName(chosen) !== 'helpdesk_pro_test') {
-    throw new Error('Test database URL must target the isolated helpdesk_pro_test database');
+  if (chosen && parseDbName(chosen) !== 'helpdesk_pro_pern_test') {
+    throw new Error('Test database URL must target the isolated helpdesk_pro_pern_test database');
   }
   return chosen;
 }
@@ -70,8 +81,12 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   const data = parsed.data;
   const testDatabaseUrl = resolveTestDatabaseUrl(source);
 
-  if (data.SHADOW_DATABASE_URL && parseDbName(data.SHADOW_DATABASE_URL) !== 'helpdesk_pro_shadow') {
-    throw new Error('Invalid environment configuration: SHADOW_DATABASE_URL must target helpdesk_pro_shadow');
+  if (data.DATABASE_URL && !ALLOWED_PROTOTYPE_DBS.has(parseDbName(data.DATABASE_URL))) {
+    throw new Error('Invalid environment configuration: DATABASE_URL must target an allowlisted prototype database');
+  }
+
+  if (data.SHADOW_DATABASE_URL && parseDbName(data.SHADOW_DATABASE_URL) !== 'helpdesk_pro_pern_shadow') {
+    throw new Error('Invalid environment configuration: SHADOW_DATABASE_URL must target helpdesk_pro_pern_shadow');
   }
 
   if (data.NODE_ENV === 'production') {

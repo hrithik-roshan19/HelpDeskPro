@@ -1,29 +1,50 @@
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
 import { PrismaClient } from '../generated/prisma/client.ts';
 
-export function createPrismaClient(databaseUrl: string): PrismaClient {
+const DEFAULT_ALLOWED_DBS = new Set([
+  'helpdesk_pro_pern',
+  'helpdesk_pro_pern_test',
+  'helpdesk_pro_pern_shadow',
+]);
+
+export function parseAllowedDatabases(raw = process.env.HELPDESK_ALLOWED_DBS): Set<string> {
+  if (!raw?.trim()) return DEFAULT_ALLOWED_DBS;
+  const parsed = raw
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+  for (const name of parsed) {
+    if (!DEFAULT_ALLOWED_DBS.has(name)) {
+      throw new Error(`Database '${name}' is not in the permitted prototype allowlist`);
+    }
+  }
+  return new Set(parsed);
+}
+
+export function assertAllowedPrototypeDatabase(databaseUrl: string): string {
   const url = new URL(databaseUrl);
-  if (url.protocol !== 'mysql:') {
-    throw new Error('DATABASE_URL must use mysql://');
+  if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
+    throw new Error('DATABASE_URL must use postgresql://');
   }
   const database = url.pathname.replace(/^\//, '');
   if (!database || !url.username) {
     throw new Error('DATABASE_URL must include database name and username');
   }
+  const allowed = parseAllowedDatabases();
+  if (!allowed.has(database)) {
+    throw new Error(`Refusing connection to non-prototype database '${database}'`);
+  }
+  return database;
+}
 
-  const isLocalDev = ['localhost', '127.0.0.1'].includes(url.hostname) && process.env.NODE_ENV !== 'production';
-  const adapter = new PrismaMariaDb({
-    host: url.hostname,
-    port: Number(url.port || 3306),
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-    database,
-    connectionLimit: 10,
-    timezone: '+00:00',
-    charset: 'utf8mb4',
-    ...(isLocalDev ? { allowPublicKeyRetrieval: true } : {}),
+export function createPrismaClient(databaseUrl: string): PrismaClient {
+  assertAllowedPrototypeDatabase(databaseUrl);
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    max: 10,
   });
-
+  const adapter = new PrismaPg(pool);
   return new PrismaClient({ adapter, log: [] });
 }
 
@@ -35,11 +56,15 @@ export async function checkDatabaseReady(client: PrismaClient): Promise<{
 }> {
   try {
     const rows = await client.$queryRaw<Array<{ db: string; version: string }>>`
-      SELECT DATABASE() AS db, VERSION() AS version
+      SELECT current_database() AS db, version() AS version
     `;
     const row = rows[0];
     if (!row?.db || !row.version) {
       return { ok: false, error: 'Database metadata query returned empty result' };
+    }
+    const allowed = parseAllowedDatabases();
+    if (!allowed.has(row.db)) {
+      return { ok: false, error: `Connected database '${row.db}' is not allowlisted` };
     }
     return { ok: true, database: row.db, version: row.version };
   } catch (err) {

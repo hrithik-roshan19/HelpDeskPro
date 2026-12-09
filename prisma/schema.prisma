@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 // Customer identity is not a tenant or an authorization grant.
@@ -55,13 +55,13 @@ model Branch {
 model Ticket {
   id                    BigInt               @id @default(autoincrement())
   localId               String               @unique @db.VarChar(191)
-  ticketNo              String?              @db.LongText
+  ticketNo              String?              @db.Text
   branchId              BigInt
   branch                Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  summary               String?              @db.LongText
+  summary               String?              @db.Text
   localStatus           String?              @db.VarChar(128)
   fsmStatus             String?              @db.VarChar(128)
-  createdAtUtc          DateTime?            @db.DateTime(3)
+  createdAtUtc          DateTime?            @db.Timestamptz(3)
   history               TicketHistory[]
   visits                Visit[]
   blockers              Blocker[]
@@ -81,58 +81,58 @@ model Ticket {
   contractId            BigInt?
   contract              Contract?            @relation(fields: [branchId, contractId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   fsmFeedback           FsmFeedback[]
-  createdAtUtcSource    String?              @db.LongText
+  createdAtUtcSource    String?              @db.Text
   legacyCompanyId       String?              @db.VarChar(191)
-  companyName           String?              @db.LongText
-  legacyContactId       String?              @db.LongText
-  contactName           String?              @db.LongText
-  phone                 String?              @db.LongText
-  email                 String?              @db.LongText
-  serviceId             String?              @db.LongText
-  serviceName           String?              @db.LongText
-  territoryId           String?              @db.LongText
-  territoryName         String?              @db.LongText
-  serviceAddressId      String?              @db.LongText
-  billingAddressId      String?              @db.LongText
-  addressText           String?              @db.LongText
-  category              String?              @db.LongText
-  subcategory           String?              @db.LongText
-  description           String?              @db.LongText
-  priority              String?              @db.LongText
-  sla                   String?              @db.LongText
-  agent                 String?              @db.LongText
-  device                String?              @db.LongText
-  affected              String?              @db.LongText
-  warranty              String?              @db.LongText
-  warrantyProvider      String?              @db.LongText
-  warrantyExpiry        String?              @db.LongText
-  warrantyRef           String?              @db.LongText
+  companyName           String?              @db.Text
+  legacyContactId       String?              @db.Text
+  contactName           String?              @db.Text
+  phone                 String?              @db.Text
+  email                 String?              @db.Text
+  serviceId             String?              @db.Text
+  serviceName           String?              @db.Text
+  territoryId           String?              @db.Text
+  territoryName         String?              @db.Text
+  serviceAddressId      String?              @db.Text
+  billingAddressId      String?              @db.Text
+  addressText           String?              @db.Text
+  category              String?              @db.Text
+  subcategory           String?              @db.Text
+  description           String?              @db.Text
+  priority              String?              @db.Text
+  sla                   String?              @db.Text
+  agent                 String?              @db.Text
+  device                String?              @db.Text
+  affected              String?              @db.Text
+  warranty              String?              @db.Text
+  warrantyProvider      String?              @db.Text
+  warrantyExpiry        String?              @db.Text
+  warrantyRef           String?              @db.Text
   zohoStatus            String?              @db.VarChar(64)
   zohoRecordId          String?              @db.VarChar(191)
-  zohoRecordUid         String?              @db.LongText
+  zohoRecordUid         String?              @db.Text
   zohoHttpCode          BigInt?
-  zohoMessage           String?              @db.LongText
-  zohoError             String?              @db.LongText
-  zohoSyncedAtUtc       DateTime?            @db.DateTime(3)
-  zohoSyncedAtUtcSource String?              @db.LongText
+  zohoMessage           String?              @db.Text
+  zohoError             String?              @db.Text
+  zohoSyncedAtUtc       DateTime?            @db.Timestamptz(3)
+  zohoSyncedAtUtcSource String?              @db.Text
   zohoAttempts          BigInt?
-  rawPayload            String?              @db.LongText
-  diagnostics           String?              @db.LongText
-  fsmStatusAtUtc        DateTime?            @db.DateTime(3)
-  fsmStatusAtUtcSource  String?              @db.LongText
+  rawPayload            String?              @db.Text
+  diagnostics           String?              @db.Text
+  fsmStatusAtUtc        DateTime?            @db.Timestamptz(3)
+  fsmStatusAtUtcSource  String?              @db.Text
   isClosed              BigInt?
-  statusNote            String?              @db.LongText
-  statusBy              String?              @db.LongText
-  statusAtUtc           DateTime?            @db.DateTime(3)
-  statusAtUtcSource     String?              @db.LongText
-  closedAtUtc           DateTime?            @db.DateTime(3)
-  closedAtUtcSource     String?              @db.LongText
+  statusNote            String?              @db.Text
+  statusBy              String?              @db.Text
+  statusAtUtc           DateTime?            @db.Timestamptz(3)
+  statusAtUtcSource     String?              @db.Text
+  closedAtUtc           DateTime?            @db.Timestamptz(3)
+  closedAtUtcSource     String?              @db.Text
   closedWithoutFeedback BigInt?
-  chargeLines           String?              @db.LongText
-  fsmTechnician         String?              @db.LongText
-  altContactName        String?              @db.LongText
-  altContactPhone       String?              @db.LongText
-  legacyAmcId           String?              @db.LongText
+  chargeLines           String?              @db.Text
+  fsmTechnician         String?              @db.Text
+  altContactName        String?              @db.Text
+  altContactPhone       String?              @db.Text
+  legacyAmcId           String?              @db.Text
   mappings              ExternalMapping[]
 
   @@unique([branchId, id])
@@ -154,9 +154,9 @@ model TicketHistory {
   actorRef   String?  @db.VarChar(191)
   fromStatus String?  @db.VarChar(128)
   toStatus   String?  @db.VarChar(128)
-  note       String?  @db.LongText
+  note       String?  @db.Text
   metadata   Json?
-  atUtc      DateTime @db.DateTime(3)
+  atUtc      DateTime @db.Timestamptz(3)
 
   @@index([branchId, ticketId, atUtc])
 }
@@ -167,27 +167,27 @@ model CallPlan {
   ticket             Ticket?          @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   planDate           DateTime         @db.Date
   assignments        PlanAssignment[]
-  summary            String           @db.LongText
+  summary            String           @db.Text
   branchId           BigInt
   branch             Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  planDateSource     String?          @db.LongText
-  localId            String?          @db.LongText
-  company            String?          @db.LongText
-  contact            String?          @db.LongText
-  phone              String?          @db.LongText
-  address            String?          @db.LongText
-  timeFrom           String?          @db.LongText
-  timeTo             String?          @db.LongText
-  legacyEngineers    String?          @db.LongText
-  priority           String?          @db.LongText
-  notes              String?          @db.LongText
-  sentAtUtc          DateTime?        @db.DateTime(3)
-  sentAtUtcSource    String?          @db.LongText
-  createdAtUtc       DateTime         @db.DateTime(3)
-  createdAtUtcSource String?          @db.LongText
-  legacyCompanyId    String?          @db.LongText
-  legacyContactId    String?          @db.LongText
-  addressId          String?          @db.LongText
+  planDateSource     String?          @db.Text
+  localId            String?          @db.Text
+  company            String?          @db.Text
+  contact            String?          @db.Text
+  phone              String?          @db.Text
+  address            String?          @db.Text
+  timeFrom           String?          @db.Text
+  timeTo             String?          @db.Text
+  legacyEngineers    String?          @db.Text
+  priority           String?          @db.Text
+  notes              String?          @db.Text
+  sentAtUtc          DateTime?        @db.Timestamptz(3)
+  sentAtUtcSource    String?          @db.Text
+  createdAtUtc       DateTime         @db.Timestamptz(3)
+  createdAtUtcSource String?          @db.Text
+  legacyCompanyId    String?          @db.Text
+  legacyContactId    String?          @db.Text
+  addressId          String?          @db.Text
 
   @@unique([branchId, id])
   @@index([branchId, planDate, id])
@@ -208,13 +208,13 @@ model Visit {
   engineerRecord    Engineer? @relation(fields: [branchId, engineerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   branchId          BigInt
   branch            Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  localId           String    @db.LongText
-  dateSource        String?   @db.LongText
-  engineer          String?   @db.LongText
-  notes             String?   @db.LongText
-  nextVisitOn       String?   @db.LongText
-  loggedAtUtc       DateTime  @db.DateTime(3)
-  loggedAtUtcSource String?   @db.LongText
+  localId           String    @db.Text
+  dateSource        String?   @db.Text
+  engineer          String?   @db.Text
+  notes             String?   @db.Text
+  nextVisitOn       String?   @db.Text
+  loggedAtUtc       DateTime  @db.Timestamptz(3)
+  loggedAtUtcSource String?   @db.Text
 
   @@unique([branchId, id])
   @@index([branchId, ticketId, number])
@@ -231,21 +231,21 @@ model Blocker {
   visits              Visit[]
   branchId            BigInt
   branch              Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  localId             String    @db.LongText
-  reasonLabel         String?   @db.LongText
-  responsible         String?   @db.LongText
-  severity            String?   @db.LongText
-  details             String?   @db.LongText
-  reportedBy          String?   @db.LongText
-  reportedAtUtc       DateTime  @db.DateTime(3)
-  reportedAtUtcSource String?   @db.LongText
-  expectedClearOn     String?   @db.LongText
-  revisitOn           String?   @db.LongText
+  localId             String    @db.Text
+  reasonLabel         String?   @db.Text
+  responsible         String?   @db.Text
+  severity            String?   @db.Text
+  details             String?   @db.Text
+  reportedBy          String?   @db.Text
+  reportedAtUtc       DateTime  @db.Timestamptz(3)
+  reportedAtUtcSource String?   @db.Text
+  expectedClearOn     String?   @db.Text
+  revisitOn           String?   @db.Text
   billable            BigInt?
-  resolvedAtUtc       DateTime? @db.DateTime(3)
-  resolvedAtUtcSource String?   @db.LongText
-  resolutionNote      String?   @db.LongText
-  batchId             String?   @db.LongText
+  resolvedAtUtc       DateTime? @db.Timestamptz(3)
+  resolvedAtUtcSource String?   @db.Text
+  resolutionNote      String?   @db.Text
+  batchId             String?   @db.Text
 
   @@unique([branchId, id])
   @@unique([branchId, ticketId, id])
@@ -259,20 +259,20 @@ model Attachment {
   ticketId            BigInt?
   ticket              Ticket?  @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   batchId             String   @db.VarChar(191)
-  storedName          String   @db.LongText
+  storedName          String   @db.Text
   branchId            BigInt
   branch              Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  localId             String?  @db.LongText
-  originalName        String   @db.LongText
-  mimeType            String?  @db.LongText
-  kind                String?  @db.LongText
+  localId             String?  @db.Text
+  originalName        String   @db.Text
+  mimeType            String?  @db.Text
+  kind                String?  @db.Text
   sizeBytes           BigInt?
-  sha256              Bytes?   @db.Binary(32)
-  caption             String?  @db.LongText
-  uploadedAtUtc       DateTime @db.DateTime(3)
-  uploadedAtUtcSource String?  @db.LongText
-  fsmFileId           String?  @db.LongText
-  fsmStatus           String?  @db.LongText
+  sha256              Bytes?   @db.ByteA
+  caption             String?  @db.Text
+  uploadedAtUtc       DateTime @db.Timestamptz(3)
+  uploadedAtUtcSource String?  @db.Text
+  fsmFileId           String?  @db.Text
+  fsmStatus           String?  @db.Text
 
   @@index([branchId, batchId])
   @@index([branchId, ticketId])
@@ -283,26 +283,26 @@ model Feedback {
   id                   BigInt    @id @default(autoincrement())
   ticketId             BigInt
   ticket               Ticket    @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  tokenHash            Bytes     @unique @db.Binary(32)
-  expiresAtUtc         DateTime  @db.DateTime(3)
-  submittedAtUtc       DateTime? @db.DateTime(3)
+  tokenHash            Bytes     @unique @db.ByteA
+  expiresAtUtc         DateTime  @db.Timestamptz(3)
+  submittedAtUtc       DateTime? @db.Timestamptz(3)
   branchId             BigInt
   branch               Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  localId              String    @db.LongText
-  createdAtUtc         DateTime  @db.DateTime(3)
-  createdAtUtcSource   String?   @db.LongText
-  expiresAtUtcSource   String?   @db.LongText
-  sentAtUtc            DateTime? @db.DateTime(3)
-  sentAtUtcSource      String?   @db.LongText
-  submittedAtUtcSource String?   @db.LongText
+  localId              String    @db.Text
+  createdAtUtc         DateTime  @db.Timestamptz(3)
+  createdAtUtcSource   String?   @db.Text
+  expiresAtUtcSource   String?   @db.Text
+  sentAtUtc            DateTime? @db.Timestamptz(3)
+  sentAtUtcSource      String?   @db.Text
+  submittedAtUtcSource String?   @db.Text
   overall              BigInt?
   engineer             BigInt?
-  resolved             String?   @db.LongText
-  comments             String?   @db.LongText
-  engineerName         String?   @db.LongText
-  responderIp          String?   @db.LongText
-  source               String?   @db.LongText
-  recordedBy           String?   @db.LongText
+  resolved             String?   @db.Text
+  comments             String?   @db.Text
+  engineerName         String?   @db.Text
+  responderIp          String?   @db.Text
+  source               String?   @db.Text
+  recordedBy           String?   @db.Text
 
   @@index([branchId, ticketId])
   @@index([branchId, submittedAtUtc])
@@ -313,10 +313,10 @@ model ImportRecord {
   source           String   @db.VarChar(64)
   tableName        String   @db.VarChar(64)
   sourceId         String   @db.VarChar(191)
-  recordHash       Bytes    @db.Binary(32)
-  importedAt       DateTime @default(now()) @db.DateTime(3)
+  recordHash       Bytes    @db.ByteA
+  importedAt       DateTime @default(now()) @db.Timestamptz(3)
   branchId         BigInt?
-  targetHash       Bytes    @db.Binary(32)
+  targetHash       Bytes    @db.ByteA
   status           String   @default("imported") @db.VarChar(32)
   quarantineReason String?  @db.VarChar(255)
   branch           Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -330,22 +330,22 @@ model BackgroundJob {
   idempotencyKey   String    @db.VarChar(191)
   kind             String    @db.VarChar(64)
   status           String    @db.VarChar(32)
-  scheduledAtUtc   DateTime  @db.DateTime(3)
-  startedAtUtc     DateTime? @db.DateTime(3)
-  leaseUntilUtc    DateTime? @db.DateTime(3)
+  scheduledAtUtc   DateTime  @db.Timestamptz(3)
+  startedAtUtc     DateTime? @db.Timestamptz(3)
+  leaseUntilUtc    DateTime? @db.Timestamptz(3)
   leaseOwner       String?   @db.VarChar(191)
   attempts         Int       @default(0)
   maxAttempts      Int       @default(5)
-  finishedAtUtc    DateTime? @db.DateTime(3)
-  createdAtUtc     DateTime  @default(now()) @db.DateTime(3)
+  finishedAtUtc    DateTime? @db.Timestamptz(3)
+  createdAtUtc     DateTime  @default(now()) @db.Timestamptz(3)
   branchId         BigInt
   branch           Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   payload          Json?
   lastFailureCode  String?   @db.VarChar(128)
   lastErrorSummary String?   @db.VarChar(512)
   lastDiagnostic   Json?
-  lastAttemptUtc   DateTime? @db.DateTime(3)
-  retryAfterUtc    DateTime? @db.DateTime(3)
+  lastAttemptUtc   DateTime? @db.Timestamptz(3)
+  retryAfterUtc    DateTime? @db.Timestamptz(3)
 
   @@unique([branchId, idempotencyKey])
   @@index([branchId, kind, status])
@@ -357,12 +357,12 @@ model Customer {
   id                      BigInt            @id @default(autoincrement())
   branchId                BigInt
   branch                  Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  name                    String            @db.LongText
+  name                    String            @db.Text
   phone                   String?           @db.VarChar(128)
   email                   String?           @db.VarChar(191)
   defaultServiceAddressId String?           @db.VarChar(191)
   defaultBillingAddressId String?           @db.VarChar(191)
-  defaultAddressText      String?           @db.LongText
+  defaultAddressText      String?           @db.Text
   contacts                Contact[]
   sites                   Site[]
   contracts               Contract[]
@@ -379,11 +379,11 @@ model Contact {
   branch     Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   customerId BigInt
   customer   Customer          @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  name       String?           @db.LongText
+  name       String?           @db.Text
   firstName  String?           @db.VarChar(191)
   lastName   String?           @db.VarChar(191)
   phone      String?           @db.VarChar(128)
-  email      String?           @db.LongText
+  email      String?           @db.Text
   tickets    Ticket[]
   mappings   ExternalMapping[]
 
@@ -398,9 +398,9 @@ model Site {
   customerId     BigInt
   customer       Customer          @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   kind           String?           @db.VarChar(32)
-  address        String?           @db.LongText
-  street1        String?           @db.LongText
-  street2        String?           @db.LongText
+  address        String?           @db.Text
+  street1        String?           @db.Text
+  street2        String?           @db.Text
   city           String?           @db.VarChar(191)
   state          String?           @db.VarChar(191)
   zipCode        String?           @db.VarChar(64)
@@ -423,7 +423,7 @@ model Asset {
   site             Site      @relation(fields: [branchId, siteId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   contractId       BigInt?
   contract         Contract? @relation(fields: [branchId, contractId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  label            String    @db.LongText
+  label            String    @db.Text
   serialNumber     String?   @db.VarChar(191)
   warrantyProvider String?   @db.VarChar(191)
   warrantyExpiry   String?   @db.VarChar(128)
@@ -446,18 +446,18 @@ model Contract {
   branch             Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   tickets            Ticket[]
   assets             Asset[]
-  title              String?   @db.LongText
-  legacyCompanyId    String?   @db.LongText
-  companyName        String    @db.LongText
-  contactName        String?   @db.LongText
-  phone              String?   @db.LongText
-  startDateSource    String?   @db.LongText
-  endDateSource      String?   @db.LongText
-  value              String?   @db.LongText
-  notes              String?   @db.LongText
-  coveredProducts    String?   @db.LongText
-  createdAtUtc       DateTime  @db.DateTime(3)
-  createdAtUtcSource String?   @db.LongText
+  title              String?   @db.Text
+  legacyCompanyId    String?   @db.Text
+  companyName        String    @db.Text
+  contactName        String?   @db.Text
+  phone              String?   @db.Text
+  startDateSource    String?   @db.Text
+  endDateSource      String?   @db.Text
+  value              String?   @db.Text
+  notes              String?   @db.Text
+  coveredProducts    String?   @db.Text
+  createdAtUtc       DateTime  @db.Timestamptz(3)
+  createdAtUtcSource String?   @db.Text
 
   @@unique([branchId, id])
   @@index([branchId, status, endDate])
@@ -471,14 +471,14 @@ model Engineer {
   legacyAgentId String?                 @db.VarChar(191)
   fsmUserId     String?                 @db.VarChar(191)
   profileId     String?                 @db.VarChar(191)
-  displayName   String                  @db.LongText
+  displayName   String                  @db.Text
   roleTitle     String?                 @db.VarChar(128)
   phone         String?                 @db.VarChar(128)
   email         String?                 @db.VarChar(191)
   status        String                  @default("Active") @db.VarChar(32)
-  notes         String?                 @db.LongText
+  notes         String?                 @db.Text
   isIgnored     Boolean                 @default(false)
-  ignoredAtUtc  DateTime?               @db.DateTime(3)
+  ignoredAtUtc  DateTime?               @db.Timestamptz(3)
   assignments   PlanAssignment[]
   appointments  AppointmentTechnician[]
   visits        Visit[]
@@ -507,10 +507,10 @@ model WorkOrder {
   ticketId       BigInt
   ticket         Ticket               @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   workOrderNo    String?              @db.VarChar(191)
-  summary        String?              @db.LongText
+  summary        String?              @db.Text
   status         String?              @db.VarChar(128)
   billingStatus  String?              @db.VarChar(128)
-  completedAtUtc DateTime?            @db.DateTime(3)
+  completedAtUtc DateTime?            @db.Timestamptz(3)
   appointments   ServiceAppointment[]
   branchId       BigInt
   branch         Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -525,11 +525,11 @@ model ServiceAppointment {
   workOrderId     BigInt
   workOrder       WorkOrder               @relation(fields: [branchId, workOrderId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   appointmentName String?                 @db.VarChar(191)
-  summary         String?                 @db.LongText
+  summary         String?                 @db.Text
   territoryId     String?                 @db.VarChar(191)
-  startUtc        DateTime?               @db.DateTime(3)
-  endUtc          DateTime?               @db.DateTime(3)
-  dispatchedAtUtc DateTime?               @db.DateTime(3)
+  startUtc        DateTime?               @db.Timestamptz(3)
+  endUtc          DateTime?               @db.Timestamptz(3)
+  dispatchedAtUtc DateTime?               @db.Timestamptz(3)
   status          String?                 @db.VarChar(128)
   branchId        BigInt
   branch          Branch                  @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -551,9 +551,9 @@ model DiagnosticResponse {
   equipmentType   String? @db.VarChar(128)
   choice          String? @db.VarChar(128)
   kind            String? @db.VarChar(64)
-  reportedProblem String? @db.LongText
-  question        String  @db.LongText
-  answer          String? @db.LongText
+  reportedProblem String? @db.Text
+  question        String  @db.Text
+  answer          String? @db.Text
 
   @@unique([branchId, ticketId, position])
 }
@@ -608,7 +608,7 @@ model AuditEvent {
   subjectRef String   @db.VarChar(191)
   outcome    String?  @db.VarChar(32)
   metadata   Json?
-  occurredAt DateTime @db.DateTime(3)
+  occurredAt DateTime @db.Timestamptz(3)
 
   @@index([branchId, occurredAt])
 }
@@ -648,8 +648,8 @@ model IntegrationEvent {
   status         String    @db.VarChar(64)
   attempts       Int       @default(0)
   lastErrorCode  String?   @db.VarChar(128)
-  lastAttemptUtc DateTime? @db.DateTime(3)
-  createdAt      DateTime  @default(now()) @db.DateTime(3)
+  lastAttemptUtc DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 
   @@unique([branchId, provider, idempotencyKey])
 }
@@ -659,11 +659,11 @@ model SyncState {
   branch             Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   stream             String         @db.VarChar(128)
   publishedVersion   String?        @db.VarChar(191)
-  lastSuccessUtc     DateTime?      @db.DateTime(3)
-  lastAttemptUtc     DateTime?      @db.DateTime(3)
-  lastError          String?        @db.LongText
+  lastSuccessUtc     DateTime?      @db.Timestamptz(3)
+  lastAttemptUtc     DateTime?      @db.Timestamptz(3)
+  lastError          String?        @db.Text
   snapshotRefreshed  Boolean?
-  snapshotWarning    String?        @db.LongText
+  snapshotWarning    String?        @db.Text
   lastSuccessfulDate DateTime?      @db.Date
   metadata           Json?
   published          CacheSnapshot? @relation(fields: [branchId, stream, publishedVersion], references: [branchId, stream, version], onDelete: Restrict, onUpdate: Restrict)
@@ -684,17 +684,17 @@ model DeletedTicket {
   branchId           BigInt
   branch             Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   id                 BigInt    @id @default(autoincrement())
-  localId            String    @db.LongText
-  ticketNo           String?   @db.LongText
-  companyName        String?   @db.LongText
-  summary            String?   @db.LongText
-  createdAtUtc       DateTime? @db.DateTime(3)
-  createdAtUtcSource String?   @db.LongText
-  zohoRecordId       String?   @db.LongText
+  localId            String    @db.Text
+  ticketNo           String?   @db.Text
+  companyName        String?   @db.Text
+  summary            String?   @db.Text
+  createdAtUtc       DateTime? @db.Timestamptz(3)
+  createdAtUtcSource String?   @db.Text
+  zohoRecordId       String?   @db.Text
   fsmDeleted         BigInt?
-  deletedAtUtc       DateTime  @db.DateTime(3)
-  deletedAtUtcSource String?   @db.LongText
-  snapshot           String?   @db.LongText
+  deletedAtUtc       DateTime  @db.Timestamptz(3)
+  deletedAtUtcSource String?   @db.Text
+  snapshot           String?   @db.Text
 
   @@index([branchId, deletedAtUtc])
 }
@@ -706,18 +706,18 @@ model FsmFeedback {
   ticket                Ticket?   @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   id                    BigInt    @id @default(autoincrement())
   reportId              String    @db.VarChar(191)
-  localId               String?   @db.LongText
-  externalWorkOrderId   String?   @db.LongText
-  externalAppointmentId String?   @db.LongText
-  appointmentName       String?   @db.LongText
+  localId               String?   @db.Text
+  externalWorkOrderId   String?   @db.Text
+  externalAppointmentId String?   @db.Text
+  appointmentName       String?   @db.Text
   rating                BigInt?
-  comments              String?   @db.LongText
-  signedBy              String?   @db.LongText
-  technicianNotes       String?   @db.LongText
-  reportTimeUtc         DateTime? @db.DateTime(3)
-  reportTimeUtcSource   String?   @db.LongText
-  fetchedAtUtc          DateTime  @db.DateTime(3)
-  fetchedAtUtcSource    String?   @db.LongText
+  comments              String?   @db.Text
+  signedBy              String?   @db.Text
+  technicianNotes       String?   @db.Text
+  reportTimeUtc         DateTime? @db.Timestamptz(3)
+  reportTimeUtcSource   String?   @db.Text
+  fetchedAtUtc          DateTime  @db.Timestamptz(3)
+  fetchedAtUtcSource    String?   @db.Text
 
   @@unique([branchId, reportId])
   @@index([branchId, ticketId])
@@ -742,9 +742,9 @@ model CacheSnapshot {
   branch       Branch      @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   stream       String      @db.VarChar(128)
   version      String      @db.VarChar(191)
-  fetchedAtUtc DateTime    @db.DateTime(3)
+  fetchedAtUtc DateTime    @db.Timestamptz(3)
   recordCount  Int?
-  checksum     Bytes?      @db.Binary(32)
+  checksum     Bytes?      @db.ByteA
   payload      Json
   currentFor   SyncState[]
 
