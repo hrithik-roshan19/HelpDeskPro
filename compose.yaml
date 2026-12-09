@@ -23,6 +23,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: migrator
     command: ["npx", "prisma", "migrate", "deploy"]
     environment:
       NODE_ENV: production
@@ -39,9 +40,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: runtime
     command: ["node", "src/server/index.ts"]
     ports:
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:${HELPDESK_DOCKER_API_PORT:-3002}:3001"
     environment:
       NODE_ENV: production
       PORT: "3001"
@@ -71,6 +73,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: runtime
     command: ["node", "src/server/worker.ts"]
     environment:
       NODE_ENV: production
