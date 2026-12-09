@@ -6,6 +6,7 @@ export function LoginView() {
   const { loginWithCredentials } = useAuth();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,32 +29,34 @@ export function LoginView() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-tertiary)] p-4">
-      <div className="hd-card w-full max-w-md p-6 md:p-8">
+      <div className="hd-card w-full max-w-md p-6 md:p-8 shadow-[var(--shadow-md)]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white font-semibold">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent)] text-white font-semibold text-base">
             HP
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-[var(--text-primary)]">HelpDesk Pro</h1>
+            <h1 className="text-lg font-semibold text-[var(--text-primary)]">HelpDesk Pro FSM</h1>
             <p className="text-xs text-[var(--text-secondary)]">
-              Sign in with your branch-scoped service account
+              Dreamzcraft Field Service Management • Prototype
             </p>
           </div>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <div>
             <label htmlFor="login-username" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
               Username or Email
             </label>
             <input
               id="login-username"
+              name="login"
               type="text"
               autoComplete="username"
+              required
               className="hd-input"
+              placeholder="admin@helpdesk.local"
               value={login}
               onChange={e => setLogin(e.target.value)}
-              placeholder="e.g. admin.b1"
             />
           </div>
 
@@ -61,24 +64,36 @@ export function LoginView() {
             <label htmlFor="login-password" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
               Password
             </label>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              className="hd-input"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-            />
+            <div className="flex gap-1.5">
+              <input
+                id="login-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                className="hd-input"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                className="hd-btn text-xs flex-shrink-0"
+                onClick={() => setShowPassword(s => !s)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
           </div>
 
           {error && (
-            <div role="alert" className="rounded-lg bg-[var(--bg-danger)] px-3 py-2 text-xs text-[var(--text-danger)]">
+            <div role="alert" className="rounded-lg border border-[var(--text-danger)] bg-[var(--bg-danger)] px-3 py-2 text-xs text-[var(--text-danger)]">
               {error}
             </div>
           )}
 
-          <button type="submit" disabled={submitting} className="hd-btn hd-btn-primary w-full py-2.5">
-            {submitting ? 'Signing in...' : 'Sign In'}
+          <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={submitting}>
+            {submitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
       </div>

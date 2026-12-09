@@ -31,6 +31,12 @@
   --urgent: #c2410c;
   --urgent-soft: #fdece2;
 
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(22, 36, 31, 0.06);
+  --shadow-md: 0 8px 24px rgba(22, 36, 31, 0.12);
+
   --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'DM Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
@@ -48,6 +54,10 @@ body {
   font-size: 14px;
 }
 
+#root {
+  min-height: 100vh;
+}
+
 .mono {
   font-family: var(--font-mono);
 }
@@ -55,8 +65,8 @@ body {
 .hd-card {
   background: var(--bg-primary);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 1px 2px rgba(22, 36, 31, 0.06);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .hd-input,
@@ -66,23 +76,26 @@ body {
   padding: 7px 10px;
   font-size: 13px;
   border: 1px solid var(--border-md);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-primary);
   color: var(--text-primary);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-.hd-input:focus,
-.hd-select:focus,
-  .hd-textarea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2.5px rgba(15, 110, 86, 0.14);
+.hd-input:focus-visible,
+.hd-select:focus-visible,
+.hd-textarea:focus-visible,
+.hd-btn:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .hd-btn {
   padding: 7px 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -132,5 +145,12 @@ body {
   .hd-btn {
     min-height: 44px;
     font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

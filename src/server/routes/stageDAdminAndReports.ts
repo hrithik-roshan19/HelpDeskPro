@@ -1,0 +1,566 @@
+import express, { type RequestHandler } from 'express';
+import { z } from 'zod';
+import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
+import { hashPassword } from '../auth.ts';
+import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
+import { PHASE1_ROLE_PERMISSIONS } from '../seed/stageBSeed.ts';
+import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
+
+function sanitizeCsvCell(raw: unknown): string {
+  const str = raw === null || raw === undefined ? '' : String(raw);
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  if (/[",\n\r]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  }
+  return neutralized;
+}
+
+export function createStageDAdminAndReportsRouter(deps: {
+  prisma: PrismaClient;
+  authenticate: RequestHandler;
+}) {
+  const router = express.Router();
+  const { prisma, authenticate } = deps;
+
+  // ── Global Search (Branch-Scoped & Permission-Aware) ──────────────────────
+  router.get('/api/search', authenticate, requireBranchAccess(), async (req, res, next) => {
+    try {
+      const authBranch = getAuthorizedBranch(req)!;
+      const branchId = BigInt(authBranch.branchId);
+      const perms = authBranch.permissions;
+      const canTickets = perms.includes('*') || perms.includes('tickets:read');
+      const canMasters = perms.includes('*') || perms.includes('masters:read');
+
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (q.length < 1) {
+        res.json({ query: q, results: { tickets: [], customers: [], contacts: [], sites: [], assets: [], contracts: [], engineers: [] } });
+        return;
+      }
+
+      const [tickets, customers, contacts, sites, assets, contracts, engineers] = await Promise.all([
+        canTickets
+          ? prisma.ticket.findMany({
+              where: {
+                branchId,
+                isDeleted: false,
+                OR: [
+                  { ticketNumber: { contains: q, mode: 'insensitive' } },
+                  { subject: { contains: q, mode: 'insensitive' } },
+                  { companyName: { contains: q, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true, ticketNumber: true, localId: true, subject: true, localStatus: true, priority: true },
+              take: 6,
+            })
+          : Promise.resolve([]),
+        canMasters
+          ? prisma.customer.findMany({
+              where: {
+                branchId,
+                isDeleted: false,
+                OR: [
+                  { name: { contains: q, mode: 'insensitive' } },
+                  { erpnextId: { contains: q, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true, erpnextId: true, name: true, status: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        canMasters
+          ? prisma.contact.findMany({
+              where: {
+                branchId,
+                isDeleted: false,
+                OR: [
+                  { name: { contains: q, mode: 'insensitive' } },
+                  { phone: { contains: q, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true, name: true, phone: true, customerId: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        canMasters
+          ? prisma.site.findMany({
+              where: {
+                branchId,
+                isDeleted: false,
+                OR: [
+                  { siteCode: { contains: q, mode: 'insensitive' } },
+                  { siteName: { contains: q, mode: 'insensitive' } },
+                  { city: { contains: q, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true, siteCode: true, siteName: true, zone: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        canMasters
+          ? prisma.asset.findMany({
+              where: {
+                branchId,
+                isDeleted: false,
+                OR: [
+                  { assetCode: { contains: q, mode: 'insensitive' } },
+                  { label: { contains: q, mode: 'insensitive' } },
+                  { serialNumber: { contains: q, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true, assetCode: true, label: true, serialNumber: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        canMasters
+          ? prisma.contract.findMany({
+              where: {
+                branchId,
+                isDeleted: false,
+                OR: [
+                  { contractCode: { contains: q, mode: 'insensitive' } },
+                  { title: { contains: q, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true, contractCode: true, title: true, kind: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+        canMasters
+          ? prisma.engineer.findMany({
+              where: {
+                branchId,
+                isDeleted: false,
+                OR: [
+                  { displayName: { contains: q, mode: 'insensitive' } },
+                  { erpnextEmployeeId: { contains: q, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true, displayName: true, baseZone: true },
+              take: 5,
+            })
+          : Promise.resolve([]),
+      ]);
+
+      res.json(serializeJson({
+        query: q,
+        results: { tickets, customers, contacts, sites, assets, contracts, engineers },
+      }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── Users & 6-Role Administration ─────────────────────────────────────────
+  router.get('/api/admin/roles', authenticate, requireBranchAccess('masters:read'), async (_req, res) => {
+    const roles = Object.entries(PHASE1_ROLE_PERMISSIONS).map(([role, permissions]) => ({
+      role,
+      permissions,
+      readOnly: role === 'Director',
+    }));
+    res.json({ roles });
+  });
+
+  router.get('/api/admin/users', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const users = await prisma.user.findMany({
+        where: {
+          isDeleted: false,
+          grants: { some: { branchId } },
+          ...(q
+            ? {
+                OR: [
+                  { login: { contains: q, mode: 'insensitive' } },
+                  { fullName: { contains: q, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          login: true,
+          fullName: true,
+          mobile: true,
+          telegramChatId: true,
+          engineerId: true,
+          isActive: true,
+          disabled: true,
+          createdAt: true,
+          grants: {
+            where: { branchId },
+            include: { role: { select: { id: true, code: true } }, branch: { select: { id: true, code: true } } },
+          },
+        },
+        orderBy: { id: 'asc' },
+      });
+      res.json(serializeJson({ users }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const createUserSchema = z.object({
+    login: z.string().trim().email().max(191),
+    fullName: z.string().trim().min(1).max(191),
+    password: z.string().min(8).max(255),
+    roleCode: z.enum(['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director']),
+    mobile: z.string().trim().regex(/^[6-9]\d{9}$/).nullable().optional(),
+    telegramChatId: z.string().trim().max(64).nullable().optional(),
+    engineerId: z.coerce.bigint().nullable().optional(),
+    isActive: z.boolean().default(true),
+  });
+
+  router.post('/api/admin/users', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const authBranch = getAuthorizedBranch(req)!;
+      const branchId = BigInt(authBranch.branchId);
+      const actor = getActor(req);
+      const body = createUserSchema.parse(req.body);
+
+      const isAdminCaller = authBranch.permissions.includes('*');
+      if (!isAdminCaller) {
+        const targetPerms = PHASE1_ROLE_PERMISSIONS[body.roleCode] ?? [];
+        const hasEscalation = targetPerms.some(p => p === '*' || !authBranch.permissions.includes(p));
+        if (hasEscalation) {
+          throw new ForbiddenError('Cannot assign a role with permissions exceeding your own scope');
+        }
+      }
+
+      const role = await prisma.role.findUnique({ where: { code: body.roleCode } });
+      if (!role) throw new BadRequestError(`Role '${body.roleCode}' is not provisioned`);
+
+      const existing = await prisma.user.findUnique({ where: { login: body.login } });
+      if (existing) throw new ConflictError('A user with this login already exists');
+
+      const created = await prisma.$transaction(async tx => {
+        const user = await tx.user.create({
+          data: {
+            login: body.login,
+            passwordHash: hashPassword(body.password),
+            fullName: body.fullName,
+            mobile: body.mobile ?? null,
+            telegramChatId: body.telegramChatId ?? null,
+            engineerId: body.engineerId ?? null,
+            isActive: body.isActive,
+            disabled: !body.isActive,
+            isDeleted: false,
+            createdBy: actor.userId,
+            updatedBy: actor.userId,
+          },
+          select: { id: true, login: true, fullName: true, mobile: true, isActive: true, disabled: true },
+        });
+        await tx.branchGrant.create({ data: { branchId, userId: user.id, roleId: role.id } });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          action: 'admin.user_create',
+          actorRef: actor.actorRef,
+          subjectRef: body.login,
+          outcome: 'succeeded',
+          metadata: { roleCode: body.roleCode, isActive: body.isActive },
+        });
+        return user;
+      });
+      res.status(201).json(serializeJson({ user: created }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/admin/users/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const authBranch = getAuthorizedBranch(req)!;
+      const branchId = BigInt(authBranch.branchId);
+      const id = parseBigIntId(req.params.id, 'userId');
+      const actor = getActor(req);
+      const patch = z.object({
+        fullName: z.string().trim().min(1).max(191).optional(),
+        mobile: z.string().trim().regex(/^[6-9]\d{9}$/).nullable().optional(),
+        telegramChatId: z.string().trim().max(64).nullable().optional(),
+        isActive: z.boolean().optional(),
+        roleCode: z.enum(['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director']).optional(),
+      }).parse(req.body);
+
+      const target = await prisma.user.findFirst({
+        where: { id, isDeleted: false, grants: { some: { branchId } } },
+        include: { grants: { where: { branchId }, include: { role: true } } },
+      });
+      if (!target) throw new NotFoundError('User not found in branch');
+
+      const isAdminCaller = authBranch.permissions.includes('*');
+      if (patch.roleCode && !isAdminCaller) {
+        const targetPerms = PHASE1_ROLE_PERMISSIONS[patch.roleCode] ?? [];
+        if (targetPerms.some(p => p === '*' || !authBranch.permissions.includes(p))) {
+          throw new ForbiddenError('Cannot escalate role beyond your own permissions');
+        }
+      }
+
+      // Protect against removing or deactivating the last active Admin in the branch
+      const currentlyAdmin = target.grants.some(g => g.role.code === 'Admin');
+      const losingAdmin = currentlyAdmin && (patch.isActive === false || (patch.roleCode && patch.roleCode !== 'Admin'));
+      if (losingAdmin) {
+        const activeAdmins = await prisma.branchGrant.count({
+          where: {
+            branchId,
+            role: { code: 'Admin' },
+            user: { isActive: true, disabled: false, isDeleted: false },
+          },
+        });
+        if (activeAdmins <= 1) {
+          throw new ConflictError('Cannot deactivate or demote the last active Admin');
+        }
+      }
+
+      const updated = await prisma.$transaction(async tx => {
+        const u = await tx.user.update({
+          where: { id },
+          data: {
+            ...(patch.fullName !== undefined ? { fullName: patch.fullName } : {}),
+            ...(patch.mobile !== undefined ? { mobile: patch.mobile } : {}),
+            ...(patch.telegramChatId !== undefined ? { telegramChatId: patch.telegramChatId } : {}),
+            ...(patch.isActive !== undefined ? { isActive: patch.isActive, disabled: !patch.isActive } : {}),
+            updatedBy: actor.userId,
+          },
+          select: { id: true, login: true, fullName: true, mobile: true, isActive: true, disabled: true },
+        });
+        if (patch.roleCode) {
+          const newRole = await tx.role.findUniqueOrThrow({ where: { code: patch.roleCode } });
+          await tx.branchGrant.deleteMany({ where: { branchId, userId: id } });
+          await tx.branchGrant.create({ data: { branchId, userId: id, roleId: newRole.id } });
+        }
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          action: 'admin.user_update',
+          actorRef: actor.actorRef,
+          subjectRef: target.login,
+          outcome: 'succeeded',
+          metadata: patch,
+        });
+        return u;
+      });
+      res.json(serializeJson({ user: updated }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/users/:id/reset-password', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'userId');
+      const actor = getActor(req);
+      const { password } = z.object({ password: z.string().min(8).max(255) }).parse(req.body);
+      const target = await prisma.user.findFirst({ where: { id, isDeleted: false, grants: { some: { branchId } } } });
+      if (!target) throw new NotFoundError('User not found in branch');
+
+      await prisma.user.update({
+        where: { id },
+        data: { passwordHash: hashPassword(password), updatedBy: actor.userId },
+      });
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'admin.password_reset',
+        actorRef: actor.actorRef,
+        subjectRef: target.login,
+        outcome: 'succeeded',
+      });
+      res.json({ updated: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── Parameterized Reports & CSV Export ────────────────────────────────────
+  async function queryReportTickets(branchId: bigint, query: Record<string, unknown>) {
+    const dateFrom = typeof query.dateFrom === 'string' && query.dateFrom ? new Date(`${query.dateFrom}T00:00:00.000Z`) : undefined;
+    const dateTo = typeof query.dateTo === 'string' && query.dateTo ? new Date(`${query.dateTo}T23:59:59.999Z`) : undefined;
+    const status = typeof query.status === 'string' && query.status ? query.status : undefined;
+    const priority = typeof query.priority === 'string' && query.priority ? query.priority : undefined;
+    const customerId = typeof query.customerId === 'string' && query.customerId ? parseBigIntId(query.customerId, 'customerId') : undefined;
+
+    return prisma.ticket.findMany({
+      where: {
+        branchId,
+        isDeleted: false,
+        ...(status ? { localStatus: status } : {}),
+        ...(priority ? { priority } : {}),
+        ...(customerId ? { customerId } : {}),
+        ...(dateFrom || dateTo ? { createdAt: { ...(dateFrom ? { gte: dateFrom } : {}), ...(dateTo ? { lte: dateTo } : {}) } } : {}),
+      },
+      include: {
+        customer: { select: { name: true } },
+        serviceSite: { select: { siteCode: true, siteName: true } },
+        feedback: { select: { overall: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  router.get('/api/reports/summary', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const tickets = await queryReportTickets(branchId, req.query as Record<string, unknown>);
+      const contracts = await prisma.contract.findMany({
+        where: { branchId, isDeleted: false },
+        select: { id: true, contractCode: true, status: true, endDate: true, companyName: true },
+        orderBy: { endDate: 'asc' },
+      });
+
+      const byStatus: Record<string, number> = {};
+      const byPriority: Record<string, number> = {};
+      const byCustomer: Record<string, number> = {};
+      let slaMet = 0;
+      let slaBreached = 0;
+      let chargeableTotal = new Prisma.Decimal(0);
+      let respSumMin = 0;
+      let respCount = 0;
+      let fbSum = 0;
+      let fbCount = 0;
+
+      for (const t of tickets) {
+        const st = t.localStatus ?? 'New';
+        byStatus[st] = (byStatus[st] ?? 0) + 1;
+        const pr = t.priority ?? 'P3';
+        byPriority[pr] = (byPriority[pr] ?? 0) + 1;
+        const cname = t.customer?.name ?? t.companyName ?? 'Unknown';
+        byCustomer[cname] = (byCustomer[cname] ?? 0) + 1;
+
+        if (t.slaStatus === 'Met' || t.slaStatus === 'On track') slaMet += 1;
+        if (t.slaStatus === 'Breached') slaBreached += 1;
+        if (t.coverageType === 'Chargeable' && t.serviceCharge) {
+          chargeableTotal = chargeableTotal.plus(t.serviceCharge);
+        }
+        if (t.firstRespondedAt && t.createdAtUtc) {
+          respSumMin += Math.max(0, (t.firstRespondedAt.getTime() - t.createdAtUtc.getTime()) / 60_000);
+          respCount += 1;
+        }
+        for (const f of t.feedback) {
+          if (f.overall) {
+            fbSum += Number(f.overall);
+            fbCount += 1;
+          }
+        }
+      }
+
+      res.json(serializeJson({
+        totalTickets: tickets.length,
+        byStatus,
+        byPriority,
+        byCustomer,
+        slaCompliance: { metOrOnTrack: slaMet, breached: slaBreached },
+        avgFirstResponseMinutes: respCount ? Math.round(respSumMin / respCount) : null,
+        chargeableTotalInr: chargeableTotal.toFixed(2),
+        avgFeedbackRating: fbCount ? Number((fbSum / fbCount).toFixed(2)) : null,
+        amcRenewals: contracts.slice(0, 10),
+        tickets: tickets.slice(0, 50),
+      }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/reports/export.csv', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const tickets = await queryReportTickets(branchId, req.query as Record<string, unknown>);
+      const header = ['TicketNumber', 'Status', 'Priority', 'SLAStatus', 'Customer', 'Site', 'Subject', 'Coverage', 'ServiceChargeINR'];
+      const rows = tickets.map(t => [
+        sanitizeCsvCell(t.ticketNumber ?? t.localId),
+        sanitizeCsvCell(t.localStatus),
+        sanitizeCsvCell(t.priority),
+        sanitizeCsvCell(t.slaStatus),
+        sanitizeCsvCell(t.customer?.name ?? t.companyName),
+        sanitizeCsvCell(t.serviceSite?.siteCode),
+        sanitizeCsvCell(t.subject ?? t.summary),
+        sanitizeCsvCell(t.coverageType),
+        sanitizeCsvCell(t.serviceCharge?.toString() ?? '0.00'),
+      ].join(','));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="helpdesk-report.csv"');
+      res.send([header.join(','), ...rows].join('\r\n'));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── Notification Center (Simulated SLA Alerts) ────────────────────────────
+  router.get('/api/notifications', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const userKey = actor.userId?.toString() ?? actor.actorRef;
+      const items = await prisma.ticketHistory.findMany({
+        where: { branchId, kind: 'sla_escalation' },
+        include: { ticket: { select: { id: true, ticketNumber: true, localId: true, subject: true } } },
+        orderBy: { atUtc: 'desc' },
+        take: 30,
+      });
+      const notifications = items.map(item => {
+        const meta = (item.metadata ?? {}) as Record<string, unknown>;
+        const readBy = Array.isArray(meta.readBy) ? meta.readBy.map(String) : [];
+        return {
+          id: item.id.toString(),
+          ticketId: item.ticketId.toString(),
+          ticketNumber: item.ticket.ticketNumber ?? item.ticket.localId,
+          subject: item.ticket.subject,
+          level: meta.level ?? 'alert',
+          note: item.note,
+          atUtc: item.atUtc,
+          read: readBy.includes(userKey),
+        };
+      });
+      res.json(serializeJson({ notifications, unreadCount: notifications.filter(n => !n.read).length }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/notifications/:id/read', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'notificationId');
+      const actor = getActor(req);
+      const userKey = actor.userId?.toString() ?? actor.actorRef;
+      const item = await prisma.ticketHistory.findFirst({ where: { id, branchId, kind: 'sla_escalation' } });
+      if (!item) throw new NotFoundError('Notification not found');
+
+      const meta = (item.metadata ?? {}) as Record<string, unknown>;
+      const readBy = new Set(Array.isArray(meta.readBy) ? meta.readBy.map(String) : []);
+      readBy.add(userKey);
+      await prisma.ticketHistory.update({
+        where: { id },
+        data: { metadata: { ...meta, readBy: [...readBy] } as Prisma.InputJsonValue },
+      });
+      res.json({ read: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── Audit History ─────────────────────────────────────────────────────────
+  router.get('/api/audit-logs', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const action = typeof req.query.action === 'string' && req.query.action ? req.query.action.trim() : undefined;
+      const actorRef = typeof req.query.actorRef === 'string' && req.query.actorRef ? req.query.actorRef.trim() : undefined;
+      const subjectRef = typeof req.query.subjectRef === 'string' && req.query.subjectRef ? req.query.subjectRef.trim() : undefined;
+
+      const items = await prisma.auditEvent.findMany({
+        where: {
+          branchId,
+          ...(action ? { action: { contains: action, mode: 'insensitive' } } : {}),
+          ...(actorRef ? { actorRef: { contains: actorRef, mode: 'insensitive' } } : {}),
+          ...(subjectRef ? { subjectRef: { contains: subjectRef, mode: 'insensitive' } } : {}),
+        },
+        orderBy: { occurredAt: 'desc' },
+        take: 100,
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

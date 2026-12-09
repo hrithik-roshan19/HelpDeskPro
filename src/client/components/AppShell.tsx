@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
+import { GlobalSearchModal } from './GlobalSearchModal.tsx';
 
 export type NavViewId =
   | 'new-call'
@@ -25,7 +28,10 @@ export type NavViewId =
   | 'integrations'
   | 'native-dashboard'
   | 'native-tickets'
-  | 'native-new-ticket';
+  | 'native-new-ticket'
+  | 'admin-users'
+  | 'native-reports'
+  | 'audit-history';
 
 export type SidebarBadges = {
   openTickets?: number;
@@ -37,54 +43,57 @@ export type SidebarBadges = {
 
 const NAV_GROUPS: Array<{
   group: string;
-  items: Array<{ id: NavViewId; label: string; badgeKey?: keyof SidebarBadges }>;
+  items: Array<{ id: NavViewId; label: string; badgeKey?: keyof SidebarBadges; perm?: string }>;
 }> = [
   {
     group: 'Workspace',
     items: [
-      { id: 'native-dashboard', label: 'FSM Dashboard' },
-      { id: 'native-tickets', label: 'Native Tickets' },
-      { id: 'native-new-ticket', label: 'New Native Ticket' },
-      { id: 'new-call', label: 'New Call' },
-      { id: 'all-tickets', label: 'All Tickets', badgeKey: 'openTickets' },
-      { id: 'today', label: 'Today', badgeKey: 'todayCalls' },
-      { id: 'planner', label: 'Call planner', badgeKey: 'planCount' },
-      { id: 'blockers', label: 'Blockers', badgeKey: 'blockerCount' },
-      { id: 'feedback', label: 'Feedback' },
+      { id: 'native-dashboard', label: 'FSM Dashboard', perm: 'tickets:read' },
+      { id: 'native-tickets', label: 'Native Tickets', perm: 'tickets:read' },
+      { id: 'native-new-ticket', label: 'New Native Ticket', perm: 'tickets:write' },
+      { id: 'new-call', label: 'New Call', perm: 'tickets:write' },
+      { id: 'all-tickets', label: 'All Tickets', badgeKey: 'openTickets', perm: 'tickets:read' },
+      { id: 'today', label: 'Today', badgeKey: 'todayCalls', perm: 'tickets:read' },
+      { id: 'planner', label: 'Call planner', badgeKey: 'planCount', perm: 'tickets:read' },
+      { id: 'blockers', label: 'Blockers', badgeKey: 'blockerCount', perm: 'tickets:read' },
+      { id: 'feedback', label: 'Feedback', perm: 'tickets:read' },
     ],
   },
   {
-    group: 'Customer Management',
+    group: 'Masters',
     items: [
-      { id: 'customers', label: 'Customers' },
-      { id: 'contacts', label: 'Contacts' },
-      { id: 'sites', label: 'Sites' },
-      { id: 'assets', label: 'Assets' },
-      { id: 'amc-contracts', label: 'AMC Contracts', badgeKey: 'amcCount' },
-      { id: 'amc', label: 'Legacy AMC' },
+      { id: 'customers', label: 'Customers', perm: 'masters:read' },
+      { id: 'contacts', label: 'Contacts', perm: 'masters:read' },
+      { id: 'sites', label: 'Sites', perm: 'masters:read' },
+      { id: 'assets', label: 'Assets', perm: 'masters:read' },
+      { id: 'amc-contracts', label: 'AMC Contracts', badgeKey: 'amcCount', perm: 'masters:read' },
+      { id: 'amc', label: 'Legacy AMC', perm: 'masters:read' },
     ],
   },
   {
     group: 'Workforce',
     items: [
-      { id: 'engineers', label: 'Engineers & Skills' },
-      { id: 'service-zones', label: 'Service Zones' },
-      { id: 'agents', label: 'Legacy Agents' },
+      { id: 'engineers', label: 'Engineers & Skills', perm: 'masters:read' },
+      { id: 'service-zones', label: 'Service Zones', perm: 'masters:read' },
+      { id: 'agents', label: 'Legacy Agents', perm: 'masters:read' },
     ],
   },
   {
     group: 'Configuration',
     items: [
-      { id: 'ticket-categories', label: 'Ticket Categories' },
-      { id: 'diagnostic-questions', label: 'Diagnostic Questions' },
-      { id: 'sla-policies', label: 'SLA & Business Hours' },
+      { id: 'ticket-categories', label: 'Ticket Categories', perm: 'masters:read' },
+      { id: 'diagnostic-questions', label: 'Diagnostic Questions', perm: 'masters:read' },
+      { id: 'sla-policies', label: 'SLA & Business Hours', perm: 'masters:read' },
     ],
   },
   {
-    group: 'Administration',
+    group: 'Management',
     items: [
-      { id: 'reports', label: 'Reports' },
-      { id: 'integrations', label: 'Integration Status' },
+      { id: 'native-reports', label: 'Service Reports', perm: 'reports:read' },
+      { id: 'reports', label: 'Legacy CSV Reports', perm: 'reports:read' },
+      { id: 'admin-users', label: 'Users & Roles', perm: 'admin:write' },
+      { id: 'audit-history', label: 'Audit History', perm: 'admin:write' },
+      { id: 'integrations', label: 'Integration Status', perm: 'masters:read' },
       { id: 'settings', label: 'Settings' },
     ],
   },
@@ -99,7 +108,7 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   planner: 'Call Planner',
   blockers: 'Blockers & Visits',
   agents: 'Legacy Agents',
-  reports: 'Reports & Export',
+  reports: 'Legacy Reports & Export',
   settings: 'Environment & Cache Settings',
   customers: 'Customers (ERPNext-Owned)',
   contacts: 'Contact Management',
@@ -115,18 +124,38 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'native-dashboard': 'Independent FSM Dashboard',
   'native-tickets': 'Native Ticket Workspace',
   'native-new-ticket': 'Create Native Ticket',
+  'admin-users': 'Users & Six-Role Permissions',
+  'native-reports': 'Parameterized Service Reports',
+  'audit-history': 'Audit History',
 };
 
 export function AppShell(props: {
   activeView: NavViewId;
-  onSelectView: (view: NavViewId) => void;
+  onSelectView: (view: NavViewId, ticketId?: string) => void;
   badges: SidebarBadges;
   activeTicketBadge?: string;
   children: React.ReactNode;
 }) {
-  const { user, activeBranch, setBranchId, logout, toasts } = useAuth();
+  const { user, branchId, reqCtx, activeBranch, setBranchId, logout, can, toasts } = useAuth();
+  const qc = useQueryClient();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('hd_sidebar_collapsed') === '1'; } catch { return false; }
+  });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [seconds, setSeconds] = useState(0);
+
+  const notifQ = useQuery({
+    queryKey: [branchId, 'notifications'],
+    queryFn: () => apiFetch<{ notifications: Array<{ id: string; ticketId: string; ticketNumber: string; level: string; note: string; read: boolean }>; unreadCount: number }>(reqCtx, '/api/notifications'),
+    enabled: Boolean(user && branchId),
+  });
+
+  const markReadMut = useMutation({
+    mutationFn: (id: string) => apiFetch(reqCtx, `/api/notifications/${id}/read`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [branchId, 'notifications'] }),
+  });
 
   useEffect(() => {
     const t = setInterval(() => setSeconds(s => s + 1), 1000);
@@ -135,11 +164,26 @@ export function AppShell(props: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        setNotifOpen(false);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed(prev => {
+      const next = !prev;
+      try { localStorage.setItem('hd_sidebar_collapsed', next ? '1' : '0'); } catch {}
+      return next;
+    });
+  };
 
   const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
   const ss = String(seconds % 60).padStart(2, '0');
@@ -163,7 +207,8 @@ export function AppShell(props: {
         id="app-sidebar"
         aria-label="Primary navigation"
         className={[
-          'fixed inset-y-0 left-0 z-40 flex w-[236px] flex-shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-primary)] transition-transform duration-200 md:static md:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex flex-shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-primary)] transition-all duration-200 md:static md:translate-x-0',
+          collapsed ? 'w-[236px] md:w-[68px]' : 'w-[236px]',
           drawerOpen ? 'translate-x-0' : '-translate-x-full',
         ].join(' ')}
       >
@@ -203,12 +248,17 @@ export function AppShell(props: {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2 py-2.5 space-y-3">
-          {NAV_GROUPS.map(grp => (
+          {NAV_GROUPS.map(grp => {
+            const visibleItems = grp.items.filter(item => !item.perm || can(item.perm));
+            if (visibleItems.length === 0) return null;
+            return (
             <div key={grp.group} className="space-y-0.5">
-              <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
-                {grp.group}
-              </div>
-              {grp.items.map(item => {
+              {!collapsed && (
+                <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+                  {grp.group}
+                </div>
+              )}
+              {visibleItems.map(item => {
                 const active = props.activeView === item.id;
                 const badge = item.badgeKey ? props.badges[item.badgeKey] : undefined;
                 return (
@@ -216,6 +266,7 @@ export function AppShell(props: {
                     key={item.id}
                     type="button"
                     data-nav={item.id}
+                    title={item.label}
                     onClick={() => selectAndClose(item.id)}
                     className={[
                       'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors',
@@ -224,8 +275,8 @@ export function AppShell(props: {
                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]',
                     ].join(' ')}
                   >
-                    <span>{item.label}</span>
-                    {typeof badge === 'number' && badge > 0 && (
+                    <span className={collapsed ? 'md:truncate' : ''}>{collapsed ? item.label.slice(0, 2) : item.label}</span>
+                    {!collapsed && typeof badge === 'number' && badge > 0 && (
                       <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-dark)]">
                         {badge}
                       </span>
@@ -234,7 +285,8 @@ export function AppShell(props: {
                 );
               })}
             </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="border-t border-[var(--border)] px-3.5 py-3 text-[11px] space-y-1.5">
@@ -282,14 +334,72 @@ export function AppShell(props: {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-success)] px-2.5 py-1 text-xs font-medium text-[var(--text-success)]">
+          <div className="flex items-center gap-2 relative">
+            <button
+              type="button"
+              className="hidden md:inline-flex hd-btn text-xs"
+              onClick={toggleCollapsed}
+              aria-label="Toggle sidebar"
+            >
+              {collapsed ? 'Expand' : 'Collapse'}
+            </button>
+            <button
+              type="button"
+              data-testid="global-search-btn"
+              className="hd-btn text-xs"
+              onClick={() => setSearchOpen(true)}
+            >
+              Search <span className="mono text-[10px] text-[var(--text-secondary)]">Ctrl+K</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Notifications"
+              className="hd-btn text-xs"
+              onClick={() => setNotifOpen(o => !o)}
+            >
+              Alerts {(notifQ.data?.unreadCount ?? 0) > 0 && (
+                <span className="rounded-full bg-[var(--bg-danger)] px-1.5 py-0.5 text-[10px] text-[var(--text-danger)]">
+                  {notifQ.data!.unreadCount}
+                </span>
+              )}
+            </button>
+            {notifOpen && (
+              <div className="hd-card absolute right-0 top-11 z-40 w-80 p-3 shadow-[var(--shadow-md)] space-y-2 text-xs">
+                <div className="font-semibold">Simulated SLA & System Alerts</div>
+                {(notifQ.data?.notifications ?? []).length === 0 ? (
+                  <div className="text-[var(--text-secondary)]">No alerts.</div>
+                ) : (
+                  (notifQ.data?.notifications ?? []).slice(0, 6).map(n => (
+                    <div key={n.id} className="border-b border-[var(--border)] pb-1.5 last:border-0">
+                      <button
+                        type="button"
+                        className="text-left hover:underline font-medium"
+                        onClick={() => {
+                          if (!n.read) markReadMut.mutate(n.id);
+                          setNotifOpen(false);
+                          props.onSelectView('native-tickets', n.ticketId);
+                        }}
+                      >
+                        <span className="mono text-[var(--accent)]">{n.ticketNumber}</span> {n.note}
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-success)] px-2.5 py-1 text-xs font-medium text-[var(--text-success)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#4f8a1e]" />
               Call Ready
             </span>
-            <span className="mono text-lg font-medium">{mm}:{ss}</span>
+            <span className="mono text-sm font-medium">{mm}:{ss}</span>
           </div>
         </header>
+
+        <GlobalSearchModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          onNavigate={(view, ticketId) => props.onSelectView(view, ticketId)}
+        />
 
         <main className="flex-1 overflow-y-auto p-3 md:p-5">{props.children}</main>
       </div>

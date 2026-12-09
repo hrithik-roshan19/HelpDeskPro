@@ -1,43 +1,45 @@
-import React, { useMemo, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AppShell, type NavViewId, type SidebarBadges } from './components/AppShell.tsx';
 import { TicketDetailModal } from './components/TicketDetailModal.tsx';
+import { Skeleton } from './components/ui/Primitives.tsx';
 import { apiFetch } from './lib/api.ts';
 import { AuthProvider, useAuth } from './lib/authContext.tsx';
 import type { TicketEntry, TodayResponse } from './lib/types.ts';
-import {
-  AgentsView,
-  ReportsView,
-  SettingsNoticeView,
-} from './views/AgentsReportsSettingsViews.tsx';
-import { AmcView, FeedbackView } from './views/AmcFeedbackViews.tsx';
-import {
-  DiagnosticQuestionsView,
-  EngineersSkillsView,
-  IntegrationsStatusView,
-  ServiceZonesView,
-  SlaAndBusinessHoursView,
-  TicketCategoriesView,
-} from './views/ConfigAndWorkforceViews.tsx';
-import {
-  AmcContractsView,
-  AssetsView,
-  ContactsView,
-  CustomersView,
-  SitesView,
-} from './views/MastersViews.tsx';
-import {
-  NativeDashboardView,
-  NativeNewTicketView,
-  NativeTicketsWorkspaceView,
-} from './views/NativeTicketsViews.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { NewCallView } from './views/NewCallView.tsx';
-import { PlannerView } from './views/PlannerView.tsx';
 import { PublicFeedbackView } from './views/PublicFeedbackView.tsx';
-import { TicketsTableView } from './views/TicketsTableView.tsx';
-import { TodayDashboardView } from './views/TodayDashboardView.tsx';
-import { VisitsBlockersView } from './views/VisitsBlockersView.tsx';
+
+const TicketsTableView = lazy(() => import('./views/TicketsTableView.tsx').then(m => ({ default: m.TicketsTableView })));
+const TodayDashboardView = lazy(() => import('./views/TodayDashboardView.tsx').then(m => ({ default: m.TodayDashboardView })));
+const PlannerView = lazy(() => import('./views/PlannerView.tsx').then(m => ({ default: m.PlannerView })));
+const VisitsBlockersView = lazy(() => import('./views/VisitsBlockersView.tsx').then(m => ({ default: m.VisitsBlockersView })));
+const AmcView = lazy(() => import('./views/AmcFeedbackViews.tsx').then(m => ({ default: m.AmcView })));
+const FeedbackView = lazy(() => import('./views/AmcFeedbackViews.tsx').then(m => ({ default: m.FeedbackView })));
+const AgentsView = lazy(() => import('./views/AgentsReportsSettingsViews.tsx').then(m => ({ default: m.AgentsView })));
+const ReportsView = lazy(() => import('./views/AgentsReportsSettingsViews.tsx').then(m => ({ default: m.ReportsView })));
+const SettingsNoticeView = lazy(() => import('./views/AgentsReportsSettingsViews.tsx').then(m => ({ default: m.SettingsNoticeView })));
+
+const CustomersView = lazy(() => import('./views/MastersViews.tsx').then(m => ({ default: m.CustomersView })));
+const ContactsView = lazy(() => import('./views/MastersViews.tsx').then(m => ({ default: m.ContactsView })));
+const SitesView = lazy(() => import('./views/MastersViews.tsx').then(m => ({ default: m.SitesView })));
+const AssetsView = lazy(() => import('./views/MastersViews.tsx').then(m => ({ default: m.AssetsView })));
+const AmcContractsView = lazy(() => import('./views/MastersViews.tsx').then(m => ({ default: m.AmcContractsView })));
+
+const EngineersSkillsView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.EngineersSkillsView })));
+const ServiceZonesView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.ServiceZonesView })));
+const TicketCategoriesView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.TicketCategoriesView })));
+const SlaAndBusinessHoursView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.SlaAndBusinessHoursView })));
+const DiagnosticQuestionsView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.DiagnosticQuestionsView })));
+const IntegrationsStatusView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.IntegrationsStatusView })));
+
+const NativeDashboardView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeDashboardView })));
+const NativeTicketsWorkspaceView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeTicketsWorkspaceView })));
+const NativeNewTicketView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeNewTicketView })));
+
+const AdminUsersRolesView = lazy(() => import('./views/AdminReportsAuditViews.tsx').then(m => ({ default: m.AdminUsersRolesView })));
+const NativeReportsView = lazy(() => import('./views/AdminReportsAuditViews.tsx').then(m => ({ default: m.NativeReportsView })));
+const AuditHistoryView = lazy(() => import('./views/AdminReportsAuditViews.tsx').then(m => ({ default: m.AuditHistoryView })));
 
 function AuthenticatedHelpDesk() {
   const { user, booting, branchId, reqCtx } = useAuth();
@@ -94,77 +96,81 @@ function AuthenticatedHelpDesk() {
   return (
     <AppShell
       activeView={activeView}
-      onSelectView={setActiveView}
+      onSelectView={(view, ticketId) => {
+        if (ticketId) setNativeTicketId(ticketId);
+        setActiveView(view);
+      }}
       badges={badges}
       activeTicketBadge={activeView === 'new-call' ? activeBadge : undefined}
     >
-      {activeView === 'new-call' && (
-        <NewCallView
-          resumeTicket={resumeTicket}
-          onClearResume={() => setResumeTicket(null)}
-          onTicketSaved={localId => setActiveBadge(localId)}
-        />
-      )}
-      {activeView === 'all-tickets' && (
-        <TicketsTableView
-          onSelectTicket={id => setSelectedTicketId(id)}
-          onResumeDraft={t => {
-            setResumeTicket(t);
-            setActiveView('new-call');
-          }}
-        />
-      )}
-      {activeView === 'today' && <TodayDashboardView />}
-      {activeView === 'planner' && <PlannerView />}
-      {activeView === 'blockers' && (
-        <VisitsBlockersView onSelectTicket={id => setSelectedTicketId(id)} />
-      )}
-      {activeView === 'amc' && <AmcView />}
-      {activeView === 'feedback' && (
-        <FeedbackView onSelectTicket={id => setSelectedTicketId(id)} />
-      )}
-      {activeView === 'agents' && <AgentsView />}
-      {activeView === 'reports' && <ReportsView />}
-      {activeView === 'settings' && <SettingsNoticeView />}
-      {activeView === 'customers' && <CustomersView />}
-      {activeView === 'contacts' && <ContactsView />}
-      {activeView === 'sites' && <SitesView />}
-      {activeView === 'assets' && <AssetsView />}
-      {activeView === 'amc-contracts' && <AmcContractsView />}
-      {activeView === 'engineers' && <EngineersSkillsView />}
-      {activeView === 'service-zones' && <ServiceZonesView />}
-      {activeView === 'ticket-categories' && <TicketCategoriesView />}
-      {activeView === 'sla-policies' && <SlaAndBusinessHoursView />}
-      {activeView === 'diagnostic-questions' && <DiagnosticQuestionsView />}
-      {activeView === 'integrations' && <IntegrationsStatusView />}
-      {activeView === 'native-dashboard' && (
-        <NativeDashboardView
-          onOpenTicket={id => {
-            setNativeTicketId(id);
-            setActiveView('native-tickets');
-          }}
-        />
-      )}
-      {activeView === 'native-new-ticket' && (
-        <NativeNewTicketView
-          parentTicketId={repeatParentId}
-          onCreated={id => {
-            setRepeatParentId(null);
-            setNativeTicketId(id);
-            setActiveView('native-tickets');
-          }}
-        />
-      )}
-      {activeView === 'native-tickets' && (
-        <NativeTicketsWorkspaceView
-          selectedId={nativeTicketId}
-          onSelectId={setNativeTicketId}
-          onCreateRepeatTicket={pid => {
-            setRepeatParentId(pid);
-            setActiveView('native-new-ticket');
-          }}
-        />
-      )}
+      <Suspense fallback={<div className="hd-card p-6"><Skeleton lines={6} /></div>}>
+        {activeView === 'new-call' && (
+          <NewCallView
+            resumeTicket={resumeTicket}
+            onClearResume={() => setResumeTicket(null)}
+            onTicketSaved={localId => setActiveBadge(localId)}
+          />
+        )}
+        {activeView === 'all-tickets' && (
+          <TicketsTableView
+            onSelectTicket={id => setSelectedTicketId(id)}
+            onResumeDraft={t => {
+              setResumeTicket(t);
+              setActiveView('new-call');
+            }}
+          />
+        )}
+        {activeView === 'today' && <TodayDashboardView />}
+        {activeView === 'planner' && <PlannerView />}
+        {activeView === 'blockers' && <VisitsBlockersView onSelectTicket={id => setSelectedTicketId(id)} />}
+        {activeView === 'amc' && <AmcView />}
+        {activeView === 'feedback' && <FeedbackView onSelectTicket={id => setSelectedTicketId(id)} />}
+        {activeView === 'agents' && <AgentsView />}
+        {activeView === 'reports' && <ReportsView />}
+        {activeView === 'settings' && <SettingsNoticeView />}
+        {activeView === 'customers' && <CustomersView />}
+        {activeView === 'contacts' && <ContactsView />}
+        {activeView === 'sites' && <SitesView />}
+        {activeView === 'assets' && <AssetsView />}
+        {activeView === 'amc-contracts' && <AmcContractsView />}
+        {activeView === 'engineers' && <EngineersSkillsView />}
+        {activeView === 'service-zones' && <ServiceZonesView />}
+        {activeView === 'ticket-categories' && <TicketCategoriesView />}
+        {activeView === 'sla-policies' && <SlaAndBusinessHoursView />}
+        {activeView === 'diagnostic-questions' && <DiagnosticQuestionsView />}
+        {activeView === 'integrations' && <IntegrationsStatusView />}
+        {activeView === 'native-dashboard' && (
+          <NativeDashboardView
+            onOpenTicket={id => {
+              setNativeTicketId(id);
+              setActiveView('native-tickets');
+            }}
+          />
+        )}
+        {activeView === 'native-new-ticket' && (
+          <NativeNewTicketView
+            parentTicketId={repeatParentId}
+            onCreated={id => {
+              setRepeatParentId(null);
+              setNativeTicketId(id);
+              setActiveView('native-tickets');
+            }}
+          />
+        )}
+        {activeView === 'native-tickets' && (
+          <NativeTicketsWorkspaceView
+            selectedId={nativeTicketId}
+            onSelectId={setNativeTicketId}
+            onCreateRepeatTicket={pid => {
+              setRepeatParentId(pid);
+              setActiveView('native-new-ticket');
+            }}
+          />
+        )}
+        {activeView === 'admin-users' && <AdminUsersRolesView />}
+        {activeView === 'native-reports' && <NativeReportsView />}
+        {activeView === 'audit-history' && <AuditHistoryView />}
+      </Suspense>
 
       <TicketDetailModal
         localId={selectedTicketId}
