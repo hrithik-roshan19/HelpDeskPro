@@ -14,6 +14,7 @@ import { createFeedbackRouter } from './routes/feedback.ts';
 import { createHealthRouter } from './routes/health.ts';
 import { createRouteInventoryRouter } from './routes/legacyInventory.ts';
 import { createMastersRouter } from './routes/masters.ts';
+import { createNativeTicketsRouter } from './routes/nativeTickets.ts';
 import { createPlannerAndAgentsRouter } from './routes/plannerAndAgents.ts';
 import { createTicketsRouter } from './routes/tickets.ts';
 import { createTodayAndExportRouter } from './routes/todayAndExport.ts';
@@ -38,6 +39,7 @@ export function createApp(options: CreateAppOptions) {
   const distDir = options.distDir ?? resolve('dist/client');
 
   app.set('trust proxy', options.env.TRUST_PROXY);
+  app.use('/api/native/attachments', express.json({ limit: '36mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
@@ -76,6 +78,7 @@ export function createApp(options: CreateAppOptions) {
     app.use(createAmcChargesAttachmentsRouter({ prisma: options.prisma, authenticate, zoho, attachmentsDir, distDir }));
     app.use(createMastersRouter({ prisma: options.prisma, authenticate }));
     app.use(createConfigMastersRouter({ prisma: options.prisma, authenticate }));
+    app.use(createNativeTicketsRouter({ prisma: options.prisma, authenticate, attachmentsDir }));
   }
 
   if (existsSync(resolve(distDir, 'assets'))) {

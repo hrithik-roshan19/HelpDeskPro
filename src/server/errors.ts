@@ -57,6 +57,14 @@ export const notFoundHandler: RequestHandler = (req, _res, next) => {
 
 export function createErrorHandler(logger: StructuredLogger): ErrorRequestHandler {
   return (err, req, res, _next) => {
+    if ((err as { status?: number; type?: string })?.type === 'entity.too.large' || (err as { status?: number })?.status === 413) {
+      res.status(413).json({
+        success: false,
+        code: 'payload_too_large',
+        error: 'Request payload exceeds maximum allowed size',
+      });
+      return;
+    }
     if (err instanceof ZodError) {
       const details = err.issues.map(i => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
       res.status(400).json({

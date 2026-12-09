@@ -22,7 +22,10 @@ export type NavViewId =
   | 'ticket-categories'
   | 'sla-policies'
   | 'diagnostic-questions'
-  | 'integrations';
+  | 'integrations'
+  | 'native-dashboard'
+  | 'native-tickets'
+  | 'native-new-ticket';
 
 export type SidebarBadges = {
   openTickets?: number;
@@ -39,6 +42,9 @@ const NAV_GROUPS: Array<{
   {
     group: 'Workspace',
     items: [
+      { id: 'native-dashboard', label: 'FSM Dashboard' },
+      { id: 'native-tickets', label: 'Native Tickets' },
+      { id: 'native-new-ticket', label: 'New Native Ticket' },
       { id: 'new-call', label: 'New Call' },
       { id: 'all-tickets', label: 'All Tickets', badgeKey: 'openTickets' },
       { id: 'today', label: 'Today', badgeKey: 'todayCalls' },
@@ -106,6 +112,9 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'sla-policies': 'SLA Policies & Business Hours',
   'diagnostic-questions': 'Diagnostic Questions',
   integrations: 'Integration Status (Simulated)',
+  'native-dashboard': 'Independent FSM Dashboard',
+  'native-tickets': 'Native Ticket Workspace',
+  'native-new-ticket': 'Create Native Ticket',
 };
 
 export function AppShell(props: {

@@ -16,6 +16,7 @@
     "test:pg": "node --test tests/postgres.integration.test.ts",
     "test:stageA": "node --test tests/stageA.pg.test.ts",
     "test:stageB": "node --test tests/stageB.pg.test.ts",
+    "test:stageC": "node --test tests/stageC.pg.test.ts",
     "test:api": "node --test tests/api.pg.test.ts",
     "test:e2e": "node --test tests/e2e.browser.test.ts",
     "test:secperf": "node --test tests/security.perf.test.ts",

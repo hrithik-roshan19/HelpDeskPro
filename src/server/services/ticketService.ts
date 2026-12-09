@@ -204,6 +204,13 @@ export async function setTicketStatusForBranch(
   if (!ticket) {
     return { success: false, statusCode: 404, error: 'Ticket not found.' };
   }
+  if (ticket.localStatus === 'Closed' || ticket.localStatus === 'closed') {
+    return {
+      success: false,
+      statusCode: 403,
+      error: 'Revised Q12: Closed tickets are permanently closed and cannot be reopened.',
+    };
+  }
 
   let closedWithoutFeedback = 0n;
   if (input.status === 'closed') {

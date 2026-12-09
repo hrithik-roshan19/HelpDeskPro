@@ -26,6 +26,11 @@ import {
   CustomersView,
   SitesView,
 } from './views/MastersViews.tsx';
+import {
+  NativeDashboardView,
+  NativeNewTicketView,
+  NativeTicketsWorkspaceView,
+} from './views/NativeTicketsViews.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { NewCallView } from './views/NewCallView.tsx';
 import { PlannerView } from './views/PlannerView.tsx';
@@ -38,6 +43,8 @@ function AuthenticatedHelpDesk() {
   const { user, booting, branchId, reqCtx } = useAuth();
   const [activeView, setActiveView] = useState<NavViewId>('new-call');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [nativeTicketId, setNativeTicketId] = useState<string | null>(null);
+  const [repeatParentId, setRepeatParentId] = useState<string | null>(null);
   const [resumeTicket, setResumeTicket] = useState<TicketEntry | null>(null);
   const [activeBadge, setActiveBadge] = useState<string>('NEW CALL');
 
@@ -130,6 +137,34 @@ function AuthenticatedHelpDesk() {
       {activeView === 'sla-policies' && <SlaAndBusinessHoursView />}
       {activeView === 'diagnostic-questions' && <DiagnosticQuestionsView />}
       {activeView === 'integrations' && <IntegrationsStatusView />}
+      {activeView === 'native-dashboard' && (
+        <NativeDashboardView
+          onOpenTicket={id => {
+            setNativeTicketId(id);
+            setActiveView('native-tickets');
+          }}
+        />
+      )}
+      {activeView === 'native-new-ticket' && (
+        <NativeNewTicketView
+          parentTicketId={repeatParentId}
+          onCreated={id => {
+            setRepeatParentId(null);
+            setNativeTicketId(id);
+            setActiveView('native-tickets');
+          }}
+        />
+      )}
+      {activeView === 'native-tickets' && (
+        <NativeTicketsWorkspaceView
+          selectedId={nativeTicketId}
+          onSelectId={setNativeTicketId}
+          onCreateRepeatTicket={pid => {
+            setRepeatParentId(pid);
+            setActiveView('native-new-ticket');
+          }}
+        />
+      )}
 
       <TicketDetailModal
         localId={selectedTicketId}

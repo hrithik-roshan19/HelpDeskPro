@@ -182,6 +182,16 @@ model Ticket {
   isDeleted             Boolean              @default(false) @map("is_deleted")
   ticketAssets          TicketAsset[]
   slaHoldLogs           SlaHoldLog[]
+  source                String?              @db.VarChar(32)
+  subject               String?              @db.VarChar(120)
+  visitingCharge        Decimal?             @map("visiting_charge") @db.Decimal(12, 2)
+  quotedCharge          Decimal?             @map("quoted_charge") @db.Decimal(12, 2)
+  visitNeeded           Boolean              @default(false) @map("visit_needed")
+  assignedAgentId       BigInt?              @map("assigned_agent_id")
+  coverageSnapshot      Json?                @map("coverage_snapshot")
+  slaSnapshot           Json?                @map("sla_snapshot")
+  closedBy              BigInt?              @map("closed_by")
+  cancellationReason    String?              @map("cancellation_reason") @db.Text
 
   @@unique([branchId, id])
   @@unique([branchId, localId])
@@ -200,8 +210,11 @@ model TicketHistory {
   branch     Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   ticketId   BigInt
   ticket     Ticket   @relation(fields: [branchId, ticketId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  kind       String   @db.VarChar(64)
-  actorRef   String?  @db.VarChar(191)
+  kind         String   @db.VarChar(64)
+  activityType String   @default("System") @map("activity_type") @db.VarChar(32)
+  isPublic     Boolean  @default(false) @map("is_public")
+  userId       BigInt?  @map("user_id")
+  actorRef     String?  @db.VarChar(191)
   fromStatus String?  @db.VarChar(128)
   toStatus   String?  @db.VarChar(128)
   note       String?  @db.Text
@@ -715,6 +728,8 @@ model DiagnosticResponse {
   reportedProblem String? @db.Text
   question        String  @db.Text
   answer          String? @db.Text
+  questionId      BigInt? @map("question_id")
+  isMandatory     Boolean @default(false) @map("is_mandatory")
 
   @@unique([branchId, ticketId, position])
 }
