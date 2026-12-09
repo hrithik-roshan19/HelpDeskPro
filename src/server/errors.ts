@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { ZodError } from 'zod';
 import type { StructuredLogger } from './logger.ts';
 
 export class AppError extends Error {
@@ -56,6 +57,15 @@ export const notFoundHandler: RequestHandler = (req, _res, next) => {
 
 export function createErrorHandler(logger: StructuredLogger): ErrorRequestHandler {
   return (err, req, res, _next) => {
+    if (err instanceof ZodError) {
+      const details = err.issues.map(i => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
+      res.status(400).json({
+        success: false,
+        code: 'bad_request',
+        error: details || 'Validation failed',
+      });
+      return;
+    }
     if (err instanceof AppError) {
       if (err.statusCode >= 500) {
         logger.error('http_app_error', { method: req.method, path: req.path, statusCode: err.statusCode, code: err.code });

@@ -1,0 +1,560 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetch } from '../lib/api.ts';
+import { useAuth } from '../lib/authContext.tsx';
+
+type CustomerRow = {
+  id: string;
+  erpnextId: string | null;
+  name: string;
+  customerGroup: string | null;
+  gstin: string | null;
+  status: string;
+  defaultAddressText: string | null;
+  lastSyncedAt: string | null;
+  _count?: { contacts: number; sites: number; assets: number; contracts: number; tickets: number };
+};
+
+type CustomerDetail = CustomerRow & {
+  contacts: Array<{ id: string; name: string; phone: string; whatsapp: string | null; designation: string | null; isPrimary: boolean; isErpnextSynced: boolean }>;
+  sites: Array<{ id: string; siteCode: string; siteName: string; city: string; zone: string; status: string }>;
+  assets: Array<{ id: string; assetCode: string; label: string; category: string; serialNumber: string | null; warrantyStatus: string | null }>;
+  contracts: Array<{ id: string; contractCode: string; kind: string; title: string | null; endDate: string | null; status: string | null }>;
+  tickets: Array<{ id: string; localId: string; ticketNumber: string | null; summary: string | null; localStatus: string | null; priority: string | null }>;
+};
+
+export function CustomersView() {
+  const { branchId, reqCtx } = useAuth();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const listQuery = useQuery({
+    queryKey: [branchId, 'stageb-customers', search, statusFilter],
+    queryFn: () =>
+      apiFetch<{ items: CustomerRow[]; total: number; erpnextOwned: boolean }>(
+        reqCtx,
+        `/api/customers?q=${encodeURIComponent(search)}&status=${encodeURIComponent(statusFilter)}&sortDir=asc`,
+      ),
+  });
+
+  const detailQuery = useQuery({
+    queryKey: [branchId, 'stageb-customer-detail', selectedId],
+    queryFn: () => apiFetch<{ customer: CustomerDetail }>(reqCtx, `/api/customers/${selectedId}`),
+    enabled: Boolean(selectedId),
+  });
+
+  const customers = listQuery.data?.items ?? [];
+  const detail = detailQuery.data?.customer;
+
+  return (
+    <div className="space-y-4">
+      <div className="hd-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">Customers (ERPNext-Owned Master)</h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Read-only in HelpDesk Pro. Synchronized from simulated ERPNext master records; local creation/editing is disabled.
+            </p>
+          </div>
+          <span className="rounded-full bg-[var(--bg-info)] px-3 py-1 text-xs font-medium text-[var(--text-info)]">
+            ERPNext Authority â€¢ Read-Only
+          </span>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input
+            className="hd-input max-w-xs"
+            placeholder="Search name, ERPNext ID, GSTINâ€¦"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            aria-label="Search customers"
+          />
+          <select
+            className="hd-select max-w-[160px]"
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            aria-label="Filter customer status"
+          >
+            <option value="">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Blocked">Blocked</option>
+          </select>
+        </div>
+
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <th className="py-2 pr-3">ERPNext ID</th>
+                <th className="py-2 pr-3">Customer Name</th>
+                <th className="py-2 pr-3">Group</th>
+                <th className="py-2 pr-3">GSTIN</th>
+                <th className="py-2 pr-3">Status</th>
+                <th className="py-2 pr-3">Sites / Assets / AMCs</th>
+                <th className="py-2">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {listQuery.isLoading && (
+                <tr><td colSpan={7} className="py-4 text-center text-[var(--text-secondary)]">Loading customersâ€¦</td></tr>
+              )}
+              {!listQuery.isLoading && customers.length === 0 && (
+                <tr><td colSpan={7} className="py-4 text-center text-[var(--text-secondary)]">No customers found.</td></tr>
+              )}
+              {customers.map(c => (
+                <tr key={c.id} className="border-b border-[var(--border)] last:border-0">
+                  <td className="py-2 pr-3 mono">{c.erpnextId ?? 'â€”'}</td>
+                  <td className="py-2 pr-3 font-medium">{c.name}</td>
+                  <td className="py-2 pr-3">{c.customerGroup ?? 'â€”'}</td>
+                  <td className="py-2 pr-3 mono">{c.gstin ?? 'â€”'}</td>
+                  <td className="py-2 pr-3">
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      c.status === 'Blocked'
+                        ? 'bg-[var(--bg-danger)] text-[var(--text-danger)]'
+                        : 'bg-[var(--bg-success)] text-[var(--text-success)]'
+                    }`}>
+                      {c.status}
+                    </span>
+                  </td>
+                  <td className="py-2 pr-3">
+                    {c._count ? `${c._count.sites} sites â€¢ ${c._count.assets} assets â€¢ ${c._count.contracts} AMCs` : 'â€”'}
+                  </td>
+                  <td className="py-2">
+                    <button type="button" className="hd-btn text-xs" onClick={() => setSelectedId(c.id)}>
+                      View Profile
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {detail && (
+        <div className="hd-card p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-3">
+            <div>
+              <h3 className="text-base font-semibold">{detail.name}</h3>
+              <p className="text-xs text-[var(--text-secondary)]">
+                <span className="mono">{detail.erpnextId}</span> â€¢ GSTIN: <span className="mono">{detail.gstin ?? 'N/A'}</span> â€¢ {detail.defaultAddressText ?? 'No billing address'}
+              </p>
+            </div>
+            <button type="button" className="hd-btn text-xs" onClick={() => setSelectedId(null)}>Close Detail</button>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4 text-xs">
+            <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
+              <div className="font-semibold mb-1">Contacts ({detail.contacts.length})</div>
+              {detail.contacts.map(ct => (
+                <div key={ct.id} className="py-0.5">
+                  {ct.name} ({ct.phone}) {ct.isPrimary && <span className="text-[var(--text-info)] font-medium">[Primary]</span>}
+                </div>
+              ))}
+            </div>
+            <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
+              <div className="font-semibold mb-1">Sites ({detail.sites.length})</div>
+              {detail.sites.map(s => (
+                <div key={s.id} className="py-0.5"><span className="mono">{s.siteCode}</span> {s.siteName} ({s.zone})</div>
+              ))}
+            </div>
+            <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
+              <div className="font-semibold mb-1">Assets ({detail.assets.length})</div>
+              {detail.assets.map(a => (
+                <div key={a.id} className="py-0.5"><span className="mono">{a.assetCode}</span> {a.label}</div>
+              ))}
+            </div>
+            <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
+              <div className="font-semibold mb-1">AMC Contracts ({detail.contracts.length})</div>
+              {detail.contracts.map(m => (
+                <div key={m.id} className="py-0.5"><span className="mono">{m.contractCode}</span> {m.kind}</div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ContactsView() {
+  const { branchId, reqCtx, notify } = useAuth();
+  const qc = useQueryClient();
+  const [customerId, setCustomerId] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [designation, setDesignation] = useState('');
+  const [isPrimary, setIsPrimary] = useState(false);
+
+  const customersQuery = useQuery({
+    queryKey: [branchId, 'stageb-customers-min'],
+    queryFn: () => apiFetch<{ items: CustomerRow[] }>(reqCtx, '/api/customers?pageSize=100'),
+  });
+  const contactsQuery = useQuery({
+    queryKey: [branchId, 'stageb-contacts'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; phone: string; whatsapp: string | null; designation: string | null; isPrimary: boolean; isErpnextSynced: boolean; customer: { name: string }; site: { siteCode: string } | null }> }>(reqCtx, '/api/contacts'),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(reqCtx, '/api/contacts', {
+        method: 'POST',
+        body: JSON.stringify({ customerId, name, phone, whatsapp: whatsapp || undefined, designation: designation || undefined, isPrimary }),
+      }),
+    onSuccess: () => {
+      notify('Contact saved', 'ok');
+      setName(''); setPhone(''); setWhatsapp(''); setDesignation(''); setIsPrimary(false);
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-contacts'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+      <div className="hd-card p-4 overflow-x-auto">
+        <h2 className="text-base font-semibold mb-3">Contacts Directory</h2>
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+              <th className="py-2 pr-3">Name</th>
+              <th className="py-2 pr-3">Customer</th>
+              <th className="py-2 pr-3">Mobile / WhatsApp</th>
+              <th className="py-2 pr-3">Source</th>
+              <th className="py-2">Primary</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(contactsQuery.data?.items ?? []).map(c => (
+              <tr key={c.id} className="border-b border-[var(--border)] last:border-0">
+                <td className="py-2 pr-3 font-medium">{c.name}<div className="text-[11px] text-[var(--text-secondary)]">{c.designation ?? 'â€”'}</div></td>
+                <td className="py-2 pr-3">{c.customer?.name}</td>
+                <td className="py-2 pr-3 mono">{c.phone} / {c.whatsapp ?? c.phone}</td>
+                <td className="py-2 pr-3">{c.isErpnextSynced ? 'ERPNext Synced' : 'Local Contact'}</td>
+                <td className="py-2">{c.isPrimary ? <span className="rounded-full bg-[var(--bg-info)] px-2 py-0.5 text-[11px] text-[var(--text-info)]">Primary</span> : 'â€”'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <form
+        className="hd-card p-4 space-y-3"
+        onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}
+      >
+        <h3 className="text-sm font-semibold">Add Local Site Contact</h3>
+        <div>
+          <label className="block text-xs font-medium mb-1">Customer *</label>
+          <select className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)}>
+            <option value="">Select Customerâ€¦</option>
+            {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs font-medium mb-1">Full Name *</label>
+          <input className="hd-input" required value={name} onChange={e => setName(e.target.value)} />
+        </div>
+        <div>
+          <label className="block text-xs font-medium mb-1">10-Digit Mobile *</label>
+          <input className="hd-input" required pattern="[6-9][0-9]{9}" placeholder="9876543210" value={phone} onChange={e => setPhone(e.target.value)} />
+        </div>
+        <div>
+          <label className="block text-xs font-medium mb-1">WhatsApp (defaults to mobile)</label>
+          <input className="hd-input" value={whatsapp} onChange={e => setWhatsapp(e.target.value)} />
+        </div>
+        <div>
+          <label className="block text-xs font-medium mb-1">Designation</label>
+          <input className="hd-input" value={designation} onChange={e => setDesignation(e.target.value)} />
+        </div>
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={isPrimary} onChange={e => setIsPrimary(e.target.checked)} />
+          Set as Primary Contact for Customer
+        </label>
+        <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMutation.isPending}>
+          {createMutation.isPending ? 'Savingâ€¦' : 'Save Contact'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export function SitesView() {
+  const { branchId, reqCtx, notify } = useAuth();
+  const qc = useQueryClient();
+  const [customerId, setCustomerId] = useState('');
+  const [siteName, setSiteName] = useState('');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [state, setState] = useState('Uttarakhand');
+  const [zipCode, setZipCode] = useState('');
+  const [zone, setZone] = useState('Dehradun');
+  const [latitude, setLatitude] = useState('30.3165');
+  const [longitude, setLongitude] = useState('78.0322');
+  const [geofenceM, setGeofenceM] = useState('200');
+
+  const customersQuery = useQuery({
+    queryKey: [branchId, 'stageb-customers-min'],
+    queryFn: () => apiFetch<{ items: CustomerRow[] }>(reqCtx, '/api/customers?pageSize=100'),
+  });
+  const zonesQuery = useQuery({
+    queryKey: [branchId, 'stageb-zones'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; zoneName: string; isActive: boolean }> }>(reqCtx, '/api/service-zones'),
+  });
+  const sitesQuery = useQuery({
+    queryKey: [branchId, 'stageb-sites'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; siteCode: string; siteName: string; city: string; zipCode: string; zone: string; latitude: string | null; longitude: string | null; geofenceM: number; status: string; customer: { name: string } }> }>(reqCtx, '/api/sites'),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(reqCtx, '/api/sites', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId, siteName, address, city, state, zipCode, zone,
+          latitude: latitude ? Number(latitude) : null,
+          longitude: longitude ? Number(longitude) : null,
+          geofenceM: Number(geofenceM) || 200,
+        }),
+      }),
+    onSuccess: () => {
+      notify('Site created with auto SITE-#### code', 'ok');
+      setSiteName(''); setAddress(''); setCity(''); setZipCode('');
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-sites'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+      <div className="hd-card p-4 overflow-x-auto">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-base font-semibold">Sites & Geofence Registry</h2>
+          <span className="text-[11px] text-[var(--text-secondary)]">Offline coordinate geofence preview (no paid map API required)</span>
+        </div>
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+              <th className="py-2 pr-3">Code</th>
+              <th className="py-2 pr-3">Site Name</th>
+              <th className="py-2 pr-3">Customer</th>
+              <th className="py-2 pr-3">Zone / PIN</th>
+              <th className="py-2">Geofence</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(sitesQuery.data?.items ?? []).map(s => (
+              <tr key={s.id} className="border-b border-[var(--border)] last:border-0">
+                <td className="py-2 pr-3 mono font-medium">{s.siteCode}</td>
+                <td className="py-2 pr-3">{s.siteName}<div className="text-[11px] text-[var(--text-secondary)]">{s.city}</div></td>
+                <td className="py-2 pr-3">{s.customer?.name}</td>
+                <td className="py-2 pr-3">{s.zone} â€¢ <span className="mono">{s.zipCode}</span></td>
+                <td className="py-2 mono">{s.geofenceM}m ({s.latitude ?? 'â€”'}, {s.longitude ?? 'â€”'})</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
+        <h3 className="text-sm font-semibold">New Site (Auto SITE-####)</h3>
+        <select className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)} aria-label="Site Customer">
+          <option value="">Select Customerâ€¦</option>
+          {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <input className="hd-input" required placeholder="Site Name *" value={siteName} onChange={e => setSiteName(e.target.value)} />
+        <input className="hd-input" required placeholder="Street Address *" value={address} onChange={e => setAddress(e.target.value)} />
+        <div className="grid grid-cols-2 gap-2">
+          <input className="hd-input" required placeholder="City *" value={city} onChange={e => setCity(e.target.value)} />
+          <input className="hd-input" required placeholder="State *" value={state} onChange={e => setState(e.target.value)} />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <input className="hd-input" required pattern="\d{6}" placeholder="6-digit PIN *" value={zipCode} onChange={e => setZipCode(e.target.value)} />
+          <select className="hd-select" value={zone} onChange={e => setZone(e.target.value)} aria-label="Service Zone">
+            {(zonesQuery.data?.items ?? []).filter(z => z.isActive).map(z => <option key={z.id} value={z.zoneName}>{z.zoneName}</option>)}
+          </select>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <input className="hd-input mono" placeholder="Lat" value={latitude} onChange={e => setLatitude(e.target.value)} />
+          <input className="hd-input mono" placeholder="Lng" value={longitude} onChange={e => setLongitude(e.target.value)} />
+          <input className="hd-input mono" type="number" min={10} placeholder="200m" value={geofenceM} onChange={e => setGeofenceM(e.target.value)} />
+        </div>
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2 flex items-center gap-3 text-xs">
+          <svg width="54" height="54" viewBox="0 0 54 54" aria-label="Geofence radius preview">
+            <circle cx="27" cy="27" r="22" fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="3 2" />
+            <circle cx="27" cy="27" r="4" fill="var(--accent)" />
+          </svg>
+          <div>
+            <div className="font-medium">Coordinate Geofence: {geofenceM || 200}m</div>
+            <div className="text-[11px] text-[var(--text-secondary)]">Center: {latitude || 'â€”'}, {longitude || 'â€”'}</div>
+          </div>
+        </div>
+        <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMutation.isPending}>
+          {createMutation.isPending ? 'Creatingâ€¦' : 'Create Site'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export function AssetsView() {
+  const { branchId, reqCtx, notify } = useAuth();
+  const qc = useQueryClient();
+  const [customerId, setCustomerId] = useState('');
+  const [siteId, setSiteId] = useState('');
+  const [label, setLabel] = useState('');
+  const [category, setCategory] = useState('CCTV');
+  const [brand, setBrand] = useState('Hikvision');
+  const [serialNumber, setSerialNumber] = useState('');
+  const [warrantyExpiry, setWarrantyExpiry] = useState('2027-12-31');
+  const [qrPreview, setQrPreview] = useState<{ assetCode: string; qrCode: string; label: string; svg: string } | null>(null);
+
+  const customersQuery = useQuery({
+    queryKey: [branchId, 'stageb-customers-min'],
+    queryFn: () => apiFetch<{ items: CustomerRow[] }>(reqCtx, '/api/customers?pageSize=100'),
+  });
+  const sitesQuery = useQuery({
+    queryKey: [branchId, 'stageb-sites-for-cust', customerId],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; siteCode: string; siteName: string }> }>(reqCtx, `/api/sites?customerId=${customerId}`),
+    enabled: Boolean(customerId),
+  });
+  const assetsQuery = useQuery({
+    queryKey: [branchId, 'stageb-assets'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; assetCode: string; qrCode: string; label: string; category: string; brand: string | null; serialNumber: string | null; warrantyStatus: string | null; parentAsset: { assetCode: string } | null; site: { siteName: string } }> }>(reqCtx, '/api/assets'),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(reqCtx, '/api/assets', {
+        method: 'POST',
+        body: JSON.stringify({ customerId, siteId, label, category, brand: brand || null, serialNumber: serialNumber || null, warrantyExpiry: warrantyExpiry || null }),
+      }),
+    onSuccess: () => {
+      notify('Asset created with AST-##### and QR ID', 'ok');
+      setLabel(''); setSerialNumber('');
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-assets'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const loadQr = async (id: string) => {
+    try {
+      const data = await apiFetch<{ assetCode: string; qrCode: string; label: string; svg: string }>(reqCtx, `/api/assets/${id}/qr`);
+      setQrPreview(data);
+    } catch (e) {
+      notify((e as Error).message, 'err');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+        <div className="hd-card p-4 overflow-x-auto">
+          <h2 className="text-base font-semibold mb-3">Asset Register & Hierarchy</h2>
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <th className="py-2 pr-3">Asset Code</th>
+                <th className="py-2 pr-3">Label / Brand / SN</th>
+                <th className="py-2 pr-3">Site</th>
+                <th className="py-2 pr-3">Warranty</th>
+                <th className="py-2">QR Label</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(assetsQuery.data?.items ?? []).map(a => (
+                <tr key={a.id} className="border-b border-[var(--border)] last:border-0">
+                  <td className="py-2 pr-3 mono font-medium">{a.assetCode}{a.parentAsset && <div className="text-[11px] text-[var(--text-secondary)]">â†³ {a.parentAsset.assetCode}</div>}</td>
+                  <td className="py-2 pr-3">{a.label}<div className="text-[11px] text-[var(--text-secondary)]">{a.brand ?? 'â€”'} â€¢ {a.serialNumber ?? 'No SN'}</div></td>
+                  <td className="py-2 pr-3">{a.site?.siteName}</td>
+                  <td className="py-2 pr-3">{a.warrantyStatus ?? 'No Warranty'}</td>
+                  <td className="py-2">
+                    <button type="button" className="hd-btn text-xs" onClick={() => loadQr(a.id)}>Show QR</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
+          <h3 className="text-sm font-semibold">Register Asset (Auto AST-#####)</h3>
+          <select className="hd-select" required value={customerId} onChange={e => { setCustomerId(e.target.value); setSiteId(''); }}>
+            <option value="">Select Customerâ€¦</option>
+            {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select className="hd-select" required value={siteId} onChange={e => setSiteId(e.target.value)} disabled={!customerId}>
+            <option value="">Select Siteâ€¦</option>
+            {(sitesQuery.data?.items ?? []).map(s => <option key={s.id} value={s.id}>{s.siteCode} â€” {s.siteName}</option>)}
+          </select>
+          <input className="hd-input" required placeholder="Asset Label *" value={label} onChange={e => setLabel(e.target.value)} />
+          <select className="hd-select" value={category} onChange={e => setCategory(e.target.value)}>
+            {['CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other'].map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <input className="hd-input" placeholder="Brand" value={brand} onChange={e => setBrand(e.target.value)} />
+            <input className="hd-input" placeholder="Serial No" value={serialNumber} onChange={e => setSerialNumber(e.target.value)} />
+          </div>
+          <input className="hd-input" type="date" value={warrantyExpiry} onChange={e => setWarrantyExpiry(e.target.value)} aria-label="Warranty Expiry" />
+          <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMutation.isPending}>
+            {createMutation.isPending ? 'Savingâ€¦' : 'Create Asset'}
+          </button>
+        </form>
+      </div>
+
+      {qrPreview && (
+        <div className="hd-card p-4 flex flex-wrap items-center gap-4">
+          <div className="rounded-lg border border-[var(--border)] bg-white p-2" dangerouslySetInnerHTML={{ __html: qrPreview.svg }} />
+          <div className="space-y-1 text-xs">
+            <div className="text-sm font-semibold">{qrPreview.label}</div>
+            <div className="mono">Asset Code: {qrPreview.assetCode}</div>
+            <div className="mono">QR ID: {qrPreview.qrCode}</div>
+            <div className="flex gap-2 pt-2">
+              <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => window.print()}>Print Label</button>
+              <button type="button" className="hd-btn text-xs" onClick={() => setQrPreview(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AmcContractsView() {
+  const { branchId, reqCtx } = useAuth();
+  const amcQuery = useQuery({
+    queryKey: [branchId, 'stageb-amc-contracts'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; contractCode: string; kind: string; title: string | null; value: string | null; startDate: string | null; endDate: string | null; daysLeft: number | null; status: string | null; customer: { name: string } | null; amcContractSites: Array<{ site: { siteCode: string } }>; amcContractCategories: Array<{ category: string }> }> }>(reqCtx, '/api/amc-contracts'),
+  });
+
+  return (
+    <div className="hd-card p-4 overflow-x-auto">
+      <h2 className="text-base font-semibold mb-3">AMC Contracts</h2>
+      <table className="w-full text-left text-xs">
+        <thead>
+          <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+            <th className="py-2 pr-3">Contract #</th>
+            <th className="py-2 pr-3">Customer / Title</th>
+            <th className="py-2 pr-3">Type</th>
+            <th className="py-2 pr-3">Value (INR)</th>
+            <th className="py-2 pr-3">Sites & Categories</th>
+            <th className="py-2">Renewal</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(amcQuery.data?.items ?? []).map(a => (
+            <tr key={a.id} className="border-b border-[var(--border)] last:border-0">
+              <td className="py-2 pr-3 mono font-medium">{a.contractCode}</td>
+              <td className="py-2 pr-3 font-medium">{a.customer?.name}<div className="text-[11px] text-[var(--text-secondary)]">{a.title}</div></td>
+              <td className="py-2 pr-3">{a.kind}</td>
+              <td className="py-2 pr-3 mono">â‚¹{a.value ?? '0.00'}</td>
+              <td className="py-2 pr-3">
+                {a.amcContractSites.map(s => s.site.siteCode).join(', ')} â€¢ {a.amcContractCategories.map(c => c.category).join(', ')}
+              </td>
+              <td className="py-2">{a.daysLeft !== null ? `${a.daysLeft} days left` : 'â€”'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -11,7 +11,18 @@ export type NavViewId =
   | 'blockers'
   | 'agents'
   | 'reports'
-  | 'settings';
+  | 'settings'
+  | 'customers'
+  | 'contacts'
+  | 'sites'
+  | 'assets'
+  | 'amc-contracts'
+  | 'engineers'
+  | 'service-zones'
+  | 'ticket-categories'
+  | 'sla-policies'
+  | 'diagnostic-questions'
+  | 'integrations';
 
 export type SidebarBadges = {
   openTickets?: number;
@@ -21,17 +32,56 @@ export type SidebarBadges = {
   blockerCount?: number;
 };
 
-const NAV_ITEMS: Array<{ id: NavViewId; label: string; badgeKey?: keyof SidebarBadges }> = [
-  { id: 'new-call', label: 'New Call' },
-  { id: 'all-tickets', label: 'All Tickets' },
-  { id: 'today', label: 'Today', badgeKey: 'todayCalls' },
-  { id: 'feedback', label: 'Feedback' },
-  { id: 'amc', label: 'AMC', badgeKey: 'amcCount' },
-  { id: 'planner', label: 'Call planner', badgeKey: 'planCount' },
-  { id: 'blockers', label: 'Blockers', badgeKey: 'blockerCount' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'reports', label: 'Reports' },
-  { id: 'settings', label: 'Settings' },
+const NAV_GROUPS: Array<{
+  group: string;
+  items: Array<{ id: NavViewId; label: string; badgeKey?: keyof SidebarBadges }>;
+}> = [
+  {
+    group: 'Workspace',
+    items: [
+      { id: 'new-call', label: 'New Call' },
+      { id: 'all-tickets', label: 'All Tickets', badgeKey: 'openTickets' },
+      { id: 'today', label: 'Today', badgeKey: 'todayCalls' },
+      { id: 'planner', label: 'Call planner', badgeKey: 'planCount' },
+      { id: 'blockers', label: 'Blockers', badgeKey: 'blockerCount' },
+      { id: 'feedback', label: 'Feedback' },
+    ],
+  },
+  {
+    group: 'Customer Management',
+    items: [
+      { id: 'customers', label: 'Customers' },
+      { id: 'contacts', label: 'Contacts' },
+      { id: 'sites', label: 'Sites' },
+      { id: 'assets', label: 'Assets' },
+      { id: 'amc-contracts', label: 'AMC Contracts', badgeKey: 'amcCount' },
+      { id: 'amc', label: 'Legacy AMC' },
+    ],
+  },
+  {
+    group: 'Workforce',
+    items: [
+      { id: 'engineers', label: 'Engineers & Skills' },
+      { id: 'service-zones', label: 'Service Zones' },
+      { id: 'agents', label: 'Legacy Agents' },
+    ],
+  },
+  {
+    group: 'Configuration',
+    items: [
+      { id: 'ticket-categories', label: 'Ticket Categories' },
+      { id: 'diagnostic-questions', label: 'Diagnostic Questions' },
+      { id: 'sla-policies', label: 'SLA & Business Hours' },
+    ],
+  },
+  {
+    group: 'Administration',
+    items: [
+      { id: 'reports', label: 'Reports' },
+      { id: 'integrations', label: 'Integration Status' },
+      { id: 'settings', label: 'Settings' },
+    ],
+  },
 ];
 
 const VIEW_TITLES: Record<NavViewId, string> = {
@@ -39,12 +89,23 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'all-tickets': 'All Tickets',
   today: 'Today Snapshot',
   feedback: 'Customer Feedback',
-  amc: 'AMC Contracts',
+  amc: 'Legacy AMC Contracts',
   planner: 'Call Planner',
   blockers: 'Blockers & Visits',
-  agents: 'Agents & Engineers',
+  agents: 'Legacy Agents',
   reports: 'Reports & Export',
   settings: 'Environment & Cache Settings',
+  customers: 'Customers (ERPNext-Owned)',
+  contacts: 'Contact Management',
+  sites: 'Sites & Geofencing',
+  assets: 'Asset Register & QR',
+  'amc-contracts': 'AMC Contracts',
+  engineers: 'Engineers & Skill Matrix',
+  'service-zones': 'Service Zones',
+  'ticket-categories': 'Ticket Categories',
+  'sla-policies': 'SLA Policies & Business Hours',
+  'diagnostic-questions': 'Diagnostic Questions',
+  integrations: 'Integration Status (Simulated)',
 };
 
 export function AppShell(props: {
@@ -132,32 +193,39 @@ export function AppShell(props: {
           )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2 py-2.5 space-y-0.5">
-          {NAV_ITEMS.map(item => {
-            const active = props.activeView === item.id;
-            const badge = item.badgeKey ? props.badges[item.badgeKey] : undefined;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-nav={item.id}
-                onClick={() => selectAndClose(item.id)}
-                className={[
-                  'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors',
-                  active
-                    ? 'bg-[var(--bg-info)] text-[var(--accent)] font-medium'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]',
-                ].join(' ')}
-              >
-                <span>{item.label}</span>
-                {typeof badge === 'number' && badge > 0 && (
-                  <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-dark)]">
-                    {badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <nav className="flex-1 overflow-y-auto px-2 py-2.5 space-y-3">
+          {NAV_GROUPS.map(grp => (
+            <div key={grp.group} className="space-y-0.5">
+              <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+                {grp.group}
+              </div>
+              {grp.items.map(item => {
+                const active = props.activeView === item.id;
+                const badge = item.badgeKey ? props.badges[item.badgeKey] : undefined;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-nav={item.id}
+                    onClick={() => selectAndClose(item.id)}
+                    className={[
+                      'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors',
+                      active
+                        ? 'bg-[var(--bg-info)] text-[var(--accent)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]',
+                    ].join(' ')}
+                  >
+                    <span>{item.label}</span>
+                    {typeof badge === 'number' && badge > 0 && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-dark)]">
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-[var(--border)] px-3.5 py-3 text-[11px] space-y-1.5">

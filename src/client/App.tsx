@@ -11,6 +11,21 @@ import {
   SettingsNoticeView,
 } from './views/AgentsReportsSettingsViews.tsx';
 import { AmcView, FeedbackView } from './views/AmcFeedbackViews.tsx';
+import {
+  DiagnosticQuestionsView,
+  EngineersSkillsView,
+  IntegrationsStatusView,
+  ServiceZonesView,
+  SlaAndBusinessHoursView,
+  TicketCategoriesView,
+} from './views/ConfigAndWorkforceViews.tsx';
+import {
+  AmcContractsView,
+  AssetsView,
+  ContactsView,
+  CustomersView,
+  SitesView,
+} from './views/MastersViews.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { NewCallView } from './views/NewCallView.tsx';
 import { PlannerView } from './views/PlannerView.tsx';
@@ -104,6 +119,17 @@ function AuthenticatedHelpDesk() {
       {activeView === 'agents' && <AgentsView />}
       {activeView === 'reports' && <ReportsView />}
       {activeView === 'settings' && <SettingsNoticeView />}
+      {activeView === 'customers' && <CustomersView />}
+      {activeView === 'contacts' && <ContactsView />}
+      {activeView === 'sites' && <SitesView />}
+      {activeView === 'assets' && <AssetsView />}
+      {activeView === 'amc-contracts' && <AmcContractsView />}
+      {activeView === 'engineers' && <EngineersSkillsView />}
+      {activeView === 'service-zones' && <ServiceZonesView />}
+      {activeView === 'ticket-categories' && <TicketCategoriesView />}
+      {activeView === 'sla-policies' && <SlaAndBusinessHoursView />}
+      {activeView === 'diagnostic-questions' && <DiagnosticQuestionsView />}
+      {activeView === 'integrations' && <IntegrationsStatusView />}
 
       <TicketDetailModal
         localId={selectedTicketId}

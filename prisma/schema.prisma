@@ -60,6 +60,8 @@ model Branch {
   ticketAssets              TicketAsset[]
   slaHoldLogs               SlaHoldLog[]
   numberSequences           NumberSequence[]
+  serviceZones              ServiceZone[]
+  erpnextItems              ErpnextItem[]
 
   @@unique([tenantId, code])
 }
@@ -446,15 +448,18 @@ model Contact {
   id         BigInt            @id @default(autoincrement())
   branchId   BigInt
   branch     Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  customerId BigInt
-  customer   Customer          @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  name       String?           @db.Text
-  firstName  String?           @db.VarChar(191)
-  lastName   String?           @db.VarChar(191)
-  phone      String?           @db.VarChar(128)
-  email       String?           @db.Text
-  erpnextId   String?           @map("erpnext_id") @db.VarChar(191)
-  whatsapp    String?           @db.VarChar(32)
+  customerId      BigInt
+  customer        Customer          @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  siteId          BigInt?           @map("site_id")
+  site            Site?             @relation(fields: [branchId, siteId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  name            String?           @db.Text
+  firstName       String?           @db.VarChar(191)
+  lastName        String?           @db.VarChar(191)
+  phone           String?           @db.VarChar(128)
+  email           String?           @db.Text
+  erpnextId       String?           @map("erpnext_id") @db.VarChar(191)
+  isErpnextSynced Boolean           @default(false) @map("is_erpnext_synced")
+  whatsapp        String?           @db.VarChar(32)
   designation String?           @db.VarChar(128)
   isPrimary   Boolean           @default(false) @map("is_primary")
   createdBy   BigInt?           @map("created_by")
@@ -485,8 +490,11 @@ model Site {
   zipCode        String?           @db.VarChar(64)
   territoryId      String?           @db.VarChar(191)
   territoryName    String?           @db.VarChar(191)
-  siteCode         String?           @map("site_code") @db.VarChar(32)
-  zone             String?           @db.VarChar(64)
+  siteCode           String?           @map("site_code") @db.VarChar(32)
+  siteName           String?           @map("site_name") @db.VarChar(191)
+  siteContact        String?           @map("site_contact") @db.VarChar(191)
+  accessInstructions String?           @map("access_instructions") @db.Text
+  zone               String?           @db.VarChar(64)
   latitude         Decimal?          @db.Decimal(10, 7)
   longitude        Decimal?          @db.Decimal(10, 7)
   geofenceM        Int               @default(200) @map("geofence_m")
@@ -496,6 +504,7 @@ model Site {
   updatedBy        BigInt?           @map("updated_by")
   updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   isDeleted        Boolean           @default(false) @map("is_deleted")
+  contacts         Contact[]
   assets           Asset[]
   serviceTickets   Ticket[]          @relation("TicketServiceSite")
   billingTickets   Ticket[]          @relation("TicketBillingSite")
@@ -520,13 +529,18 @@ model Asset {
   warrantyProvider String?   @db.VarChar(191)
   warrantyExpiry   String?       @db.VarChar(128)
   warrantyRef      String?       @db.VarChar(191)
-  assetCode        String?       @map("asset_code") @db.VarChar(32)
-  customerId       BigInt?       @map("customer_id")
-  customer         Customer?     @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  erpnextItemCode  String?       @map("erpnext_item_code") @db.VarChar(191)
-  brand            String?       @db.VarChar(128)
-  modelName        String?       @map("model_name") @db.VarChar(191)
-  category         String?       @db.VarChar(64)
+  assetCode         String?       @map("asset_code") @db.VarChar(32)
+  qrCode            String?       @map("qr_code") @db.VarChar(191)
+  customerId        BigInt?       @map("customer_id")
+  customer          Customer?     @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  erpnextItemCode   String?       @map("erpnext_item_code") @db.VarChar(191)
+  brand             String?       @db.VarChar(128)
+  modelName         String?       @map("model_name") @db.VarChar(191)
+  category          String?       @db.VarChar(64)
+  installLocation   String?       @map("install_location") @db.VarChar(191)
+  ipAddress         String?       @map("ip_address") @db.VarChar(64)
+  erpnextSalesOrder String?       @map("erpnext_sales_order") @db.VarChar(191)
+  status            String        @default("Active") @db.VarChar(32)
   parentAssetId    BigInt?       @map("parent_asset_id")
   parentAsset      Asset?        @relation("AssetHierarchy", fields: [branchId, parentAssetId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   childAssets      Asset[]       @relation("AssetHierarchy")
@@ -543,6 +557,7 @@ model Asset {
 
   @@unique([branchId, id])
   @@unique([branchId, assetCode])
+  @@unique([branchId, qrCode])
   @@unique([branchId, brand, serialNumber])
   @@index([branchId, siteId, isDeleted])
   @@index([branchId, contractId])
@@ -575,8 +590,12 @@ model Contract {
   contractCode       String?               @map("contract_code") @db.VarChar(32)
   slaPolicyId        BigInt?               @map("sla_policy_id")
   slaPolicy          SlaPolicy?            @relation(fields: [branchId, slaPolicyId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
-  billingCycle       String?               @map("billing_cycle") @db.VarChar(32)
-  documentPath       String?               @map("document_path") @db.Text
+  billingCycle          String?               @map("billing_cycle") @db.VarChar(32)
+  pmVisitsPerYear       Int                   @default(4) @map("pm_visits_per_year")
+  partsCovered          Boolean               @default(false) @map("parts_covered")
+  erpnextSalesOrder     String?               @map("erpnext_sales_order") @db.VarChar(191)
+  renewalAlertDays      Int                   @default(30) @map("renewal_alert_days")
+  documentPath          String?               @map("document_path") @db.Text
   createdBy          BigInt?               @map("created_by")
   createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedBy          BigInt?               @map("updated_by")
@@ -608,6 +627,8 @@ model Engineer {
   ignoredAtUtc      DateTime?               @db.Timestamptz(3)
   erpnextEmployeeId String?                 @map("erpnext_employee_id") @db.VarChar(191)
   lystlocId         String?                 @map("lystloc_id") @db.VarChar(191)
+  whatsapp          String?                 @db.VarChar(32)
+  designation       String?                 @db.VarChar(128)
   baseZone          String?                 @map("base_zone") @db.VarChar(64)
   canLead           Boolean                 @default(false) @map("can_lead")
   maxJobsPerDay     Int                     @default(4) @map("max_jobs_per_day")
@@ -983,6 +1004,7 @@ model TicketCategory {
   skillId             BigInt?              @map("skill_id")
   skill               Skill?               @relation(fields: [branchId, skillId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
   estHours            Decimal?             @map("est_hours") @db.Decimal(6, 2)
+  isActive            Boolean              @default(true) @map("is_active")
   createdBy           BigInt?              @map("created_by")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedBy           BigInt?              @map("updated_by")
@@ -1007,11 +1029,14 @@ model SlaPolicy {
   responseHrs       Decimal    @map("response_hrs") @db.Decimal(6, 2)
   resolutionHrs     Decimal    @map("resolution_hrs") @db.Decimal(6, 2)
   businessHoursOnly Boolean    @default(true) @map("business_hours_only")
+  l1ThresholdPct    Int        @default(100) @map("l1_threshold_pct")
+  l2ThresholdPct    Int        @default(150) @map("l2_threshold_pct")
   escalateL1UserId  BigInt?    @map("escalate_l1_user_id")
   escalateL1User    User?      @relation("SlaEscalateL1", fields: [escalateL1UserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   escalateL2UserId  BigInt?    @map("escalate_l2_user_id")
   escalateL2User    User?      @relation("SlaEscalateL2", fields: [escalateL2UserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   isDefault         Boolean    @default(false) @map("is_default")
+  isActive          Boolean    @default(true) @map("is_active")
   createdBy         BigInt?    @map("created_by")
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedBy         BigInt?    @map("updated_by")
@@ -1072,6 +1097,7 @@ model DiagnosticQuestion {
   options      Json?
   isMandatory  Boolean         @default(false) @map("is_mandatory")
   sortOrder    Int             @default(0) @map("sort_order")
+  isActive     Boolean         @default(true) @map("is_active")
   createdBy    BigInt?         @map("created_by")
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedBy    BigInt?         @map("updated_by")
@@ -1124,4 +1150,46 @@ model NumberSequence {
 
   @@id([branchId, scopeKey])
   @@map("number_sequences")
+}
+
+
+model ServiceZone {
+  id        BigInt   @id @default(autoincrement())
+  branchId  BigInt   @map("branch_id")
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  zoneName  String   @map("zone_name") @db.VarChar(64)
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdBy BigInt?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy BigInt?  @map("updated_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted Boolean  @default(false) @map("is_deleted")
+
+  @@unique([branchId, id])
+  @@unique([branchId, zoneName])
+  @@index([branchId, isDeleted, sortOrder])
+  @@map("service_zones")
+}
+
+model ErpnextItem {
+  id           BigInt    @id @default(autoincrement())
+  branchId     BigInt    @map("branch_id")
+  branch       Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  itemCode     String    @map("item_code") @db.VarChar(191)
+  itemName     String    @map("item_name") @db.VarChar(255)
+  itemGroup    String?   @map("item_group") @db.VarChar(128)
+  brand        String?   @db.VarChar(128)
+  disabled     Boolean   @default(false)
+  lastSyncedAt DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  createdBy    BigInt?   @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy    BigInt?   @map("updated_by")
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted    Boolean   @default(false) @map("is_deleted")
+
+  @@unique([branchId, id])
+  @@unique([branchId, itemCode])
+  @@index([branchId, disabled, isDeleted])
+  @@map("erpnext_items")
 }

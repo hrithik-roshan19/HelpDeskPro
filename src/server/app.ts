@@ -9,9 +9,11 @@ import { ZohoFsmClient, type ZohoTransport } from './integrations/zohoClient.ts'
 import { StructuredLogger } from './logger.ts';
 import { createAmcChargesAttachmentsRouter } from './routes/amcChargesAttachments.ts';
 import { createAuthRouter } from './routes/authRoutes.ts';
+import { createConfigMastersRouter } from './routes/configMasters.ts';
 import { createFeedbackRouter } from './routes/feedback.ts';
 import { createHealthRouter } from './routes/health.ts';
 import { createRouteInventoryRouter } from './routes/legacyInventory.ts';
+import { createMastersRouter } from './routes/masters.ts';
 import { createPlannerAndAgentsRouter } from './routes/plannerAndAgents.ts';
 import { createTicketsRouter } from './routes/tickets.ts';
 import { createTodayAndExportRouter } from './routes/todayAndExport.ts';
@@ -72,6 +74,8 @@ export function createApp(options: CreateAppOptions) {
     app.use(createPlannerAndAgentsRouter({ prisma: options.prisma, authenticate, zoho }));
     app.use(createFeedbackRouter({ prisma: options.prisma, authenticate, zoho }));
     app.use(createAmcChargesAttachmentsRouter({ prisma: options.prisma, authenticate, zoho, attachmentsDir, distDir }));
+    app.use(createMastersRouter({ prisma: options.prisma, authenticate }));
+    app.use(createConfigMastersRouter({ prisma: options.prisma, authenticate }));
   }
 
   if (existsSync(resolve(distDir, 'assets'))) {

@@ -1,0 +1,400 @@
+import express, { type RequestHandler } from 'express';
+import { z } from 'zod';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.ts';
+import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
+import { BadRequestError, ConflictError, NotFoundError } from '../errors.ts';
+import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
+import { createAuditFields, updateAuditFields } from '../utils/softDelete.ts';
+
+export function createConfigMastersRouter(deps: {
+  prisma: PrismaClient;
+  authenticate: RequestHandler;
+}) {
+  const router = express.Router();
+  const { prisma, authenticate } = deps;
+
+  // â”€â”€ Service Zones â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  router.get('/api/service-zones', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await prisma.serviceZone.findMany({
+        where: { branchId, isDeleted: false },
+        orderBy: [{ sortOrder: 'asc' }, { zoneName: 'asc' }],
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/service-zones', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = z.object({
+        zoneName: z.string().trim().min(1).max(64),
+        sortOrder: z.coerce.number().int().default(0),
+        isActive: z.boolean().default(true),
+      }).parse(req.body);
+      const zone = await prisma.serviceZone.create({
+        data: { branchId, ...body, ...createAuditFields(actor.userId) },
+      });
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'service_zone.create',
+        actorRef: actor.actorRef,
+        subjectRef: zone.zoneName,
+        outcome: 'succeeded',
+      });
+      res.status(201).json(serializeJson({ zone }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/api/service-zones/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'zoneId');
+      const actor = getActor(req);
+      const zone = await prisma.serviceZone.findFirst({ where: { id, branchId, isDeleted: false } });
+      if (!zone) throw new NotFoundError('Service zone not found');
+
+      const [siteRefs, engRefs] = await Promise.all([
+        prisma.site.count({ where: { branchId, zone: zone.zoneName, isDeleted: false } }),
+        prisma.engineer.count({ where: { branchId, baseZone: zone.zoneName, isDeleted: false } }),
+      ]);
+      if (siteRefs > 0 || engRefs > 0) {
+        throw new ConflictError(`Cannot delete service zone '${zone.zoneName}' referenced by ${siteRefs} sites and ${engRefs} engineers`);
+      }
+
+      await prisma.serviceZone.update({
+        where: { id },
+        data: { isDeleted: true, isActive: false, ...updateAuditFields(actor.userId) },
+      });
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'service_zone.soft_delete',
+        actorRef: actor.actorRef,
+        subjectRef: zone.zoneName,
+        outcome: 'succeeded',
+      });
+      res.json({ deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // â”€â”€ Ticket Categories (Hierarchical, Circular-Protected) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  router.get('/api/ticket-categories', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await prisma.ticketCategory.findMany({
+        where: { branchId, isDeleted: false },
+        include: {
+          parent: { select: { id: true, name: true } },
+          skill: { select: { id: true, skillName: true } },
+          _count: { select: { diagnosticQuestions: true, subcategories: true } },
+        },
+        orderBy: [{ parentId: 'asc' }, { name: 'asc' }],
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const categorySchema = z.object({
+    name: z.string().trim().min(1).max(128),
+    parentId: z.coerce.bigint().nullable().optional(),
+    defaultPriority: z.enum(['P1', 'P2', 'P3', 'P4']).default('P3'),
+    skillId: z.coerce.bigint().nullable().optional(),
+    estHours: z.coerce.number().min(0).max(500).nullable().optional(),
+    isActive: z.boolean().default(true),
+  });
+
+  async function assertNoCircularCategoryParent(branchId: bigint, categoryId: bigint, parentId: bigint) {
+    if (categoryId === parentId) throw new BadRequestError('Category cannot be its own parent');
+    let cur: bigint | null = parentId;
+    const seen = new Set<string>([categoryId.toString()]);
+    while (cur !== null) {
+      if (seen.has(cur.toString())) throw new BadRequestError('Circular category hierarchy detected');
+      seen.add(cur.toString());
+      const row: { parentId: bigint | null } | null = await prisma.ticketCategory.findFirst({
+        where: { id: cur, branchId, isDeleted: false },
+        select: { parentId: true },
+      });
+      cur = row?.parentId ?? null;
+    }
+  }
+
+  router.post('/api/ticket-categories', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = categorySchema.parse(req.body);
+      if (body.parentId) {
+        const parent = await prisma.ticketCategory.findFirst({ where: { id: body.parentId, branchId, isDeleted: false } });
+        if (!parent) throw new BadRequestError('Parent category not found in branch');
+      }
+      const category = await prisma.ticketCategory.create({
+        data: {
+          branchId,
+          name: body.name,
+          parentId: body.parentId ?? null,
+          defaultPriority: body.defaultPriority,
+          skillId: body.skillId ?? null,
+          estHours: body.estHours !== null && body.estHours !== undefined ? body.estHours.toFixed(2) : null,
+          isActive: body.isActive,
+          ...createAuditFields(actor.userId),
+        },
+      });
+      res.status(201).json(serializeJson({ category }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/ticket-categories/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'categoryId');
+      const actor = getActor(req);
+      const patch = categorySchema.partial().parse(req.body);
+      const existing = await prisma.ticketCategory.findFirst({ where: { id, branchId, isDeleted: false } });
+      if (!existing) throw new NotFoundError('Ticket category not found');
+      if (patch.parentId) {
+        await assertNoCircularCategoryParent(branchId, id, patch.parentId);
+      }
+      const updated = await prisma.ticketCategory.update({
+        where: { id },
+        data: {
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.parentId !== undefined ? { parentId: patch.parentId } : {}),
+          ...(patch.defaultPriority !== undefined ? { defaultPriority: patch.defaultPriority } : {}),
+          ...(patch.skillId !== undefined ? { skillId: patch.skillId } : {}),
+          ...(patch.estHours !== undefined ? { estHours: patch.estHours !== null ? patch.estHours.toFixed(2) : null } : {}),
+          ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+          ...updateAuditFields(actor.userId),
+        },
+      });
+      res.json(serializeJson({ category: updated }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // â”€â”€ SLA Policies â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  router.get('/api/sla-policies', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await prisma.slaPolicy.findMany({
+        where: { branchId, isDeleted: false },
+        include: {
+          escalateL1User: { select: { id: true, fullName: true, login: true } },
+          escalateL2User: { select: { id: true, fullName: true, login: true } },
+        },
+        orderBy: [{ policyName: 'asc' }, { priority: 'asc' }],
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const slaSchema = z.object({
+    policyName: z.string().trim().min(1).max(128),
+    priority: z.enum(['P1', 'P2', 'P3', 'P4']),
+    responseHrs: z.coerce.number().positive().max(720),
+    resolutionHrs: z.coerce.number().positive().max(2160),
+    businessHoursOnly: z.boolean().default(true),
+    l1ThresholdPct: z.coerce.number().int().min(50).max(200).default(100),
+    l2ThresholdPct: z.coerce.number().int().min(50).max(300).default(150),
+    escalateL1UserId: z.coerce.bigint().nullable().optional(),
+    escalateL2UserId: z.coerce.bigint().nullable().optional(),
+    isDefault: z.boolean().default(false),
+    isActive: z.boolean().default(true),
+  });
+
+  router.post('/api/sla-policies', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = slaSchema.parse(req.body);
+      if (body.resolutionHrs < body.responseHrs) {
+        throw new BadRequestError('resolutionHrs must be >= responseHrs');
+      }
+      const policy = await prisma.slaPolicy.create({
+        data: {
+          branchId,
+          policyName: body.policyName,
+          priority: body.priority,
+          responseHrs: body.responseHrs.toFixed(2),
+          resolutionHrs: body.resolutionHrs.toFixed(2),
+          businessHoursOnly: body.businessHoursOnly,
+          l1ThresholdPct: body.l1ThresholdPct,
+          l2ThresholdPct: body.l2ThresholdPct,
+          escalateL1UserId: body.escalateL1UserId ?? null,
+          escalateL2UserId: body.escalateL2UserId ?? null,
+          isDefault: body.isDefault,
+          isActive: body.isActive,
+          ...createAuditFields(actor.userId),
+        },
+      });
+      res.status(201).json(serializeJson({ policy }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/sla-policies/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'slaPolicyId');
+      const actor = getActor(req);
+      const patch = slaSchema.partial().parse(req.body);
+      const existing = await prisma.slaPolicy.findFirst({ where: { id, branchId, isDeleted: false } });
+      if (!existing) throw new NotFoundError('SLA policy not found');
+      const updated = await prisma.slaPolicy.update({
+        where: { id },
+        data: {
+          ...(patch.responseHrs !== undefined ? { responseHrs: patch.responseHrs.toFixed(2) } : {}),
+          ...(patch.resolutionHrs !== undefined ? { resolutionHrs: patch.resolutionHrs.toFixed(2) } : {}),
+          ...(patch.businessHoursOnly !== undefined ? { businessHoursOnly: patch.businessHoursOnly } : {}),
+          ...(patch.l1ThresholdPct !== undefined ? { l1ThresholdPct: patch.l1ThresholdPct } : {}),
+          ...(patch.l2ThresholdPct !== undefined ? { l2ThresholdPct: patch.l2ThresholdPct } : {}),
+          ...(patch.isDefault !== undefined ? { isDefault: patch.isDefault } : {}),
+          ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+          ...updateAuditFields(actor.userId),
+        },
+      });
+      res.json(serializeJson({ policy: updated }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // â”€â”€ Business Hours & Holidays â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  router.get('/api/business-hours', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const [hours, holidays] = await Promise.all([
+        prisma.businessHour.findMany({ where: { branchId }, orderBy: { dayOfWeek: 'asc' } }),
+        prisma.erpnextHoliday.findMany({ where: { branchId, isDeleted: false }, orderBy: { holidayDate: 'asc' } }),
+      ]);
+      res.json(serializeJson({ timezone: 'Asia/Kolkata', hours, holidays }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/business-hours', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const daySchema = z.object({
+        dayOfWeek: z.coerce.number().int().min(0).max(6),
+        startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+        endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+        isWorking: z.boolean(),
+      });
+      const body = z.object({ days: z.array(daySchema).min(1).max(7) }).parse(req.body);
+      const seenDays = new Set<number>();
+      for (const d of body.days) {
+        if (seenDays.has(d.dayOfWeek)) throw new BadRequestError('Duplicate dayOfWeek in schedule');
+        seenDays.add(d.dayOfWeek);
+        if (d.isWorking && d.endTime <= d.startTime) {
+          throw new BadRequestError(`Invalid time range on day ${d.dayOfWeek}: endTime must be after startTime`);
+        }
+      }
+      await prisma.$transaction(async tx => {
+        for (const d of body.days) {
+          await tx.businessHour.upsert({
+            where: { branchId_dayOfWeek: { branchId, dayOfWeek: d.dayOfWeek } },
+            create: { branchId, ...d, createdBy: actor.userId, updatedBy: actor.userId },
+            update: { startTime: d.startTime, endTime: d.endTime, isWorking: d.isWorking, updatedBy: actor.userId },
+          });
+        }
+      });
+      const hours = await prisma.businessHour.findMany({ where: { branchId }, orderBy: { dayOfWeek: 'asc' } });
+      res.json(serializeJson({ timezone: 'Asia/Kolkata', hours }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // â”€â”€ Diagnostic Questions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  router.get('/api/diagnostic-questions', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await prisma.diagnosticQuestion.findMany({
+        where: { branchId, isDeleted: false },
+        include: { category: { select: { id: true, name: true } } },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const questionSchema = z.object({
+    categoryId: z.coerce.bigint().nullable().optional(),
+    questionText: z.string().trim().min(3).max(500),
+    answerType: z.enum(['Yes-No', 'Text', 'Select']),
+    options: z.array(z.string().trim().min(1)).nullable().optional(),
+    isMandatory: z.boolean().default(false),
+    sortOrder: z.coerce.number().int().min(0).max(9999).default(0),
+    isActive: z.boolean().default(true),
+  });
+
+  router.post('/api/diagnostic-questions', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = questionSchema.parse(req.body);
+      if (body.answerType === 'Select' && (!body.options || body.options.length < 2)) {
+        throw new BadRequestError('Select diagnostic questions require at least 2 options');
+      }
+      if (body.categoryId) {
+        const cat = await prisma.ticketCategory.findFirst({ where: { id: body.categoryId, branchId, isDeleted: false } });
+        if (!cat) throw new BadRequestError('Category not found in branch');
+      }
+      const question = await prisma.diagnosticQuestion.create({
+        data: {
+          branchId,
+          categoryId: body.categoryId ?? null,
+          questionText: body.questionText,
+          answerType: body.answerType,
+          options: (body.options ?? null) as Prisma.InputJsonValue,
+          isMandatory: body.isMandatory,
+          sortOrder: body.sortOrder,
+          isActive: body.isActive,
+          ...createAuditFields(actor.userId),
+        },
+      });
+      res.status(201).json(serializeJson({ question }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/api/diagnostic-questions/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'questionId');
+      const actor = getActor(req);
+      const existing = await prisma.diagnosticQuestion.findFirst({ where: { id, branchId, isDeleted: false } });
+      if (!existing) throw new NotFoundError('Diagnostic question not found');
+      await prisma.diagnosticQuestion.update({
+        where: { id },
+        data: { isDeleted: true, isActive: false, ...updateAuditFields(actor.userId) },
+      });
+      res.json({ deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

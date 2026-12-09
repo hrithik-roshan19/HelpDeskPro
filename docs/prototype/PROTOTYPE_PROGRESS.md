@@ -6,10 +6,9 @@
 - **Live Integrations**: All disabled/simulated (`ZOHO_ENABLED=false`, `ERPNEXT_MODE=simulated`, `LYSTLOC_MODE=simulated`, `TELEGRAM_MODE=simulated`)
 
 ## Stage Checklist
-- [x] **Isolated Repository**: Cloned `C:\helpdesk-pro-sern` (`migration-phase-1`) to `C:\helpdesk-pro-pern` on `prototype/independent-fsm-postgresql`.
-- [x] **Secure Env Setup**: Executed `scripts/setup-pern-env.ps1` locally; verified `.env` is git-ignored and all 3 databases (`helpdesk_pro_pern`, `helpdesk_pro_pern_test`, `helpdesk_pro_pern_shadow`) use role `helpdesk_pern`.
-- [x] **PostgreSQL Baseline (`0001_postgresql_baseline`)**: Applied to `helpdesk_pro_pern` and `helpdesk_pro_pern_test`; **15/15** baseline tests passed (checkpoint `01dee6a`).
-- [x] **Phase 1 Stage A (`0002_phase1_company_spec_alignment`)**: Applied 12 new `snake_case` tables, audit/soft-delete columns, composite branch-scoped FKs, `src/server/utils/sequences.ts`, `src/server/utils/softDelete.ts`, and `tests/stageA.pg.test.ts` (**16/16** tests passed).
-- [ ] **Stage B (Masters & Simulated ERPNext Sync)**: Pending next execution step.
-- [ ] **Stage C (Native Ticketing, Warranty-first Coverage, SLA Engine, Q12 Immutability)**: Pending.
-- [ ] **Stage D (FSM-Inspired React UI & Full Viewport E2E)**: Pending.
+- [x] **Isolated Repository & Secure Env**: `C:\helpdesk-pro-pern`, `.env` via `scripts/setup-pern-env.ps1`, PostgreSQL 18.6 (`helpdesk_pro_pern*`).
+- [x] **PostgreSQL Baseline (`0001_postgresql_baseline`)**: Applied and verified (`01dee6a`).
+- [x] **Phase 1 Stage A (`0002_phase1_company_spec_alignment`)**: 12 tables, audit/soft-delete, `sequences.ts`, Q12 guard (`2696983`).
+- [x] **Phase 1 Stage B (`0003_stage_b_master_fields`)**: Simulated ERPNext sync, all 11 master/config APIs & React pages, 6-role RBAC, QR labels, Playwright desktop/mobile screenshots, **17/17** tests passing across 10 suites.
+- [ ] **Stage C (Native Ticketing, Warranty-first Coverage, SLA Engine, Q12 Immutability, Activity Timeline, 25 MB Polymorphic Attachments)**: Pending next execution step.
+- [ ] **Stage D (FSM-Inspired Ticket Workspace, SLA Dashboard & Full Viewport E2E)**: Pending.

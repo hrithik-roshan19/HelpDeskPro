@@ -56,13 +56,13 @@ test('PostgreSQL 18 integration: schema, FKs, isolation, Unicode, dates, synthet
   assert.equal(info[0]?.db, 'helpdesk_pro_pern_test');
   assert.match(info[0]?.version ?? '', /PostgreSQL 18\./);
 
-  // 2. Verify all 47 tables (35 baseline + 12 Stage A), FKs, and composite branch-scoped foreign keys
+  // 2. Verify all 49 tables (35 baseline + 12 Stage A + 2 Stage B), FKs, and composite branch-scoped foreign keys
   const tableRows = await client.$queryRaw<Array<{ table_name: string }>>`
     SELECT table_name
     FROM information_schema.tables
     WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'
   `;
-  assert.equal(tableRows.length, 47);
+  assert.equal(tableRows.length, 49);
 
   const fkRows = await client.$queryRaw<Array<{ cnt: bigint }>>`
     SELECT COUNT(*) AS cnt
