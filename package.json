@@ -19,6 +19,7 @@
     "test:stageC": "node --test tests/stageC.pg.test.ts",
     "test:stageD": "node --test tests/stageD.pg.test.ts",
     "test:stageE": "node --test tests/stageE.pg.test.ts",
+    "test:stageE1": "node --test tests/stageE1.pg.test.ts",
     "test:auth": "node --test tests/devAuth.pg.test.ts",
     "seed:dev": "node src/server/seed/devSeed.ts",
     "test:api": "node --test tests/api.pg.test.ts",

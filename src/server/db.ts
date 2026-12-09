@@ -42,7 +42,7 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
   assertAllowedPrototypeDatabase(databaseUrl);
   const pool = new pg.Pool({
     connectionString: databaseUrl,
-    max: 10,
+    max: 15,
     options: '-c TimeZone=UTC',
   });
   const adapter = new PrismaPg(pool);

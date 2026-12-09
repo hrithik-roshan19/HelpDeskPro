@@ -20,7 +20,7 @@ export function connect(url: string, expectedDb = 'helpdesk_pro_pern_test') {
   ) {
     throw Error('Expected dedicated local approved PostgreSQL connection');
   }
-  const pool = new pg.Pool({ connectionString: url, max: 3, options: '-c TimeZone=UTC' });
+  const pool = new pg.Pool({ connectionString: url, max: 12, options: '-c TimeZone=UTC' });
   return new PrismaClient({ adapter: new PrismaPg(pool), log: [] });
 }
 

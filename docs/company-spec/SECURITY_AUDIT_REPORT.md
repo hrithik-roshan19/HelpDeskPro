@@ -1,18 +1,9 @@
-# HelpDesk Pro — Stage E Security Audit Report
+# HelpDesk Pro — Stage E.1 Security Audit Report
 
-**Scope**: Local security verification against `helpdesk_pro_pern_test` using synthetic payloads (`ZOHO_ENABLED=false`).
+## 1. Application Security Controls (`test:stageE`, `test:secperf`, `test:auth`)
+- JWT tampering/expiry, disabled/soft-deleted accounts, cross-branch IDOR (`403`/`404`), Q12 `Closed` immutability across all 6 roles + `trg_prevent_closed_ticket_reopen`, 25 MB attachment magic-byte/traversal checks, and CSV formula neutralization all **Passed**.
 
-## Verified Security Controls
-1. **Authentication & Session Hygiene (`test:auth`, `test:secperf`)**:
-   - Tampered JWTs, expired tokens, missing tokens, disabled accounts, and soft-deleted accounts all rejected (`401`).
-   - Passwords hashed with secure per-user salt; `passwordHash`, session secrets, and DB URLs redacted from logs and API responses.
-2. **Q12 Permanent Ticket Closure (`test:stageE`, `test:stageC`)**:
-   - Transitioning `Closed` -> `In Progress` and editing charges on `Closed` tickets rejected across all 6 roles (`4xx`).
-   - Direct SQL `UPDATE "Ticket" SET "localStatus" = 'In Progress'` blocked by PostgreSQL trigger `trg_prevent_closed_ticket_reopen`.
-3. **Cross-Branch & RBAC Isolation (`test:stageE`, `test:secperf`, `test:pg`)**:
-   - Missing `X-Branch-Id` (`400`), unauthorized branch (`403`), cross-branch ticket IDOR (`404`).
-   - Last-Admin deactivation/demotion blocked (`409`); privilege escalation blocked (`403`).
-4. **Attachment & Export Hygiene (`test:secperf`, `test:stageC`, `test:stageD`)**:
-   - Spoofed `.pdf` containing `<script>alert(1)</script>` and `../../evil.pdf` traversal filename rejected (`4xx`); 25 MB limit enforced.
-   - CSV export formula-injection payloads (`=CMD(...)`) neutralized with leading `'`.
-5. **Known Limitation**: `npm audit --omit=dev` could not reach `registry.npmjs.org` (`ENOENT` offline environment).
+## 2. Dependency Security Audit (`npm.cmd audit --omit=dev`)
+- **Finding**: 3 high-severity transitive advisories in `effect <=3.22.0` (`GHSA-7589-6fvf-x4pw` — ReDoS in `Schema.TemplateLiteral` compiled regex) via `@prisma/config >=6.13.0-dev.1 -> prisma >=6.13.0-dev.1`.
+- **Exploitability**: **Not exploitable** in our Express/React runtime (`effect`'s `Schema.TemplateLiteral` is not invoked by application routes).
+- **Remediation Decision**: `npm audit fix --force` was **not** executed because it downgrades `prisma` from `7.10.1` to `6.12.0` (breaking change). Tracked for upstream `@prisma/config` / `prisma` patch.

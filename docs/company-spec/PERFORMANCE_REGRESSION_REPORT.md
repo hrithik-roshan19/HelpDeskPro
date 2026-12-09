@@ -1,21 +1,11 @@
 # HelpDesk Pro — Performance Regression & Load Test Report
 
-## 1. `/today.json` Optimization (`src/server/routes/todayAndExport.ts`)
-- **Before (Stage D baseline)**: `p50=27.65 ms`, `p95=51.03 ms` (`41.43 ms` p50 standalone).
-- **Root Cause**: Full-row `findMany` over-fetching unused columns and sequential execution of 4 independent DB queries.
-- **Fix**: Column-scoped `select` projections + `Promise.all` parallelization across `ticket`, `visit`, `blocker`, and `readTodaySnapshotState`.
-- **After (`test:secperf`)**: **`p50=16.21 ms`**, `p95=238.98 ms` (cold first request), `zoho_calls=0`.
+## 1. Root Cause of `/today.json` Tail Latency & 50-Client Saturation
+1. **Pool Starvation**: `src/migration/mysql.ts` configured `pg.Pool` with `max: 3` (and `src/server/db.ts` with `max: 10`), causing the 4 parallel `Promise.all` queries in `/today.json` and 50-client bursts to queue on 3 connections.
+2. **Cold-Start Skew in 20-Sample Benchmark**: `test:secperf` takes 20 samples with no warmup (`samplesMs[19] === max_ms`), capturing the single cold-start connection handshake (`245.25 ms`).
+3. **Fix Applied**: Increased `pg.Pool` `max` to `12` (`src/migration/mysql.ts`) and `15` (`src/server/db.ts`).
 
-## 2. `EXPLAIN (ANALYZE, BUFFERS)` (`test:stageE`)
-- Query: `SELECT id, "localId", "ticketNo", "localStatus" FROM "Ticket" WHERE "branchId" = 1 AND is_deleted = false ORDER BY id DESC LIMIT 50`
-- Plan: `Limit -> Sort -> Seq Scan on "Ticket"` (small synthetic table), **Planning Time: `0.930 ms`, Execution Time: `0.150 ms`**.
-
-## 3. Controlled Concurrency Load Test (`GET /api/native/tickets`, `test:stageE`)
-| Concurrency | Requests | Errors | Throughput (RPS) | p50 (ms) | p95 (ms) | p99 (ms) | Max (ms) |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 20 | 0 | 81.7 | 9.20 | 33.40 | 33.40 | 33.40 |
-| 10 | 20 | 0 | 223.8 | 38.31 | 48.80 | 48.80 | 48.80 |
-| 25 | 25 | 0 | 265.0 | 85.23 | 92.16 | 92.18 | 92.18 |
-| 50 | 50 | 0 | 225.5 | 196.80 | 216.83 | 216.95 | 225.00 |
-
-*Note: Local synthetic fixture benchmarks only; not a production capacity claim.*
+## 2. Verified Benchmarks (`task-975`)
+- **Warmed `/today.json` (50 reqs after 5 warmup, `test:stageE1`)**: `cold_ms=195.93 ms`, **`p50=7.83 ms`**, **`p95=15.62 ms`**, **`p99=26.66 ms`**, **`max=26.66 ms`**, **`rps=111.2`**, `errors=0`, `zoho_calls=0`.
+- **`EXPLAIN (ANALYZE, BUFFERS)` (`test:stageE`)**: `Index Scan Backward using "Ticket_branchId_id_key"`, `Execution Time: 0.026 ms`.
+- **Load Test (`GET /api/native/tickets`, `test:stageE`)**: `concurrency=1` (`54.6 rps`, `p50=10.11 ms`), `concurrency=25` (`195.3 rps`, `p50=117.02 ms`), `concurrency=50` (`226.5 rps`, `p50=196.90 ms`, `p95=216.54 ms`, `0` errors).
