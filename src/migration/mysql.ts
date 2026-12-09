@@ -20,7 +20,7 @@ export function connect(url: string, expectedDb = 'helpdesk_pro_pern_test') {
   ) {
     throw Error('Expected dedicated local approved PostgreSQL connection');
   }
-  const pool = new pg.Pool({ connectionString: url, max: 3 });
+  const pool = new pg.Pool({ connectionString: url, max: 3, options: '-c TimeZone=UTC' });
   return new PrismaClient({ adapter: new PrismaPg(pool), log: [] });
 }
 
@@ -72,7 +72,7 @@ async function persist(tx: Tx, map: Ownership, row: Projected, verifyOnly: boole
     const rule = Object.values(legacyMap[row.table].columns).find(r => r.field === k);
     if (val === null || val === undefined) return Prisma.sql`NULL`;
     if (rule?.kind === 'date') return Prisma.sql`CAST(${String(val)} AS DATE)`;
-    if (rule?.kind === 'instant') return Prisma.sql`CAST(${String(val)} AS TIMESTAMPTZ)`;
+    if (rule?.kind === 'instant') return Prisma.sql`TO_TIMESTAMP(${String(val)}, 'YYYY-MM-DD HH24:MI:SS.MS') AT TIME ZONE 'UTC'`;
     if (rule?.kind === 'integer') return Prisma.sql`CAST(${String(val)} AS BIGINT)`;
     return Prisma.sql`${val}`;
   });
@@ -171,15 +171,25 @@ export async function reconcile(
       );
       const maxId = Number(rowsMax[0]?.m ?? 0n);
       if (maxId > 0) {
-        const tableName = legacyMap[table].model;
+        const quotedTableName = `"${legacyMap[table].model}"`;
         await client.$executeRaw(
-          Prisma.sql`SELECT setval(pg_get_serial_sequence(${tableName}, 'id'), ${maxId}, true)`,
+          Prisma.sql`SELECT setval(pg_get_serial_sequence(${quotedTableName}, 'id'), ${maxId}, true)`,
         );
       }
     }
   }
-  const quarantined = verifyOnly
-    ? 0
-    : await recordQuarantined(client, map.source, options?.quarantined ?? []);
-  return { inserted, verified, quarantined };
+  const quarantinedRecorded = !verifyOnly && options?.quarantined?.length
+    ? await recordQuarantined(client, map.source, options.quarantined)
+    : 0;
+  for (const table of tables) {
+    const expected = Object.keys(map.rows[table] ?? {}).length;
+    if (await client.importRecord.count({ where: { source: map.source, tableName: table, status: 'imported' } }) !== expected) {
+      throw Error('Ledger count mismatch');
+    }
+    const result = await client.$queryRaw<{ n: bigint }[]>(
+      Prisma.sql`SELECT COUNT(*) AS n FROM ${identifier(legacyMap[table].model)}`,
+    );
+    if (Number(result[0].n) !== expected) throw Error('Dedicated fixture database count mismatch');
+  }
+  return { inserted, verified, quarantinedRecorded };
 }

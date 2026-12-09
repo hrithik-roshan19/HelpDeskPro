@@ -8,7 +8,7 @@ async function main() {
   const {values} = parseArgs({options:{
     source:{type:'string'}, ownership:{type:'string'}, mode:{type:'string',default:'dry-run'},
     'batch-size':{type:'string',default:'50'},
-    'target-db':{type:'string',default:'helpdesk_pro_test'},
+    'target-db':{type:'string',default:'helpdesk_pro_pern_test'},
     'quarantine-unowned':{type:'boolean',default:false},
   }});
   const size=Number(values['batch-size']);
@@ -35,7 +35,7 @@ async function main() {
       throw Error('Missing explicit target database approval');
     }
     const {connect,reconcile}=await import('./mysql.ts');
-    const url = targetDb === 'helpdesk_pro_test'
+    const url = targetDb === 'helpdesk_pro_pern_test'
       ? (resolveTestDatabaseUrl(process.env) ?? '')
       : (process.env.DATABASE_URL ?? '');
     const target=connect(url, targetDb);
