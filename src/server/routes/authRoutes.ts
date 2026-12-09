@@ -41,7 +41,7 @@ export function createAuthRouter(options: {
       },
     });
 
-    if (!user || user.disabled || !verifyPassword(password, user.passwordHash)) {
+    if (!user || user.disabled || !user.isActive || user.isDeleted || !verifyPassword(password, user.passwordHash)) {
       throw new UnauthorizedError('Invalid login or disabled account');
     }
 

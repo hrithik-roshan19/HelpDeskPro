@@ -283,7 +283,7 @@ test(
     await page.fill('textarea[placeholder*="Visit notes"]', 'Power tripped at building wing');
     await page.click('button:has-text("Record Visit")');
     await page.waitForSelector('text=Power tripped at building wing');
-
+    await page.waitForTimeout(200);
     await page.click('button:has-text("Generate Shareable Feedback Link")');
     const linkInput = await page.waitForSelector('input[readonly].mono');
     const feedbackUrl = await linkInput.inputValue();

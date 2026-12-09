@@ -201,41 +201,9 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
 
   // Reset and seed synthetic tenants, branches, roles, permissions, and users
   await prisma.$transaction(async tx => {
-    await tx.auditEvent.deleteMany();
-    await tx.ticketHistory.deleteMany();
-    await tx.diagnosticResponse.deleteMany();
-    await tx.appointmentTechnician.deleteMany();
-    await tx.serviceAppointment.deleteMany();
-    await tx.workOrder.deleteMany();
-    await tx.planAssignment.deleteMany();
-    await tx.visit.deleteMany();
-    await tx.blocker.deleteMany();
-    await tx.attachment.deleteMany();
-    await tx.feedback.deleteMany();
-    await tx.fsmFeedback.deleteMany();
-    await tx.callPlan.deleteMany();
-    await tx.deletedTicket.deleteMany();
-    await tx.asset.deleteMany();
-    await tx.externalMapping.deleteMany();
-    await tx.syncState.deleteMany();
-    await tx.cacheSnapshot.deleteMany();
-    await tx.backgroundJob.deleteMany();
-    await tx.integrationEvent.deleteMany();
-    await tx.branchSetting.deleteMany();
-    await tx.ticket.deleteMany();
-    await tx.contract.deleteMany();
-    await tx.contact.deleteMany();
-    await tx.site.deleteMany();
-    await tx.customer.deleteMany();
-    await tx.engineer.deleteMany();
-    await tx.importRecord.deleteMany();
-    await tx.branchGrant.deleteMany();
-    await tx.rolePermission.deleteMany();
-    await tx.permission.deleteMany();
-    await tx.user.deleteMany();
-    await tx.role.deleteMany();
-    await tx.branch.deleteMany();
-    await tx.tenant.deleteMany();
+    await tx.$executeRawUnsafe(
+      'TRUNCATE TABLE "Tenant", "User", "Role", "Permission" RESTART IDENTITY CASCADE',
+    );
 
     await tx.tenant.createMany({ data: [{ id: 1n, code: 't1' }, { id: 2n, code: 't2' }] });
     await tx.branch.createMany({ data: [{ id: 1n, tenantId: 1n, code: 'b1' }, { id: 2n, tenantId: 2n, code: 'b2' }] });

@@ -17,6 +17,8 @@
     "test:stageA": "node --test tests/stageA.pg.test.ts",
     "test:stageB": "node --test tests/stageB.pg.test.ts",
     "test:stageC": "node --test tests/stageC.pg.test.ts",
+    "test:auth": "node --test tests/devAuth.pg.test.ts",
+    "seed:dev": "node src/server/seed/devSeed.ts",
     "test:api": "node --test tests/api.pg.test.ts",
     "test:e2e": "node --test tests/e2e.browser.test.ts",
     "test:secperf": "node --test tests/security.perf.test.ts",
