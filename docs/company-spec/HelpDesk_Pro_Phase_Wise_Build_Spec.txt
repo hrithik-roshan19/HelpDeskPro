@@ -1,0 +1,976 @@
+HelpDesk Pro: Phase-wise Build Spec
+8 Dec 2026 · @Someone
+How this spec works
+HelpDesk Pro is built in 6 phases. Each phase is detailed here down to module, field name and field type, reviewed by Nitin and the service team, and locked before any code is written. Only then does the next phase get detailed.
+Lock rule: a phase is locked when every question in its Questions section is answered and the field list matches how the service team actually works.
+Conventions used in every phase
+• Stack (assumed): fresh build in Laravel + MySQL, running in Docker on the Dreamzcraft local server. Existing HelpDesk Pro data is migrated in, not rebuilt by hand.
+• Module = one screen/list in the app. Table = its database table, named in snake_case plural (e.g. tickets).
+• Field name = the label users see. Column = the database name, snake_case.
+• Field types: Text, Long Text, Number, Currency (INR), Date, Date-Time, Select (fixed list), Link (points to another module), Check (yes/no), Attachment, Phone, Email, GPS.
+• Every table also gets: id, created_by, created_at, updated_by, updated_at, is_deleted (soft delete, never hard delete), so every change has an audit trail.
+• ERPNext is the master for Customer, Item and Employee. Those records come from ERPNext and keep the ERPNext ID in an erpnext_id column; HelpDesk Pro never creates a customer on its own.
+Phase roadmap
+The ERPNext job sync (Phase 3) comes before the engineer app, so the live FSM → Maintenance Visit sync is replaced before Zoho FSM is switched off at the end of Phase 4.
+Phase 1: Foundation and tickets
+Phase 1 builds the masters every later phase depends on, plus ticket logging with SLA. At the end of Phase 1, all service calls are logged in the new HelpDesk Pro instead of the current app. Field work still runs in Zoho FSM until Phase 3.
+1.1 Customer (customers): synced from ERPNext, read-only here
+Field
+Column
+Type
+Req
+Notes
+Customer Name
+customer_name
+Text
+Yes
+From ERPNext
+ERPNext Customer ID
+erpnext_id
+Text
+Yes
+Unique. The key used everywhere
+Customer Group
+customer_group
+Text
+No
+Govt, Education, Hospitality etc. from ERPNext
+GSTIN
+gstin
+Text
+No
+From ERPNext
+Billing Address
+billing_address
+Long Text
+No
+From ERPNext
+Status
+status
+Select
+Yes
+Active / Blocked
+Last Synced
+last_synced_at
+Date-Time
+Auto
+Set by the sync job
+1.2 Contact (contacts)
+Field
+Column
+Type
+Req
+Notes
+Contact Name
+contact_name
+Text
+Yes
+
+Customer
+customer_id
+Link: Customer
+Yes
+
+Site
+site_id
+Link: Site
+No
+When the contact belongs to one site only
+Designation
+designation
+Text
+No
+e.g. IT Head, Estate Officer
+Mobile
+mobile
+Phone
+Yes
+10 digits, validated
+WhatsApp Number
+whatsapp
+Phone
+No
+Defaults to Mobile
+Email
+email
+Email
+No
+
+Primary Contact
+is_primary
+Check
+No
+One primary per customer
+ERPNext Contact ID
+erpnext_id
+Text
+No
+Filled when synced from ERPNext
+1.3 Site (sites)
+Field
+Column
+Type
+Req
+Notes
+Site Code
+site_code
+Text
+Auto
+SITE-0001
+Site Name
+site_name
+Text
+Yes
+e.g. IIT Roorkee, Main Campus
+Customer
+customer_id
+Link: Customer
+Yes
+
+Address
+address
+Long Text
+Yes
+
+City
+city
+Text
+Yes
+
+State
+state
+Select
+Yes
+Indian states list
+PIN Code
+pincode
+Text
+Yes
+6 digits
+Zone
+zone
+Select
+Yes
+Used for dispatch in Phase 2
+GPS Location
+latitude, longitude
+GPS
+Yes
+Picked on a map. Needed for Lystloc matching
+Geo-fence Radius (m)
+geofence_m
+Number
+Yes
+Default 200
+Site Contact
+contact_id
+Link: Contact
+No
+Default contact for this site
+Access Notes
+access_notes
+Long Text
+No
+Gate pass, timings, ID needed
+Status
+status
+Select
+Yes
+Active / Inactive
+1.4 Asset (assets): installed equipment at a site
+Field
+Column
+Type
+Req
+Notes
+Asset Code
+asset_code
+Text
+Auto
+AST-00001, printed as a QR label
+Customer
+customer_id
+Link: Customer
+Yes
+
+Site
+site_id
+Link: Site
+Yes
+Must belong to the Customer
+Asset Category
+category
+Select
+Yes
+CCTV, Fire Alarm, Network, Access Control, PA, AV, Server/IT, Other
+Item
+erpnext_item_code
+Link: ERPNext Item
+No
+
+Brand
+brand
+Text
+Yes
+
+Model No.
+model_no
+Text
+Yes
+
+Serial No.
+serial_no
+Text
+No
+Unique per brand
+Location in Site
+location_detail
+Text
+No
+e.g. Block A, 2nd floor, gate 3
+Parent Asset
+parent_asset_id
+Link: Asset
+No
+e.g. camera under its NVR
+IP Address
+ip_address
+Text
+No
+Network devices only
+Installation Date
+installed_on
+Date
+No
+
+ERPNext Sales Order
+erpnext_so
+Text
+No
+Order it was supplied under
+Warranty End
+warranty_end
+Date
+No
+
+Warranty Status
+warranty_status
+Select
+Auto
+In warranty / Expired, from Warranty End
+AMC Contract
+amc_id
+Link: AMC Contract
+No
+
+Status
+status
+Select
+Yes
+Active / Under repair / Replaced / Scrapped
+1.5 AMC Contract (amc_contracts)
+Field
+Column
+Type
+Req
+Notes
+Contract No.
+contract_no
+Text
+Auto
+AMC-2026-001
+Customer
+customer_id
+Link: Customer
+Yes
+
+Sites Covered
+sites
+Multi-link: Site
+Yes
+
+Contract Type
+contract_type
+Select
+Yes
+Comprehensive / Non-comprehensive / Labour only
+Start Date
+start_date
+Date
+Yes
+
+End Date
+end_date
+Date
+Yes
+Must be after Start Date
+Days Left
+days_left
+Number
+Auto
+Countdown
+Contract Value
+contract_value
+Currency
+Yes
+Excl. GST
+Categories Covered
+categories
+Multi-select
+Yes
+Same list as Asset Category
+PM Visits per Year
+pm_visits_per_year
+Number
+Yes
+Used in Phase 5
+Parts Covered
+parts_covered
+Check
+Yes
+
+SLA Policy
+sla_policy_id
+Link: SLA Policy
+Yes
+
+ERPNext Sales Order
+erpnext_so
+Text
+No
+
+Renewal Alert (days before)
+renewal_alert_days
+Number
+Yes
+Default 30
+Signed Contract
+contract_file
+Attachment
+No
+PDF
+Status
+status
+Select
+Auto
+Draft / Active / Expiring / Expired / Renewed
+1.6 Engineer (engineers) and Skill (skills)
+Field
+Column
+Type
+Req
+Notes
+Engineer Name
+engineer_name
+Text
+Yes
+
+ERPNext Employee ID
+erpnext_employee_id
+Text
+Yes
+Unique
+Lystloc Employee ID
+lystloc_id
+Text
+No
+Needed for GPS matching in Phase 3
+Mobile
+mobile
+Phone
+Yes
+
+WhatsApp Number
+whatsapp
+Phone
+No
+
+Designation
+designation
+Text
+Yes
+e.g. Service Engineer, Network Specialist
+Base Zone
+base_zone
+Select
+Yes
+Same list as Site Zone
+Skills
+skills
+Child table
+Yes
+Skill (Link) + Level: 1 Basic, 2 Skilled, 3 Expert
+Can Lead a Job
+can_lead
+Check
+No
+
+Max Jobs per Day
+max_jobs_per_day
+Number
+Yes
+Default 4
+App User
+user_id
+Link: User
+No
+Login for the engineer app
+Status
+status
+Select
+Yes
+Active / On leave / Left
+Skill (skills): Skill Name (Text, Yes), Category (Select, same list as Asset Category).
+1.7 Ticket Category (ticket_categories)
+Field
+Column
+Type
+Req
+Notes
+Category
+category_name
+Text
+Yes
+e.g. CCTV
+Sub-category
+parent_id
+Link: Ticket Category
+No
+Blank = top level. e.g. CCTV > No video
+Default Priority
+default_priority
+Select
+Yes
+P1 / P2 / P3 / P4
+Skill Needed
+skill_id
+Link: Skill
+No
+Used for dispatch
+Estimated Time (hrs)
+est_hours
+Number
+No
+Used for dispatch
+Diagnostic Questions
+question_set
+Child table
+No
+See 1.10
+1.8 SLA Policy (sla_policies)
+Field
+Column
+Type
+Req
+Notes
+Policy Name
+policy_name
+Text
+Yes
+e.g. Standard, Premium AMC
+Priority
+priority
+Select
+Yes
+One row per priority, P1 to P4
+First Response (hrs)
+response_hrs
+Number
+Yes
+
+Resolution (hrs)
+resolution_hrs
+Number
+Yes
+
+Business Hours Only
+business_hours_only
+Check
+Yes
+Off for P1 = clock runs 24x7
+Escalate L1 To
+escalate_l1_user
+Link: User
+Yes
+At breach
+Escalate L2 To
+escalate_l2_user
+Link: User
+Yes
+At 150% of resolution time
+Default Policy
+is_default
+Check
+No
+Used when no AMC applies
+Business Hours (business_hours): Day (Select), Start Time, End Time, Working (Check). Holidays come from the ERPNext Holiday List.
+1.9 Ticket (tickets): the main record
+Field
+Column
+Type
+Req
+Notes
+Ticket No.
+ticket_no
+Text
+Auto
+TKT-2612-0001 (year-month-serial)
+Source
+source
+Select
+Yes
+Phone / WhatsApp / Email / Walk-in / Portal / Internal
+Customer
+customer_id
+Link: Customer
+Yes
+Search by name, mobile or site
+Site
+site_id
+Link: Site
+Yes
+Only this customer's sites
+Contact
+contact_id
+Link: Contact
+Yes
+Only this customer's contacts
+Caller Name
+caller_name
+Text
+No
+When someone other than the contact calls
+Caller Mobile
+caller_mobile
+Phone
+No
+
+Asset(s) Affected
+assets
+Multi-link: Asset
+No
+Only this site's assets
+Devices / Users Affected
+affected_count
+Number
+No
+Kept from current app
+Category
+category_id
+Link: Ticket Category
+Yes
+Top level
+Sub-category
+subcategory_id
+Link: Ticket Category
+Yes
+Children of Category only
+Subject
+subject
+Text
+Yes
+Max 120 characters
+Issue Details
+description
+Long Text
+Yes
+
+Diagnostic Answers
+diagnostics
+Child table
+Depends
+See 1.10. Stays local, never sent out
+AMC Contract
+amc_id
+Link: AMC Contract
+Auto
+Active AMC for this site, can be changed
+Coverage
+coverage
+Select
+Auto
+Warranty / AMC / Chargeable. See workflow rules
+Priority
+priority
+Select
+Yes
+P1 to P4, default from Category
+SLA Policy
+sla_policy_id
+Link: SLA Policy
+Auto
+From AMC, else default policy
+Response Due By
+response_due_at
+Date-Time
+Auto
+
+Resolution Due By
+resolution_due_at
+Date-Time
+Auto
+
+First Responded At
+first_response_at
+Date-Time
+Auto
+Set when status leaves New
+SLA Status
+sla_status
+Select
+Auto
+On track / At risk / Breached / Met
+Status
+status
+Select
+Yes
+See workflow rules
+Assigned Agent
+agent_id
+Link: User
+No
+Desk-side owner of the ticket
+Charge Type
+charge_type
+Select
+Yes
+Free (AMC) / Free (Warranty) / Visit charge / Quoted
+Service Charge
+service_charge
+Currency
+No
+Editable, kept as the director asked
+Site Visit Needed
+visit_needed
+Check
+No
+On = goes to the Call Planner in Phase 2
+Resolution Type
+resolution_type
+Select
+On resolve
+Fixed remotely / Fixed on site / Duplicate / Out of scope / Cancelled by customer
+Resolution Notes
+resolution_notes
+Long Text
+On resolve
+
+Resolved At
+resolved_at
+Date-Time
+Auto
+
+Closed At
+closed_at
+Date-Time
+Auto
+
+Reopen Count
+reopen_count
+Number
+Auto
+
+Related Ticket
+parent_ticket_id
+Link: Ticket
+No
+Repeat or linked issue
+Zoho FSM WO ID
+fsm_wo_id
+Text
+No
+Only during the parallel run
+1.10 Diagnostic Questions (diagnostic_questions) and answers (ticket_diagnostics)
+The current 8 questions move here and can be set per category.
+Field
+Column
+Type
+Req
+Notes
+Question
+question_text
+Text
+Yes
+
+Category
+category_id
+Link: Ticket Category
+No
+Blank = asked on every ticket
+Answer Type
+answer_type
+Select
+Yes
+Yes-No / Text / Select
+Options
+options
+Text
+No
+For Select type, comma separated
+Mandatory
+is_mandatory
+Check
+Yes
+
+Display Order
+sort_order
+Number
+Yes
+
+Answer (ticket_diagnostics): Ticket (Link), Question (Link), Answer (Text).
+1.11 Ticket Activity (ticket_activities): the timeline
+Field
+Column
+Type
+Req
+Notes
+Ticket
+ticket_id
+Link: Ticket
+Yes
+
+Activity Type
+activity_type
+Select
+Yes
+Note / Call / WhatsApp / Email / Status change / Assignment / System
+Message
+message
+Long Text
+Yes
+
+Visible to Customer
+is_public
+Check
+No
+Used by the portal in Phase 6
+Done By
+user_id
+Link: User
+Auto
+
+Done At
+created_at
+Date-Time
+Auto
+
+Status changes, assignments and SLA alerts write here automatically.
+1.12 Attachment (attachments)
+Field
+Column
+Type
+Req
+Notes
+Linked To
+ref_module
+Select
+Yes
+Ticket / Asset / AMC / Site
+Record
+ref_id
+Number
+Yes
+
+File
+file_path
+Attachment
+Yes
+Stored on the local server. Max 25 MB
+File Type
+file_type
+Select
+Auto
+Photo / Video / Document
+Caption
+caption
+Text
+No
+
+1.13 User and Role (users, roles)
+Field
+Column
+Type
+Req
+Notes
+Full Name
+full_name
+Text
+Yes
+
+Email (login)
+email
+Email
+Yes
+Unique
+Mobile
+mobile
+Phone
+Yes
+For alerts
+Telegram Chat ID
+telegram_chat_id
+Text
+No
+For alerts
+Role
+role
+Select
+Yes
+See roles below
+Linked Engineer
+engineer_id
+Link: Engineer
+No
+For engineer logins
+Active
+is_active
+Check
+Yes
+
+Roles: Admin (everything), Service Coordinator (tickets, planner, masters), Support Agent (own tickets, create tickets), Engineer (own jobs, app only), Manager (all tickets, reports, approvals), Director (read-only, all reports).
+Phase 1 workflow rules
+These rules are what make the app reliable: each one becomes a check in the code, so a wrong entry is blocked at the moment it is made.
+Ticket statuses
+Status
+Meaning
+Who moves it here
+SLA clock
+New
+Logged, nobody has responded
+Anyone creating a ticket
+Response clock running
+Acknowledged
+Customer contacted, issue understood
+Agent / Coordinator
+Resolution clock running
+In Progress
+Being fixed remotely
+Agent
+Running
+Visit Required
+Needs an engineer on site
+Agent / Coordinator
+Running
+On Hold: Customer
+Waiting for customer reply or site access
+Agent
+Paused
+On Hold: Material
+Waiting for a part
+Coordinator
+Running (counts against us)
+Resolved
+Fixed, waiting for customer confirmation
+Agent / Engineer
+Stopped
+Closed
+Confirmed and feedback taken
+Coordinator / system
+Stopped
+Cancelled
+Duplicate or withdrawn
+Coordinator / Manager only
+Stopped
+Allowed moves
+1.  New → Acknowledged, In Progress, Visit Required or Cancelled. Leaving New sets First Responded At.
+2.  Acknowledged / In Progress ↔ Visit Required ↔ On Hold (either type).
+3.  Any open status → Resolved needs Resolution Type and Resolution Notes.
+4.  Resolved → Closed only after feedback is recorded. A ticket never closes without feedback (rule from the current app).
+5.  Resolved → In Progress if the customer says it is not fixed. Within 7 days of closing, a Closed ticket can be reopened the same way. Each reopen adds 1 to Reopen Count.
+6.  After 7 days, a repeat complaint is a new ticket, with Related Ticket pointing to the old one.
+7.  Cancelled needs a reason in the timeline and only Coordinator or Manager can do it.
+Coverage and charges
+1.  If any affected asset is in warranty → Coverage = Warranty, Charge Type = Free (Warranty).
+2.  Else if the site has an Active AMC that covers the ticket's category → Coverage = AMC, Charge Type = Free (AMC).
+3.  Else → Coverage = Chargeable, and Charge Type must be Visit charge or Quoted, with Service Charge filled.
+4.  The agent can override Coverage, but the override and its reason are written to the timeline.
+SLA calculation
+1.  Due times are counted in business hours, skipping holidays from the ERPNext Holiday List. P1 can be set to run 24x7.
+2.  The clock pauses only in On Hold: Customer.
+3.  At 75% of the resolution time → SLA Status = At risk, Telegram alert to the assigned agent and coordinator.
+4.  At 100% → Breached, alert to Escalate L1.
+5.  At 150% → alert to Escalate L2.
+6.  Changing Priority recalculates the due times from the ticket's creation time, and the change is logged.
+Data checks on every ticket
+1.  Site, Contact and Assets must belong to the selected Customer.
+2.  Sub-category must be a child of the selected Category.
+3.  All mandatory diagnostic questions for the category must be answered before saving.
+4.  Duplicate warning: an open ticket already exists for the same site and category in the last 48 hours → show it and ask before creating a new one.
+5.  A Blocked customer (from ERPNext) gets a warning banner; tickets are still allowed.
+Numbering
+Record
+Format
+Example
+Ticket
+TKT-YYMM-####
+TKT-2612-0001
+Site
+SITE-####
+SITE-0042
+Asset
+AST-#####
+AST-00315
+AMC Contract
+AMC-YYYY-###
+AMC-2026-007
+Questions to lock Phase 1
+Phase 1 is locked when the last column is filled for all 14 rows. Where the proposed answer is right, write "OK".
+#
+Question
+Proposed answer
+Your answer
+1
+Fresh build in Laravel + MySQL (Docker), or keep extending the current plain-PHP app?
+Fresh build, migrate current data in
+
+2
+Working days and hours for the SLA clock. Is Saturday a working day?
+Mon–Sat, 9:30am–6:00pm
+
+3
+SLA hours per priority (response / resolution)
+P1 1h / 8h · P2 2h / 24h · P3 4h / 48h · P4 8h / 72h
+
+4
+What counts as P1 (Critical)?
+Whole system down, or security / fire system down at site
+
+5
+Zone list for sites and engineers
+Dehradun, Rishikesh-Haridwar, Kumaon, Delhi NCR, Mumbai, Gujarat, Other
+
+6
+Asset Category list
+CCTV, Fire Alarm, Network, Access Control, PA, AV, Server/IT, Other
+
+7
+Contacts: maintained in ERPNext and synced, or only in HelpDesk Pro?
+ERPNext, synced
+
+8
+Which ERPNext customers come across?
+All Active customers
+
+9
+Service Charge: entered at ticket stage (as now) or only on the work order in Phase 2?
+Ticket stage, editable until Closed
+
+10
+Who can close or cancel a ticket?
+Coordinator and Manager
+
+11
+Escalation L1 and L2 people
+L1 Service Manager, L2 Nitin
+
+12
+Reopen window after closing
+7 days
+
+13
+Import old tickets from the current HelpDesk Pro?
+Yes, as Closed, for history
+
+14
+Asset register: will the team enter existing installed assets site by site, or start with assets only on new tickets?
+Start with AMC sites first, then add as tickets come
