@@ -511,6 +511,9 @@ model Site {
   latitude         Decimal?          @db.Decimal(10, 7)
   longitude        Decimal?          @db.Decimal(10, 7)
   geofenceM        Int               @default(200) @map("geofence_m")
+  locationSource   String            @default("Entered") @map("location_source") @db.VarChar(30)
+  locationSetAt    DateTime?         @map("location_set_at") @db.Timestamptz(3)
+  locationAccuracyM Int?             @map("location_accuracy_m")
   status           String            @default("Active") @db.VarChar(32)
   createdBy        BigInt?           @map("created_by")
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -646,6 +649,15 @@ model Engineer {
   whatsapp          String?                 @db.VarChar(32)
   designation       String?                 @db.VarChar(128)
   baseZone          String?                 @map("base_zone") @db.VarChar(64)
+  baseLabel         String                  @default("") @map("base_label") @db.VarChar(140)
+  baseLatitude      Decimal?                @map("base_latitude") @db.Decimal(9, 6)
+  baseLongitude     Decimal?                @map("base_longitude") @db.Decimal(9, 6)
+  lastLatitude      Decimal?                @map("last_latitude") @db.Decimal(9, 6)
+  lastLongitude     Decimal?                @map("last_longitude") @db.Decimal(9, 6)
+  lastAccuracyM     Int?                    @map("last_accuracy_m")
+  lastSpeedKmh      Decimal?                @map("last_speed_kmh") @db.Decimal(6, 1)
+  lastSeenAt        DateTime?               @map("last_seen_at") @db.Timestamptz(3)
+  lastSource        String?                 @map("last_source") @db.VarChar(10)
   canLead           Boolean                 @default(false) @map("can_lead")
   maxJobsPerDay     Int                     @default(4) @map("max_jobs_per_day")
   userId            BigInt?                 @map("user_id")
@@ -1223,6 +1235,8 @@ model ServiceZone {
   branchId  BigInt   @map("branch_id")
   branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   zoneName  String   @map("zone_name") @db.VarChar(64)
+  state     String?  @db.VarChar(80)
+  cities    String[] @default([])
   sortOrder Int      @default(0) @map("sort_order")
   isActive  Boolean  @default(true) @map("is_active")
   createdBy BigInt?  @map("created_by")
@@ -1321,7 +1335,8 @@ model ServiceCall {
   invoiceRef     String              @default("") @map("invoice_ref") @db.VarChar(140)
   paymentStatus  String              @default("Unpaid") @map("payment_status") @db.VarChar(24)
   erpnextVisitRef String             @default("") @map("erpnext_visit_ref") @db.VarChar(140)
-  createdBy      BigInt?             @map("created_by")
+  trackToken      String?            @unique @map("track_token") @db.VarChar(64)
+  createdBy       BigInt?            @map("created_by")
   updatedBy      BigInt?             @map("updated_by")
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1336,10 +1351,13 @@ model ServiceCall {
 }
 
 model CallEngineer {
-  callId     BigInt      @map("call_id")
-  engineerId BigInt      @map("engineer_id")
-  isLead     Boolean     @default(false) @map("is_lead")
-  call       ServiceCall @relation(fields: [callId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  callId           BigInt      @map("call_id")
+  engineerId       BigInt      @map("engineer_id")
+  isLead           Boolean     @default(false) @map("is_lead")
+  onTheWayAt       DateTime?   @map("on_the_way_at") @db.Timestamptz(3)
+  reachedAt        DateTime?   @map("reached_at") @db.Timestamptz(3)
+  reachedDistanceM Int?        @map("reached_distance_m")
+  call             ServiceCall @relation(fields: [callId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([callId, engineerId])
 }
@@ -1437,4 +1455,80 @@ model SelectOption {
 
   @@unique([listKey, value])
   @@index([listKey, sortOrder, id])
+}
+
+model EngineerLocation {
+  id         BigInt   @id @default(autoincrement())
+  branchId   BigInt   @map("branch_id")
+  engineerId BigInt   @map("engineer_id")
+  latitude   Decimal  @db.Decimal(9, 6)
+  longitude  Decimal  @db.Decimal(9, 6)
+  accuracyM  Int?     @map("accuracy_m")
+  speedKmh   Decimal? @map("speed_kmh") @db.Decimal(6, 1)
+  heading    Int?
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+  source     String   @db.VarChar(10)
+  callId     BigInt?  @map("call_id")
+
+  @@index([branchId, engineerId, recordedAt])
+  @@index([branchId, recordedAt])
+}
+
+model LocationRequest {
+  id        BigInt    @id @default(autoincrement())
+  branchId  BigInt    @map("branch_id")
+  token     String    @unique @db.VarChar(64)
+  siteId    BigInt    @map("site_id")
+  createdBy BigInt?   @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  latitude  Decimal?  @db.Decimal(9, 6)
+  longitude Decimal?  @db.Decimal(9, 6)
+  accuracyM Int?      @map("accuracy_m")
+  method    String?   @db.VarChar(20)
+
+  @@index([branchId, siteId])
+}
+
+model RouteCache {
+  id         BigInt   @id @default(autoincrement())
+  fromLat    Decimal  @map("from_lat") @db.Decimal(9, 5)
+  fromLng    Decimal  @map("from_lng") @db.Decimal(9, 5)
+  toLat      Decimal  @map("to_lat") @db.Decimal(9, 5)
+  toLng      Decimal  @map("to_lng") @db.Decimal(9, 5)
+  distanceKm Decimal  @map("distance_km") @db.Decimal(8, 2)
+  minutes    Int
+  fetchedAt  DateTime @default(now()) @map("fetched_at") @db.Timestamptz(3)
+
+  @@unique([fromLat, fromLng, toLat, toLng])
+}
+
+model TravelClaim {
+  id               BigInt    @id @default(autoincrement())
+  branchId         BigInt    @map("branch_id")
+  callId           BigInt    @map("call_id")
+  engineerId       BigInt    @map("engineer_id")
+  siteId           BigInt    @map("site_id")
+  visitDate        DateTime  @map("visit_date") @db.Date
+  fromLabel        String    @default("") @map("from_label") @db.VarChar(140)
+  oneWayKm         Decimal   @default(0) @map("one_way_km") @db.Decimal(8, 2)
+  roundTripKm      Decimal   @default(0) @map("round_trip_km") @db.Decimal(8, 2)
+  method           String    @db.VarChar(10)
+  ratePerKm        Decimal   @default(0) @map("rate_per_km") @db.Decimal(8, 2)
+  amount           Decimal   @default(0) @db.Decimal(12, 2)
+  reachedAt        DateTime? @map("reached_at") @db.Timestamptz(3)
+  reachedDistanceM Int?      @map("reached_distance_m")
+  status           String    @default("Pending") @db.VarChar(10)
+  adjustReason     String    @default("") @map("adjust_reason") @db.Text
+  decidedBy        BigInt?   @map("decided_by")
+  decidedAt        DateTime? @map("decided_at") @db.Timestamptz(3)
+  decisionNote     String    @default("") @map("decision_note") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([callId, engineerId])
+  @@index([branchId, engineerId, visitDate])
+  @@index([branchId, visitDate])
 }

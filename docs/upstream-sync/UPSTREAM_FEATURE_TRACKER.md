@@ -11,4 +11,6 @@
 | `a5079c7` | Phase 2 Call Planner, Dispatch Board, Rate Card, Billing | **ADOPTED** | **Complete** (`8e3ad3f`) | Native PostgreSQL Service Calls, Dispatch, Calendar, Kanban, Rate Card, Billing (`test:phase2`, `test:phase2:browser`) |
 | `1605bdc` | Engineer Notifications & Web Push | **ADOPTED** | **Complete** (`8e3ad3f` + sync alerts) | `AppNotification`, `PushSubscription`, `My Jobs`, and sync failure/recovery watcher alerts |
 | `521badc` | ERPNext Sync Log, Alerts & Retry | **ADOPTED** | **Complete** (`202612100004`) | `ErpnextSyncLog`, `LiveErpNextHttpTransport`, `Test Connection`, `Retry Failed Sync`, 30m stale cleanup |
-| `1af53a5` | Dropdown Options & Setup | **ADOPTED** | **Complete** (`202612100004`) | `SelectOption` CRUD + rename propagation + reorder + lock guards + `#0f6e56` UI (`test:erpnextSync`) |
+| `1af53a5` | Dropdown Options & Setup | **ADOPTED** | **Complete** (`164b040`) | `SelectOption` CRUD + rename propagation + reorder + lock guards + `#0f6e56` UI (`test:erpnextSync`) |
+| `8979d67` | Maps & Tracking (Live Map, Site Links, Trips, Travel Allowance) | **ADOPTED** | **Complete** (`202612100005`) | `EngineerLocation`, `LocationRequest`, `RouteCache`, `TravelClaim`, `LiveMapView`, `TravelAllowanceView`, `test:maps` |
+| `ed5162f`, `3214c08` | Zone Master (`state`/`cities`) & Quick Site in Asset Form | **PARTIAL** | **Schema Applied** (`202612100005`) | `service_zones.state` and `cities` added; UI enhancements queued |

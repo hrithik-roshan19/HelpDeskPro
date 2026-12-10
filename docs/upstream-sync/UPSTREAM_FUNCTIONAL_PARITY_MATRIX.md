@@ -2,7 +2,7 @@
 
 **Target Repository**: `C:\helpdesk-pro-pern` (`prototype/independent-fsm-postgresql`)  
 **Upstream Repository**: `https://github.com/atulssng-07/Zoho-Desk-and-FSM-architecture.git` (`C:\helpdesk-reference-upstream`)  
-**Last Reviewed Upstream Commit**: `1af53a5` | **Last Fully Reconciled Commit**: `1af53a5`
+**Last Reviewed Upstream Commit**: `8979d67` | **Last Fully Reconciled Commit**: `8979d67`
 
 | Module / Feature | Upstream Commit | Upstream Source | Target Source | Adoption & Behavior | Status | Test Evidence |
 |---|---|---|---|---|---|---|
@@ -23,4 +23,6 @@
 | **Engineer Notifications & Web Push** | `1605bdc` | `notifications.service.ts`, `Bell.tsx`, `MyJobs.tsx` | `phase2Calls.ts`, `AppShell.tsx`, `Phase2CallsViews.tsx`, `erpnextSyncLogService.ts` | In-app bell (`AppNotification`), `PushSubscription`, `My Jobs` view, and sync failure/recovery watcher alerts | **ADOPTED** | `test:phase2`, `test:erpnextSync` |
 | **ERPNext Sync Log, Alerts & Retry** | `521badc` | `erpnext/sync-log.ts`, `erpnext/client.ts`, `SyncLog.tsx` | `erpnextSyncLogService.ts`, `erpnextSyncService.ts`, `erpnextClient.ts`, `masters.ts`, `ConfigAndWorkforceViews.tsx`, `202612100004` | `ErpnextSyncLog` (`created`/`updated`/`skipped`/`failed`), 30m stale cleanup, `LiveErpNextHttpTransport`, `Test Connection`, `Retry Failed Sync`, failure/recovery alerts | **ADOPTED** | `test:erpnextSync`, `test:refIntegration` |
 | **Dropdown Options & Setup** | `1af53a5` | `options.service.ts`, `registry.ts`, `DropdownOptions.tsx` | `selectOptionsService.ts`, `configMasters.ts`, `ConfigAndWorkforceViews.tsx`, `202612100004` | `SelectOption` seeded table, Admin add/rename (propagates to DB records)/hide/reorder/delete-unused, locked value protection, read-only workflow lists | **ADOPTED** | `test:erpnextSync` |
+| **Maps & Tracking (Live Map, Site Links, Travel Allowance)** | `8979d67` | `maps/*.ts`, `0019_maps_tracking.sql`, `LiveMap.tsx`, `TravelAllowance.tsx` | `mapsGeoService.ts`, `mapsTrackingService.ts`, `mapsTracking.ts`, `MapsAndTravelViews.tsx`, `202612100005` | `EngineerLocation`, `LocationRequest`, `RouteCache`, `TravelClaim`; India bounds & haversine, one-time site links, device GPS capture, timing-safe Lystloc push (flag-gated), customer tracking link, travel settings/claims/CSV | **ADOPTED** | `test:maps` |
+| **Zone Master & Quick Site in Asset Form** | `ed5162f`, `3214c08` | `zones.service.ts`, `QuickSite.tsx` | `202612100005` (`service_zones.state`, `cities`), `MastersViews.tsx` | Additive schema columns (`state`, `cities`) deployed; UI auto-zone/quick-site queued for next sync | **PARTIAL (Schema Ready)** | `test:pg` |
 | **Global Search, Reports, CSV, Hindi Diagnostics** | Target-only | — | `stageDAdminAndReports.ts`, `diagnostics.ts` | Preserved target-only capabilities | **TARGET EXTENSION PRESERVED** | `test:stageD`, `test:diagnostics` |

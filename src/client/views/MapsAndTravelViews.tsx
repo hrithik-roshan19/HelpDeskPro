@@ -1,0 +1,472 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Badge, Field, formatInr, MetricCard } from '../components/ui/Primitives.tsx';
+import { apiFetch } from '../lib/api.ts';
+import { useAuth } from '../lib/authContext.tsx';
+
+export function LiveMapView() {
+  const { branchId, reqCtx } = useAuth();
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedEngId, setSelectedEngId] = useState<string | null>(null);
+
+  const liveQ = useQuery({
+    queryKey: [branchId, 'maps-live', date],
+    queryFn: () =>
+      apiFetch<{
+        date: string;
+        lystlocMode: string;
+        engineers: Array<{
+          id: string;
+          displayName: string;
+          designation: string | null;
+          baseZone: string | null;
+          lastLatitude: number | null;
+          lastLongitude: number | null;
+          lastAccuracyM: number | null;
+          lastSpeedKmh: number | null;
+          lastSeenAt: string | null;
+          lastSource: string | null;
+          isLive: boolean;
+          ageMinutes: number | null;
+          trailPointsToday: number;
+        }>;
+        calls: Array<{
+          id: string;
+          callNo: string;
+          subject: string;
+          status: string;
+          slotStart: string | null;
+          slotEnd: string | null;
+          customerName: string;
+          siteName: string;
+          sitePoint: { lat: number; lng: number } | null;
+          directionsUrl: string | null;
+          engineerIds: string[];
+        }>;
+      }>(reqCtx, `/api/maps/live?date=${encodeURIComponent(date)}`),
+  });
+
+  const trailQ = useQuery({
+    queryKey: [branchId, 'maps-trail', selectedEngId, date],
+    enabled: Boolean(selectedEngId),
+    queryFn: () =>
+      apiFetch<{
+        date: string;
+        engineerId: string;
+        points: Array<{
+          id: string;
+          latitude: number;
+          longitude: number;
+          accuracyM: number | null;
+          speedKmh: number | null;
+          recordedAt: string;
+          source: string;
+        }>;
+      }>(reqCtx, `/api/maps/engineers/${selectedEngId}/trail?date=${encodeURIComponent(date)}`),
+  });
+
+  const engineers = liveQ.data?.engineers ?? [];
+  const calls = liveQ.data?.calls ?? [];
+  const liveCount = engineers.filter(e => e.isLive).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="hd-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold">Live Map &amp; Field Tracking</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Lystloc Mode: <span className="mono font-medium">{liveQ.data?.lystlocMode ?? 'simulated'}</span> | GPS points from engineer app &amp; authorized trackers
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="date"
+            aria-label="Tracking date"
+            className="hd-input text-xs w-40"
+            value={date}
+            onChange={e => setDate(e.target.value)}
+          />
+          <button type="button" className="hd-btn text-xs" onClick={() => liveQ.refetch()}>
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <MetricCard label="Active Engineers" value={engineers.length} />
+        <MetricCard label="Live Now (<=5m)" value={liveCount} />
+        <MetricCard label="Scheduled Visits" value={calls.length} />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="hd-card p-4 space-y-2.5">
+          <h3 className="text-sm font-semibold">Engineers ({engineers.length})</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                  <th className="py-2 pr-3">Engineer</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Last Fix</th>
+                  <th className="py-2 pr-3">Trail</th>
+                  <th className="py-2">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {engineers.map(e => (
+                  <tr key={e.id} className="border-b border-[var(--border)] last:border-0">
+                    <td className="py-2 pr-3">
+                      <div className="font-medium">{e.displayName}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)]">{e.baseZone || e.designation || '-'}</div>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <Badge tone={e.isLive ? 'success' : e.lastSeenAt ? 'warning' : 'neutral'}>
+                        {e.isLive ? 'Live' : e.lastSeenAt ? `${e.ageMinutes}m ago` : 'No fix'}
+                      </Badge>
+                    </td>
+                    <td className="py-2 pr-3 mono text-[11px]">
+                      {e.lastLatitude !== null && e.lastLongitude !== null
+                        ? `${e.lastLatitude.toFixed(4)}, ${e.lastLongitude.toFixed(4)}`
+                        : '-'}
+                    </td>
+                    <td className="py-2 pr-3 mono">{e.trailPointsToday} pts</td>
+                    <td className="py-2">
+                      <button
+                        type="button"
+                        className="hd-btn text-[11px]"
+                        onClick={() => setSelectedEngId(e.id)}
+                      >
+                        Trail
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="hd-card p-4 space-y-2.5">
+          <h3 className="text-sm font-semibold">Scheduled Service Calls ({calls.length})</h3>
+          {calls.length === 0 ? (
+            <p className="text-xs text-[var(--text-secondary)]">No calls scheduled for {date}.</p>
+          ) : (
+            <div className="space-y-2">
+              {calls.map(c => (
+                <div key={c.id} className="rounded-lg border border-[var(--border)] p-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold">
+                      <span className="mono text-[var(--accent)]">{c.callNo}</span> — {c.siteName || c.customerName}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      {c.subject} | {c.slotStart ? `${c.slotStart}-${c.slotEnd}` : 'Unscheduled slot'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge tone="info">{c.status}</Badge>
+                    {c.directionsUrl && (
+                      <a
+                        href={c.directionsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hd-btn text-[11px]"
+                      >
+                        Directions
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {selectedEngId && (
+        <div className="hd-card p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Engineer GPS Trail ({trailQ.data?.points.length ?? 0} points)</h3>
+            <button type="button" className="hd-btn text-xs" onClick={() => setSelectedEngId(null)}>Close</button>
+          </div>
+          <div className="overflow-x-auto max-h-60">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                  <th className="py-1.5 pr-3">Time</th>
+                  <th className="py-1.5 pr-3">Coordinates</th>
+                  <th className="py-1.5 pr-3">Accuracy</th>
+                  <th className="py-1.5 pr-3">Speed</th>
+                  <th className="py-1.5">Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(trailQ.data?.points ?? []).map(p => (
+                  <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
+                    <td className="py-1.5 pr-3 mono">{new Date(p.recordedAt).toLocaleTimeString()}</td>
+                    <td className="py-1.5 pr-3 mono">{p.latitude.toFixed(5)}, {p.longitude.toFixed(5)}</td>
+                    <td className="py-1.5 pr-3 mono">{p.accuracyM != null ? `±${p.accuracyM}m` : '-'}</td>
+                    <td className="py-1.5 pr-3 mono">{p.speedKmh != null ? `${p.speedKmh} km/h` : '-'}</td>
+                    <td className="py-1.5">{p.source}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TravelAllowanceView() {
+  const { branchId, reqCtx, can, notify } = useAuth();
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState('');
+  const [officeLabel, setOfficeLabel] = useState('');
+  const [officeLat, setOfficeLat] = useState('');
+  const [officeLng, setOfficeLng] = useState('');
+  const [ratePerKm, setRatePerKm] = useState('0');
+  const [officePhone, setOfficePhone] = useState('');
+  const [adjustId, setAdjustId] = useState<string | null>(null);
+  const [adjustKm, setAdjustKm] = useState('');
+  const [adjustReason, setAdjustReason] = useState('');
+
+  const settingsQ = useQuery({
+    queryKey: [branchId, 'travel-settings'],
+    queryFn: async () => {
+      const s = await apiFetch<{
+        officeLabel: string;
+        office: { lat: number; lng: number } | null;
+        ratePerKm: number;
+        officePhone: string;
+      }>(reqCtx, '/api/travel/settings');
+      setOfficeLabel(s.officeLabel);
+      setOfficeLat(s.office ? String(s.office.lat) : '');
+      setOfficeLng(s.office ? String(s.office.lng) : '');
+      setRatePerKm(String(s.ratePerKm));
+      setOfficePhone(s.officePhone);
+      return s;
+    },
+  });
+
+  const claimsQ = useQuery({
+    queryKey: [branchId, 'travel-claims', statusFilter],
+    queryFn: () => {
+      const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
+      return apiFetch<{
+        items: Array<{
+          id: string;
+          visitDate: string;
+          engineerName: string;
+          callNo: string;
+          siteName: string;
+          city: string;
+          fromLabel: string;
+          oneWayKm: number;
+          roundTripKm: number;
+          method: string;
+          ratePerKm: number;
+          amount: number;
+          status: string;
+          adjustReason: string;
+        }>;
+      }>(reqCtx, `/api/travel/claims${qs}`);
+    },
+  });
+
+  const saveSettingsMut = useMutation({
+    mutationFn: () =>
+      apiFetch(reqCtx, '/api/travel/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          officeLabel,
+          officeLatitude: officeLat,
+          officeLongitude: officeLng,
+          ratePerKm,
+          officePhone,
+        }),
+      }),
+    onSuccess: () => {
+      notify('Travel settings saved', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'travel-settings'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'travel-claims'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const adjustMut = useMutation({
+    mutationFn: () =>
+      apiFetch(reqCtx, `/api/travel/claims/${adjustId}/adjust`, {
+        method: 'PUT',
+        body: JSON.stringify({ oneWayKm: Number(adjustKm), reason: adjustReason }),
+      }),
+    onSuccess: () => {
+      setAdjustId(null);
+      setAdjustKm('');
+      setAdjustReason('');
+      notify('Travel claim adjusted', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'travel-claims'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const decideMut = useMutation({
+    mutationFn: (args: { id: string; status: 'Approved' | 'Rejected' | 'Paid'; note?: string }) =>
+      apiFetch(reqCtx, '/api/travel/claims/decide', {
+        method: 'POST',
+        body: JSON.stringify({ ids: [args.id], status: args.status, note: args.note ?? '' }),
+      }),
+    onSuccess: () => {
+      notify('Travel claim updated', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'travel-claims'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  return (
+    <div className="space-y-4">
+      {can('admin:write') && (
+        <form
+          className="hd-card p-4 space-y-3"
+          onSubmit={e => {
+            e.preventDefault();
+            saveSettingsMut.mutate();
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Travel Allowance Settings</h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Configure base office coordinates and per-km rate in INR ({settingsQ.isLoading ? 'loading...' : 'ready'}).
+              </p>
+            </div>
+            <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={saveSettingsMut.isPending}>
+              {saveSettingsMut.isPending ? 'Saving...' : 'Save Settings'}
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <Field label="Office label" required>
+              <input className="hd-input text-xs" value={officeLabel} onChange={e => setOfficeLabel(e.target.value)} />
+            </Field>
+            <Field label="Office latitude" required>
+              <input className="hd-input text-xs mono" value={officeLat} onChange={e => setOfficeLat(e.target.value)} placeholder="30.3165" />
+            </Field>
+            <Field label="Office longitude" required>
+              <input className="hd-input text-xs mono" value={officeLng} onChange={e => setOfficeLng(e.target.value)} placeholder="78.0322" />
+            </Field>
+            <Field label="Rate per km (₹)" required>
+              <input type="number" step="0.01" className="hd-input text-xs mono" value={ratePerKm} onChange={e => setRatePerKm(e.target.value)} />
+            </Field>
+            <Field label="Office phone">
+              <input className="hd-input text-xs" value={officePhone} onChange={e => setOfficePhone(e.target.value)} placeholder="+91 ..." />
+            </Field>
+          </div>
+        </form>
+      )}
+
+      <div className="hd-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Travel Claims ({claimsQ.data?.items.length ?? 0})</h3>
+          <select
+            className="hd-select w-36 text-xs"
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            aria-label="Filter claim status"
+          >
+            <option value="">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+            <option value="Paid">Paid</option>
+          </select>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <th className="py-2 pr-3">Date</th>
+                <th className="py-2 pr-3">Engineer</th>
+                <th className="py-2 pr-3">Call / Site</th>
+                <th className="py-2 pr-3">Round Trip</th>
+                <th className="py-2 pr-3">Rate</th>
+                <th className="py-2 pr-3">Amount</th>
+                <th className="py-2 pr-3">Status</th>
+                <th className="py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(claimsQ.data?.items ?? []).map(c => (
+                <tr key={c.id} className="border-b border-[var(--border)] last:border-0">
+                  <td className="py-2 pr-3 mono">{c.visitDate.slice(0, 10)}</td>
+                  <td className="py-2 pr-3 font-medium">{c.engineerName}</td>
+                  <td className="py-2 pr-3">
+                    <span className="mono text-[var(--accent)]">{c.callNo}</span> — {c.siteName}
+                  </td>
+                  <td className="py-2 pr-3 mono">{c.roundTripKm} km ({c.method})</td>
+                  <td className="py-2 pr-3 mono">{formatInr(c.ratePerKm)}</td>
+                  <td className="py-2 pr-3 mono font-semibold">{formatInr(c.amount)}</td>
+                  <td className="py-2 pr-3">
+                    <Badge tone={c.status === 'Paid' || c.status === 'Approved' ? 'success' : c.status === 'Rejected' ? 'danger' : 'warning'}>
+                      {c.status}
+                    </Badge>
+                  </td>
+                  <td className="py-2">
+                    <div className="flex flex-wrap gap-1">
+                      {c.status === 'Pending' && (
+                        <>
+                          <button type="button" className="hd-btn text-[11px]" onClick={() => { setAdjustId(c.id); setAdjustKm(String(c.oneWayKm)); }}>
+                            Adjust
+                          </button>
+                          {can('admin:write') && (
+                            <>
+                              <button type="button" className="hd-btn hd-btn-primary text-[11px]" onClick={() => decideMut.mutate({ id: c.id, status: 'Approved' })}>
+                                Approve
+                              </button>
+                              <button type="button" className="hd-btn text-[11px] text-[var(--text-danger)]" onClick={() => decideMut.mutate({ id: c.id, status: 'Rejected', note: 'Rejected by reviewer' })}>
+                                Reject
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                      {c.status === 'Approved' && can('admin:write') && (
+                        <button type="button" className="hd-btn hd-btn-primary text-[11px]" onClick={() => decideMut.mutate({ id: c.id, status: 'Paid' })}>
+                          Mark Paid
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {adjustId && (
+          <form
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3 space-y-2"
+            onSubmit={e => {
+              e.preventDefault();
+              adjustMut.mutate();
+            }}
+          >
+            <div className="text-xs font-semibold">Adjust Claim #{adjustId}</div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label="One-way km" required>
+                <input type="number" step="0.01" className="hd-input text-xs" value={adjustKm} onChange={e => setAdjustKm(e.target.value)} />
+              </Field>
+              <Field label="Adjustment reason" required>
+                <input className="hd-input text-xs" value={adjustReason} onChange={e => setAdjustReason(e.target.value)} placeholder="Detour / road closure..." />
+              </Field>
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" className="hd-btn hd-btn-primary text-xs">Save Adjustment</button>
+              <button type="button" className="hd-btn text-xs" onClick={() => setAdjustId(null)}>Cancel</button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

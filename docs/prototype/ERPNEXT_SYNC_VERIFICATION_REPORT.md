@@ -16,5 +16,11 @@
 - **Module APIs**: `/api/customers` (`200`), `/api/contacts` (`200`), `/api/erpnext-items` (`200`), `/api/engineers` (`200`), `/api/integrations/status` (`200`), `/api/integrations/erpnext/test` (`200`).
 - **Live UI Screenshot**: [erpnext-live-sync-status.png](file:///C:/helpdesk-pro-pern/reports/upstream-sync/screenshots/erpnext-live-sync-status.png).
 
-## 2. Automated Regression Suites
+## 2. Live ERPNext Discrepancy Resolutions
+1. **1 Employee Fetched**: Verified with zero filters (`filters: []`) against `dreamzcraft.m.frappe.cloud` that only `1` `Employee` (`Active`, mobile present) is visible to the API key.
+2. **56 Skipped Contacts**: Verified sanitized breakdown across all `769` fetched contact rows: `noLink: 0`, `unknownCust: 0`, `badMobile: 56` (missing or non-10-digit Indian mobile).
+3. **713 Processed vs 708 Stored Contacts**: `713` valid rows corresponded to `705` unique `Contact.name` IDs (8 contacts had multiple `Customer` Dynamic Link rows) + `3` prior synthetic/seed contacts = `708` stored contacts; added `seenContacts` deduplication in `erpnextSyncService.ts`.
+4. **Standalone Address Sync**: Confirmed upstream `sync.ts` does not sync standalone `Address` DocType; `Customer.primary_address` is cleaned via `cleanErpNextAddress` into `Customer.defaultAddressText`.
+
+## 3. Automated Regression Suites
 - `test:erpnextSync`, `test:refIntegration`, `test:stageB`, `test:api`, `test:uiShell`, `test:e2e`, and `test:secperf` cover mocked HTTP `401`/`403`/`404`/`429`/`5xx`, pagination, failure alerts, `Retry Failed Sync`, and authorization gating (`isErpNextLiveAuthorized`).

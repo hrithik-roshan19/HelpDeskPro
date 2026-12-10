@@ -1,0 +1,284 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import request from 'supertest';
+import { chromium } from '@playwright/test';
+import { connect as connectDb } from '../src/migration/mysql.ts';
+import { createApp } from '../src/server/app.ts';
+import { hashPassword } from '../src/server/auth.ts';
+import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
+import { StructuredLogger } from '../src/server/logger.ts';
+import {
+  estimateRoadDistance,
+  isInIndia,
+  metresBetween,
+  parseLocationText,
+} from '../src/server/services/mapsGeoService.ts';
+
+loadLocalEnvFile();
+process.env.ERPNEXT_MODE = 'simulated';
+process.env.ERPNEXT_LIVE_AUTHORIZED = 'false';
+
+const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
+const testDbUrl = resolveTestDatabaseUrl(process.env);
+const canRunDb = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);
+const chromePath = [
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+].find(p => existsSync(p));
+const distExists = existsSync(resolve('dist/client/index.html'));
+
+test('Maps Geo helpers: haversine, India bounds, Google Maps link parsing, and road estimate', () => {
+  const dehradun = { lat: 30.3165, lng: 78.0322 };
+  const rishikesh = { lat: 30.0869, lng: 78.2676 };
+  const d = metresBetween(dehradun, rishikesh);
+  assert.ok(d > 30_000 && d < 40_000);
+  assert.equal(isInIndia(dehradun), true);
+  assert.equal(isInIndia({ lat: 51.5, lng: -0.1 }), false);
+
+  const parsed1 = parseLocationText('30.3165, 78.0322');
+  assert.deepEqual(parsed1, dehradun);
+  const parsed2 = parseLocationText('https://www.google.com/maps/place/Test/@30.3165,78.0322,17z');
+  assert.deepEqual(parsed2, dehradun);
+  assert.equal(parseLocationText('51.5074, -0.1278'), null);
+
+  const est = estimateRoadDistance(dehradun, rishikesh, 1.35);
+  assert.equal(est.method, 'estimated');
+  assert.ok(est.km > 40);
+});
+
+test(
+  'Maps & Tracking: site location links, device capture, live GPS, Lystloc key guard, trip workflow, travel claims & UI',
+  { skip: !canRunDb, timeout: 60_000 },
+  async () => {
+    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
+    const attachDir = mkdtempSync(join(tmpdir(), 'hd-maps-'));
+    const shotDir = resolve('reports/maps-tracking/screenshots');
+    mkdirSync(shotDir, { recursive: true });
+    let server: import('node:http').Server | null = null;
+    let browser: import('@playwright/test').Browser | null = null;
+
+    process.env.LYSTLOC_MODE = 'simulated';
+    process.env.LYSTLOC_WEBHOOK_KEY = 'test-lystloc-secret-key';
+
+    try {
+      await prisma.$transaction(async tx => {
+        await tx.$executeRawUnsafe(
+          'TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "EngineerLocation", "LocationRequest", "RouteCache", "TravelClaim", "ServiceCall", "AppNotification" RESTART IDENTITY CASCADE',
+        );
+        await tx.tenant.create({ data: { id: 1n, code: 't-maps' } });
+        await tx.branch.create({ data: { id: 1n, tenantId: 1n, code: 'DHN' } });
+        await tx.branch.create({ data: { id: 2n, tenantId: 1n, code: 'BLR' } });
+        const adminRole = await tx.role.create({ data: { code: 'administrator' } });
+        const engRole = await tx.role.create({ data: { code: 'engineer' } });
+        const wild = await tx.permission.create({ data: { code: '*' } });
+        const ticketsRead = await tx.permission.create({ data: { code: 'tickets:read' } });
+        const ticketsWrite = await tx.permission.create({ data: { code: 'tickets:write' } });
+        await tx.rolePermission.createMany({
+          data: [
+            { roleId: adminRole.id, permissionId: wild.id },
+            { roleId: engRole.id, permissionId: ticketsRead.id },
+            { roleId: engRole.id, permissionId: ticketsWrite.id },
+          ],
+        });
+
+        const adminUser = await tx.user.create({
+          data: { login: 'maps.admin@example.com', fullName: 'Maps Admin', passwordHash: hashPassword('Pass#Maps123'), disabled: false },
+        });
+        const engUser = await tx.user.create({
+          data: { login: 'maps.eng@example.com', fullName: 'Maps Engineer', passwordHash: hashPassword('Pass#Maps123'), disabled: false },
+        });
+        await tx.branchGrant.createMany({
+          data: [
+            { branchId: 1n, userId: adminUser.id, roleId: adminRole.id },
+            { branchId: 1n, userId: engUser.id, roleId: engRole.id },
+          ],
+        });
+
+        const cust = await tx.customer.create({
+          data: { branchId: 1n, erpnextId: 'CUST-MAPS-1', name: 'Dehradun Test Site Co', status: 'Active' },
+        });
+        const site = await tx.site.create({
+          data: { branchId: 1n, customerId: cust.id, siteCode: 'SITE-M1', siteName: 'Rajpur Gate', city: 'Dehradun', state: 'Uttarakhand' },
+        });
+        const cat = await tx.ticketCategory.create({
+          data: { branchId: 1n, name: 'CCTV', isActive: true },
+        });
+        const eng = await tx.engineer.create({
+          data: {
+            branchId: 1n,
+            displayName: 'Amit Rawat',
+            status: 'Active',
+            userId: engUser.id,
+            lystlocId: 'LYST-001',
+            baseLabel: 'Dehradun Base',
+            baseLatitude: 30.3165,
+            baseLongitude: 78.0322,
+          },
+        });
+        const call = await tx.serviceCall.create({
+          data: {
+            branchId: 1n,
+            callNo: 'CALL-M1',
+            callType: 'Complaint',
+            customerId: cust.id,
+            siteId: site.id,
+            categoryId: cat.id,
+            subject: 'Camera offline',
+            priority: 'P2',
+            coverage: 'AMC',
+            chargeType: 'Free under AMC',
+            status: 'Assigned',
+            scheduledDate: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`),
+            slotStart: '10:00',
+            slotEnd: '12:00',
+          },
+        });
+        await tx.callEngineer.create({ data: { callId: call.id, engineerId: eng.id, isLead: true } });
+      });
+
+      const env = loadEnv({
+        NODE_ENV: 'test',
+        TZ: 'UTC',
+        DATABASE_URL: testDbUrl!,
+        HELPDESK_SESSION_SECRET: 'm'.repeat(64),
+      });
+      const app = createApp({
+        env,
+        prisma,
+        logger: new StructuredLogger('error', () => {}),
+        attachmentsDir: attachDir,
+        distDir: distExists ? resolve('dist/client') : undefined,
+      });
+
+      const adminLogin = await request(app).post('/api/auth/login').send({ login: 'maps.admin@example.com', password: 'Pass#Maps123' });
+      const adminHdr = { Authorization: `Bearer ${adminLogin.body.token}`, 'X-Branch-Id': '1' };
+      const engLogin = await request(app).post('/api/auth/login').send({ login: 'maps.eng@example.com', password: 'Pass#Maps123' });
+      const engHdr = { Authorization: `Bearer ${engLogin.body.token}`, 'X-Branch-Id': '1' };
+
+      // 1. Travel Settings (RBAC: engineer 403, admin 200)
+      assert.equal((await request(app).put('/api/travel/settings').set(engHdr).send({
+        officeLabel: 'HQ', officeLatitude: 30.3165, officeLongitude: 78.0322, ratePerKm: 12,
+      })).status, 403);
+
+      const setRes = await request(app).put('/api/travel/settings').set(adminHdr).send({
+        officeLabel: 'Dehradun HQ', officeLatitude: 30.3165, officeLongitude: 78.0322, ratePerKm: 10, officePhone: '+91 90450 94400',
+      });
+      assert.equal(setRes.status, 200);
+      assert.equal(setRes.body.ratePerKm, 10);
+
+      // 2. Site Location Request Link (public submit, one-time use)
+      const site = await prisma.site.findFirstOrThrow({ where: { branchId: 1n } });
+      const reqLink = await request(app).post(`/api/maps/sites/${site.id.toString()}/location-request`).set(adminHdr);
+      assert.equal(reqLink.status, 201);
+      const locToken = reqLink.body.token;
+
+      assert.equal((await request(app).get(`/api/public/location-request/${locToken}`)).body.status, 'open');
+      // Out of India rejected
+      assert.equal((await request(app).post(`/api/public/location-request/${locToken}`).send({
+        latitude: 51.5, longitude: -0.1, method: 'map',
+      })).status, 400);
+      // Valid India submit
+      assert.equal((await request(app).post(`/api/public/location-request/${locToken}`).send({
+        latitude: 30.35, longitude: 78.06, accuracyM: 25, method: 'current',
+      })).status, 200);
+      // Duplicate submit blocked (409)
+      assert.equal((await request(app).post(`/api/public/location-request/${locToken}`).send({
+        latitude: 30.35, longitude: 78.06, method: 'current',
+      })).status, 409);
+
+      // Device location capture requires replace=true when coordinates already exist
+      assert.equal((await request(app).post(`/api/maps/sites/${site.id.toString()}/device-location`).set(engHdr).send({
+        latitude: 30.35, longitude: 78.06, accuracyM: 15,
+      })).status, 409);
+      assert.equal((await request(app).post(`/api/maps/sites/${site.id.toString()}/device-location`).set(engHdr).send({
+        latitude: 30.351, longitude: 78.061, accuracyM: 15, replace: true,
+      })).status, 200);
+
+      // 3. Engineer GPS & Lystloc Push (synthetic points)
+      const nowIso = new Date().toISOString();
+      const myLoc = await request(app).post('/api/maps/my-locations').set(engHdr).send({
+        points: [{ latitude: 30.32, longitude: 78.04, accuracyM: 12, speedKmh: 28, recordedAt: nowIso }],
+      });
+      assert.equal(myLoc.status, 200);
+      assert.equal(myLoc.body.saved, 1);
+
+      // Wrong Lystloc key rejected (403)
+      assert.equal((await request(app).post('/api/integrations/lystloc/push').set({ 'X-Lystloc-Key': 'wrong', 'X-Branch-Id': '1' }).send({
+        points: [{ lystlocId: 'LYST-001', latitude: 30.325, longitude: 78.045, recordedAt: nowIso }],
+      })).status, 403);
+      assert.equal((await request(app).post('/api/integrations/lystloc/push').set({ 'X-Lystloc-Key': 'test-lystloc-secret-key', 'X-Branch-Id': '1' }).send({
+        points: [{ lystlocId: 'LYST-001', latitude: 30.325, longitude: 78.045, recordedAt: nowIso }],
+      })).status, 200);
+
+      // 4. Trip Workflow, Public Tracking Link & Travel Claim Lifecycle
+      const call = await prisma.serviceCall.findFirstOrThrow({ where: { branchId: 1n } });
+      const trackLink = await request(app).post(`/api/maps/calls/${call.id.toString()}/track-link`).set(adminHdr);
+      assert.equal(trackLink.status, 200);
+
+      assert.equal((await request(app).post(`/api/maps/calls/${call.id.toString()}/on-the-way`).set(engHdr)).status, 200);
+      const pubTrack = await request(app).get(`/api/public/track/${trackLink.body.token}`);
+      assert.equal(pubTrack.status, 200);
+      assert.equal(pubTrack.body.stage, 'On the way');
+      assert.ok(pubTrack.body.live);
+
+      const reached = await request(app).post(`/api/maps/calls/${call.id.toString()}/reached`).set(engHdr).send({
+        latitude: 30.351, longitude: 78.061,
+      });
+      assert.equal(reached.status, 200);
+      const claimId = reached.body.claimId;
+
+      // Adjust, Approve, Mark Paid
+      assert.equal((await request(app).put(`/api/travel/claims/${claimId}/adjust`).set(engHdr).send({
+        oneWayKm: 12.5, reason: 'Highway detour due to construction',
+      })).status, 200);
+      assert.equal((await request(app).post('/api/travel/claims/decide').set(adminHdr).send({
+        ids: [claimId], status: 'Approved',
+      })).status, 200);
+      assert.equal((await request(app).post('/api/travel/claims/decide').set(adminHdr).send({
+        ids: [claimId], status: 'Paid',
+      })).status, 200);
+
+      const csvRes = await request(app).get('/api/travel/claims.csv').set(adminHdr);
+      assert.equal(csvRes.status, 200);
+      assert.match(csvRes.text, /Amit Rawat/);
+
+      // Branch isolation check: admin without branch 2 grant gets 403
+      const liveB2 = await request(app).get('/api/maps/live').set({ ...adminHdr, 'X-Branch-Id': '2' });
+      assert.equal(liveB2.status, 403);
+
+      // 5. Playwright UI Screenshots
+      if (chromePath && distExists) {
+        server = await new Promise<import('node:http').Server>(res => {
+          const s = app.listen(0, '127.0.0.1', () => res(s));
+        });
+        const port = (server.address() as { port: number }).port;
+        browser = await chromium.launch({ executablePath: chromePath, headless: true });
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
+        await page.fill('#login-username', 'maps.admin@example.com');
+        await page.fill('#login-password', 'Pass#Maps123');
+        await page.click('button[type="submit"]');
+        await page.waitForSelector('[data-nav="live-map"]');
+
+        await page.click('[data-nav="live-map"]');
+        await page.waitForSelector('text=Amit Rawat');
+        await page.screenshot({ path: join(shotDir, 'live-map.png') });
+
+        await page.click('[data-nav="travel-allowance"]');
+        await page.waitForSelector('text=₹250.00');
+        await page.screenshot({ path: join(shotDir, 'travel-allowance.png') });
+      }
+    } finally {
+      if (browser) await browser.close();
+      if (server) {
+        server.close();
+        server.closeAllConnections?.();
+      }
+      await prisma.$disconnect();
+      rmSync(attachDir, { recursive: true, force: true });
+    }
+  },
+);

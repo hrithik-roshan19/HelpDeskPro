@@ -1,5 +1,10 @@
 # HelpDesk Pro — Upstream Change History
 
+## 2026-12-10 — Maps & Tracking (`8979d67`) & ERPNext Discrepancy Resolution
+- **Fetched Upstream**: `8979d67` (Maps & Tracking), `ed5162f` (Zone Master), `3214c08` (Quick Site in Asset Form).
+- **Adopted (`8979d67`)**: Added `EngineerLocation`, `LocationRequest`, `RouteCache`, `TravelClaim` (`202612100005_maps_tracking_and_zones`), `mapsGeoService.ts`, `mapsTrackingService.ts`, `mapsTracking.ts` routes, `LiveMapView`, `TravelAllowanceView`, and `tests/mapsTracking.pg.test.ts` (`test:maps`).
+- **Resolved ERPNext Discrepancies**: Verified 1 `Employee` on live ERPNext server with zero filters; all 56 skipped `Contact` rows were invalid/missing 10-digit Indian mobile (`badMobile: 56`, `noLink: 0`, `unknownCust: 0`); `713` fetched contact rows represented `705` unique `Contact.name` IDs across multi-customer Dynamic Link rows (+ 3 prior simulated contacts = `708`); added Contact deduplication in `erpnextSyncService.ts`.
+
 ## 2026-12-10 — Incremental Sync (`a5079c7` -> `1af53a5`) & ERPNext Sync Diagnosis
 - **Fetched Upstream**: `1605bdc` (Engineer notifications & Web Push), `521badc` (ERPNext Sync Log, failure alerts, retry), `1af53a5` (Dropdown Options & Setup menu).
 - **Adopted (`521badc`)**: Added `ErpnextSyncLog` (`202612100004_sync_log_and_dropdown_options`), `src/server/services/erpnextSyncLogService.ts`, `LiveErpNextHttpTransport` in `src/server/integrations/erpnextClient.ts`, `POST /api/integrations/erpnext/test`, `GET /api/integrations/erpnext/sync-logs`, `POST /api/integrations/erpnext/sync-logs/:id/retry`, and upgraded `IntegrationsStatusView` in `ConfigAndWorkforceViews.tsx`.

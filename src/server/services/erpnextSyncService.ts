@@ -303,9 +303,15 @@ export async function syncErpNextStream(
       recordsFetched = res.records.length;
       pagesFetched = res.pagesFetched;
       const syncedPayload: ErpNextContactRecord[] = [];
+      const seenContacts = new Map<string, ErpNextContactRecord>();
+      for (const rec of res.records) {
+        if (rec.name?.trim() && !seenContacts.has(rec.name.trim())) {
+          seenContacts.set(rec.name.trim(), rec);
+        }
+      }
 
       await prisma.$transaction(async tx => {
-        for (const rec of res.records) {
+        for (const rec of seenContacts.values()) {
           if (!rec.name?.trim() || !rec.customer_id?.trim()) {
             skippedCount += 1;
             addNote(`Skipped contact '${rec.name ?? 'unknown'}' with no customer link.`);

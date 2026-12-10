@@ -14,4 +14,4 @@
 - **Prisma**: `npx prisma validate` & `npx prisma migrate deploy` on `helpdesk_pro_pern` and `helpdesk_pro_pern_test` — **PASS**.
 - **Production Build**: `npm run build` (`vite build`) — **PASS**.
 - **Security Audit**: `npm audit --omit=dev` — **0 vulnerabilities**.
-- **Automated Regression**: **21/21 test suites passed** (`test:audit`, `test:migration`, `test:server`, `test:diagnostics`, `test:pg`, `test:stageA`–`test:stageE1`, `test:refIntegration`, `test:customRoles`, `test:phase2`, `test:phase2:browser`, `test:uiShell`, `test:auth`, `test:api`, `test:e2e`, `test:secperf`, `test:erpnextSync`).
+- **Automated Regression**: **22/22 test suites passed** (`test:audit`, `test:migration`, `test:server`, `test:diagnostics`, `test:pg`, `test:stageA`–`test:stageE1`, `test:refIntegration`, `test:customRoles`, `test:phase2`, `test:phase2:browser`, `test:uiShell`, `test:auth`, `test:api`, `test:e2e`, `test:secperf`, `test:erpnextSync`, `test:maps`).

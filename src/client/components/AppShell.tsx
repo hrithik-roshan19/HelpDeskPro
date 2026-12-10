@@ -34,7 +34,9 @@ export type NavViewId =
   | 'audit-history'
   | 'rate-card'
   | 'my-jobs'
-  | 'dropdown-options';
+  | 'dropdown-options'
+  | 'live-map'
+  | 'travel-allowance';
 
 export type SidebarBadges = {
   openTickets?: number;
@@ -79,6 +81,7 @@ const NAV_GROUPS: Array<{
     items: [
       { id: 'engineers', label: 'Engineers & Skills', perm: 'masters:read' },
       { id: 'service-zones', label: 'Service Zones', perm: 'masters:read' },
+      { id: 'live-map', label: 'Live Map', perm: 'masters:read' },
       { id: 'agents', label: 'Legacy Agents', perm: 'masters:read' },
     ],
   },
@@ -96,6 +99,7 @@ const NAV_GROUPS: Array<{
     group: 'Management',
     items: [
       { id: 'native-reports', label: 'Service Reports', perm: 'reports:read' },
+      { id: 'travel-allowance', label: 'Travel Allowance', perm: 'reports:read' },
       { id: 'reports', label: 'Legacy CSV Reports', perm: 'reports:read' },
       { id: 'admin-users', label: 'Users & Roles', perm: 'admin:write' },
       { id: 'audit-history', label: 'Audit History', perm: 'admin:write' },
@@ -136,6 +140,8 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'rate-card': 'Rate Card & Default GST',
   'my-jobs': 'My Jobs & Notifications',
   'dropdown-options': 'Dropdown Options',
+  'live-map': 'Live Map & Field Tracking',
+  'travel-allowance': 'Travel Allowance & Claims',
 };
 
 const ROLE_LABELS: Record<string, string> = {

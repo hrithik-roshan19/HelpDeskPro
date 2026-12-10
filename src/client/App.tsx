@@ -34,6 +34,8 @@ const SlaAndBusinessHoursView = lazy(() => import('./views/ConfigAndWorkforceVie
 const DiagnosticQuestionsView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.DiagnosticQuestionsView })));
 const IntegrationsStatusView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.IntegrationsStatusView })));
 const DropdownOptionsView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.DropdownOptionsView })));
+const LiveMapView = lazy(() => import('./views/MapsAndTravelViews.tsx').then(m => ({ default: m.LiveMapView })));
+const TravelAllowanceView = lazy(() => import('./views/MapsAndTravelViews.tsx').then(m => ({ default: m.TravelAllowanceView })));
 
 const NativeDashboardView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeDashboardView })));
 const NativeTicketsWorkspaceView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeTicketsWorkspaceView })));
@@ -164,6 +166,8 @@ function AuthenticatedHelpDesk() {
         {activeView === 'diagnostic-questions' && <DiagnosticQuestionsView />}
         {activeView === 'integrations' && <IntegrationsStatusView />}
         {activeView === 'dropdown-options' && <DropdownOptionsView />}
+        {activeView === 'live-map' && <LiveMapView />}
+        {activeView === 'travel-allowance' && <TravelAllowanceView />}
         {activeView === 'native-dashboard' && (
           <NativeDashboardView
             onOpenTicket={id => {

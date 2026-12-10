@@ -32,3 +32,8 @@
 - **ERPNext Sync Diagnosis & Fix**: Implemented `LiveErpNextHttpTransport` (`token key:secret`, pagination, `Holiday List` expansion, 401/403/404/429/5xx diagnostics), `ERPNEXT_MODE` `live-readonly` support in `env.ts` (kept `simulated` in `.env` pending live authorization), `ErpnextSyncLog` (`202612100004_sync_log_and_dropdown_options`), 30-min stale-run cleanup, failure/recovery `AppNotification` alerts, `Test Connection`, `Retry Failed Sync`, and `IntegrationsStatusView` sync history UI.
 - **Dropdown Options (`1af53a5`)**: Added `SelectOption` model, `selectOptionsService.ts` (add, rename with PostgreSQL record propagation, hide, reorder, delete-unused, lock guards), `/api/options` & `/api/admin/options*`, and `DropdownOptionsView`.
 - **Verification**: `typecheck`, `prisma validate`, `vite build`, `npm audit --omit=dev` (`0` vulnerabilities), and **21/21 automated test suites** (including `test:erpnextSync`) passed.
+
+## Maps & Tracking (`8979d67`) & ERPNext Discrepancy Resolution (2026-12-10)
+- **Maps & Tracking**: Implemented `EngineerLocation`, `LocationRequest`, `RouteCache`, and `TravelClaim` (`202612100005_maps_tracking_and_zones`), `mapsGeoService.ts`, `mapsTrackingService.ts`, `mapsTracking.ts` routes, `LiveMapView`, and `TravelAllowanceView` (`test:maps`).
+- **ERPNext Discrepancies Resolved**: Confirmed 1 Employee on live server, all 56 skipped Contacts due to `badMobile`, `713` fetched rows = `705` unique Contact IDs (+ 3 prior = `708`), added Contact deduplication in `erpnextSyncService.ts`.
+- **Verification**: **22/22 automated test suites** passed (`0` npm audit vulnerabilities).

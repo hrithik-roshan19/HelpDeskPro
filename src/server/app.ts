@@ -9,6 +9,7 @@ import { StructuredLogger } from './logger.ts';
 import { createAmcChargesAttachmentsRouter } from './routes/amcChargesAttachments.ts';
 import { createAuthRouter } from './routes/authRoutes.ts';
 import { createConfigMastersRouter } from './routes/configMasters.ts';
+import { createMapsTrackingRouter } from './routes/mapsTracking.ts';
 import { createFeedbackRouter } from './routes/feedback.ts';
 import type { ErpNextClient } from './integrations/erpnextClient.ts';
 import { createHealthRouter } from './routes/health.ts';
@@ -78,6 +79,7 @@ export function createApp(options: CreateAppOptions) {
     app.use(createAmcChargesAttachmentsRouter({ prisma: options.prisma, authenticate, attachmentsDir, distDir }));
     app.use(createMastersRouter({ prisma: options.prisma, authenticate, erpnextClient: options.erpnextClient }));
     app.use(createConfigMastersRouter({ prisma: options.prisma, authenticate }));
+    app.use(createMapsTrackingRouter({ prisma: options.prisma, authenticate }));
     app.use(createNativeTicketsRouter({ prisma: options.prisma, authenticate, attachmentsDir }));
     app.use(createPhase2CallsRouter({ prisma: options.prisma, authenticate }));
     app.use(createStageDAdminAndReportsRouter({ prisma: options.prisma, authenticate }));

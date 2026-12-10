@@ -87,7 +87,7 @@ test('Reference Integration: Phone/GPS, Contacts, Sites, Assets, AMC lifecycle/r
   let browser: import('@playwright/test').Browser | null = null;
 
   try {
-    await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission" RESTART IDENTITY CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ErpnextSyncLog" RESTART IDENTITY CASCADE');
     const seeded = await seedStageBPrototypeDefaults(prisma);
     const branchId = seeded.branchId;
     const adminToken = signSessionToken(seeded.userIds.get('Admin')!.toString(), 'ref-int-secret-minimum-32-characters!!', 600);
