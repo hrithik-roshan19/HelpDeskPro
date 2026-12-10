@@ -7,9 +7,21 @@ export type BranchGrantContext = {
   branchId: string;
   tenantId: string;
   branchCode?: string;
+  branchName?: string;
   roleCode: string;
   permissions: string[];
 };
+
+export function formatBranchName(code: string | null | undefined, branchId: string): string {
+  const c = (code ?? '').trim();
+  if (!c) return `Branch ${branchId}`;
+  if (c.length <= 4 && c === c.toUpperCase()) return c;
+  return c
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map(part => (part.length <= 2 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)))
+    .join(' ');
+}
 
 export type AuthContext = {
   userId: string;
@@ -124,6 +136,7 @@ export function createPrismaUserResolver(prisma: PrismaClient): AuthUserResolver
         branchId: g.branchId.toString(),
         tenantId: g.branch.tenantId.toString(),
         branchCode: g.branch.code,
+        branchName: formatBranchName(g.branch.code, g.branchId.toString()),
         roleCode: g.role.code,
         permissions: g.role.permissions.map(rp => rp.permission.code),
       })),

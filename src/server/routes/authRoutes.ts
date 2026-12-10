@@ -1,7 +1,7 @@
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
-import { getAuthContext, signSessionToken, verifyPassword } from '../auth.ts';
+import { formatBranchName, getAuthContext, signSessionToken, verifyPassword } from '../auth.ts';
 import { getAuthorizedBranch, requireBranchAccess } from '../authorize.ts';
 import { UnauthorizedError } from '../errors.ts';
 import { validateBody } from '../validate.ts';
@@ -57,6 +57,7 @@ export function createAuthRouter(options: {
           branchId: g.branchId.toString(),
           tenantId: g.branch.tenantId.toString(),
           branchCode: g.branch.code,
+          branchName: formatBranchName(g.branch.code, g.branchId.toString()),
           roleCode: g.role.code,
           permissions: g.role.permissions.map(rp => rp.permission.code),
         })),

@@ -1,4 +1,4 @@
-import { FormLabel, formatInr, Field } from '../components/ui/Primitives.tsx';
+import { ErrorState, Field, FormLabel, formatInr, Skeleton } from '../components/ui/Primitives.tsx';
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../lib/api.ts';
@@ -21,6 +21,18 @@ type DashboardResponse = {
   }>;
 };
 
+const STATUS_DOT: Record<string, string> = {
+  New: 'bg-sky-500',
+  Acknowledged: 'bg-indigo-500',
+  'In Progress': 'bg-[var(--accent)]',
+  'Visit Required': 'bg-amber-500',
+  'On Hold: Customer': 'bg-orange-500',
+  'On Hold: Material': 'bg-orange-400',
+  Resolved: 'bg-emerald-500',
+  Closed: 'bg-slate-500',
+  Cancelled: 'bg-rose-500',
+};
+
 export function NativeDashboardView(props: { onOpenTicket: (id: string) => void }) {
   const { branchId, reqCtx } = useAuth();
   const dashQuery = useQuery({
@@ -28,39 +40,62 @@ export function NativeDashboardView(props: { onOpenTicket: (id: string) => void 
     queryFn: () => apiFetch<DashboardResponse>(reqCtx, '/api/native/dashboard'),
   });
 
+  if (dashQuery.isLoading) {
+    return (
+      <div className="hd-card p-4">
+        <Skeleton lines={6} />
+      </div>
+    );
+  }
+
+  if (dashQuery.isError) {
+    return (
+      <ErrorState
+        message={(dashQuery.error as Error)?.message ?? 'Unable to load dashboard metrics'}
+        onRetry={() => dashQuery.refetch()}
+      />
+    );
+  }
+
   const d = dashQuery.data;
   const statuses = ['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'];
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="hd-card p-4">
-          <div className="text-xs text-[var(--text-secondary)]">Total Native Tickets</div>
-          <div className="mt-1 text-2xl font-semibold mono">{d?.totalTickets ?? 0}</div>
+    <div className="space-y-4 min-w-0">
+      <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="hd-card p-4 flex flex-col justify-between min-h-[92px]">
+          <div className="text-xs font-medium text-[var(--text-secondary)]">Total Native Tickets</div>
+          <div className="mt-1.5 text-2xl font-semibold mono">{d?.totalTickets ?? 0}</div>
         </div>
-        <div className="hd-card p-4">
-          <div className="text-xs text-[var(--text-secondary)]">SLA At Risk (75%+)</div>
-          <div className="mt-1 text-2xl font-semibold mono text-[var(--text-warning)]">{d?.slaAtRisk ?? 0}</div>
+        <div className="hd-card p-4 flex flex-col justify-between min-h-[92px]">
+          <div className="text-xs font-medium text-[var(--text-secondary)]">SLA At Risk (75%+)</div>
+          <div className="mt-1.5 text-2xl font-semibold mono text-[var(--text-warning)]">{d?.slaAtRisk ?? 0}</div>
         </div>
-        <div className="hd-card p-4">
-          <div className="text-xs text-[var(--text-secondary)]">SLA Breached</div>
-          <div className="mt-1 text-2xl font-semibold mono text-[var(--text-danger)]">{d?.slaBreached ?? 0}</div>
+        <div className="hd-card p-4 flex flex-col justify-between min-h-[92px]">
+          <div className="text-xs font-medium text-[var(--text-secondary)]">SLA Breached</div>
+          <div className="mt-1.5 text-2xl font-semibold mono text-[var(--text-danger)]">{d?.slaBreached ?? 0}</div>
         </div>
-        <div className="hd-card p-4">
-          <div className="text-xs text-[var(--text-secondary)]">Priority Mix</div>
-          <div className="mt-1 text-xs mono">
-            P1: {d?.byPriority?.P1 ?? 0} • P2: {d?.byPriority?.P2 ?? 0} • P3: {d?.byPriority?.P3 ?? 0} • P4: {d?.byPriority?.P4 ?? 0}
+        <div className="hd-card p-4 flex flex-col justify-between min-h-[92px]">
+          <div className="text-xs font-medium text-[var(--text-secondary)]">Priority Mix</div>
+          <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-xs mono">
+            <span>P1: <strong>{d?.byPriority?.P1 ?? 0}</strong></span>
+            <span>P2: <strong>{d?.byPriority?.P2 ?? 0}</strong></span>
+            <span>P3: <strong>{d?.byPriority?.P3 ?? 0}</strong></span>
+            <span>P4: <strong>{d?.byPriority?.P4 ?? 0}</strong></span>
           </div>
         </div>
       </div>
 
       <div className="hd-card p-4">
         <h2 className="text-sm font-semibold mb-3">9-Status Breakdown</h2>
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5 text-xs">
+        <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 text-xs">
           {statuses.map(st => (
-            <div key={st} className="rounded-lg bg-[var(--bg-secondary)] p-2.5 flex items-center justify-between">
-              <span>{st}</span>
-              <span className="mono font-semibold">{d?.byStatus?.[st] ?? 0}</span>
+            <div key={st} className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2.5 flex items-center justify-between gap-2 min-w-0">
+              <span className="flex items-center gap-2 min-w-0">
+                <span className={`h-2 w-2 flex-shrink-0 rounded-full ${STATUS_DOT[st] ?? 'bg-slate-400'}`} aria-hidden="true" />
+                <span className="truncate font-medium text-[var(--text-primary)]">{st}</span>
+              </span>
+              <span className="mono font-semibold flex-shrink-0">{d?.byStatus?.[st] ?? 0}</span>
             </div>
           ))}
         </div>
@@ -68,13 +103,13 @@ export function NativeDashboardView(props: { onOpenTicket: (id: string) => void 
 
       <div className="hd-card p-4">
         <h2 className="text-sm font-semibold mb-3">Recent Ticket Activity</h2>
-        <div className="space-y-2 text-xs">
+        <div className="space-y-2.5 text-xs">
           {(d?.recentActivities ?? []).length === 0 && (
             <div className="text-[var(--text-secondary)]">No native ticket activity recorded yet.</div>
           )}
           {(d?.recentActivities ?? []).map(a => (
-            <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2 last:border-0">
-              <div>
+            <div key={a.id} className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-2.5 last:border-0 last:pb-0">
+              <div className="min-w-0 flex-1 break-words">
                 <button
                   type="button"
                   className="mono font-semibold text-[var(--accent)] hover:underline mr-2"
@@ -82,9 +117,12 @@ export function NativeDashboardView(props: { onOpenTicket: (id: string) => void 
                 >
                   {a.ticket.ticketNumber ?? a.ticket.localId}
                 </button>
-                <span className="font-medium">[{a.activityType}]</span> {a.note}
+                <span className="font-medium text-[var(--text-primary)]">[{a.activityType}]</span>{' '}
+                <span className="text-[var(--text-secondary)]">{a.note}</span>
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] mono">{a.actorRef} • {a.atUtc.slice(0, 19).replace('T', ' ')}</div>
+              <div className="text-[11px] text-[var(--text-secondary)] mono flex-shrink-0">
+                {a.actorRef} • {a.atUtc.slice(0, 19).replace('T', ' ')}
+              </div>
             </div>
           ))}
         </div>

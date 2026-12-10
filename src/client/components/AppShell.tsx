@@ -1,5 +1,49 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  BarChart3,
+  Bell,
+  Briefcase,
+  Building2,
+  Calendar,
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  FileCheck2,
+  FileSpreadsheet,
+  FileText,
+  FolderTree,
+  HardDrive,
+  HelpCircle,
+  History,
+  IndianRupee,
+  LayoutDashboard,
+  ListTodo,
+  LogOut,
+  Map as MapIcon,
+  MapPin,
+  Menu,
+  MessageSquare,
+  Navigation,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PhoneCall,
+  Plug,
+  PlusCircle,
+  Receipt,
+  Search,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Ticket,
+  UserCog,
+  Users,
+  Wrench,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { GlobalSearchModal } from './GlobalSearchModal.tsx';
@@ -44,6 +88,41 @@ export type SidebarBadges = {
   amcCount?: number;
   planCount?: number;
   blockerCount?: number;
+};
+
+const NAV_ICONS: Record<NavViewId, LucideIcon> = {
+  'native-dashboard': LayoutDashboard,
+  'native-tickets': Ticket,
+  'native-new-ticket': PlusCircle,
+  'new-call': PhoneCall,
+  'all-tickets': ListTodo,
+  today: Calendar,
+  planner: CalendarClock,
+  'my-jobs': Briefcase,
+  blockers: AlertTriangle,
+  feedback: MessageSquare,
+  customers: Building2,
+  contacts: Users,
+  sites: MapPin,
+  assets: HardDrive,
+  'amc-contracts': FileCheck2,
+  amc: FileText,
+  engineers: Wrench,
+  'service-zones': MapIcon,
+  'live-map': Navigation,
+  agents: UserCog,
+  'ticket-categories': FolderTree,
+  'diagnostic-questions': HelpCircle,
+  'sla-policies': Clock,
+  'rate-card': IndianRupee,
+  'dropdown-options': SlidersHorizontal,
+  'native-reports': BarChart3,
+  'travel-allowance': Receipt,
+  reports: FileSpreadsheet,
+  'admin-users': ShieldCheck,
+  'audit-history': History,
+  integrations: Plug,
+  settings: Settings,
 };
 
 const NAV_GROUPS: Array<{
@@ -165,6 +244,20 @@ function formatRoleLabel(role?: string | null): string {
     .join(' ');
 }
 
+function useIsDesktopMd(): boolean {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = () => setIsDesktop(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return isDesktop;
+}
+
 export function AppShell(props: {
   activeView: NavViewId;
   onSelectView: (view: NavViewId, ticketId?: string) => void;
@@ -174,10 +267,13 @@ export function AppShell(props: {
 }) {
   const { user, branchId, reqCtx, activeBranch, setBranchId, logout, can, toasts } = useAuth();
   const qc = useQueryClient();
+  const isDesktop = useIsDesktopMd();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem('hd_sidebar_collapsed') === '1'; } catch { return false; }
   });
+  const isCompactDesktop = isDesktop && collapsed;
+
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const defaults: Record<string, boolean> = {};
     for (const g of NAV_GROUPS) defaults[g.group] = true;
@@ -213,6 +309,19 @@ export function AppShell(props: {
     const t = setInterval(() => setSeconds(s => s + 1), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!drawerOpen || isDesktop) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [drawerOpen, isDesktop]);
+
+  useEffect(() => {
+    if (isDesktop) setDrawerOpen(false);
+  }, [isDesktop]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -265,11 +374,14 @@ export function AppShell(props: {
     setDrawerOpen(false);
   };
 
+  const activeBranchLabel = activeBranch?.branchName || activeBranch?.branchCode || 'Authorized Branch';
+
   return (
-    <div className="flex h-screen min-h-[600px] overflow-hidden bg-[var(--bg-tertiary)] text-[var(--text-primary)]">
+    <div className="flex h-screen w-full min-h-[540px] overflow-hidden bg-[var(--bg-tertiary)] text-[var(--text-primary)]">
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          data-testid="mobile-backdrop"
+          className="fixed inset-0 z-30 bg-black/45 md:hidden"
           onClick={() => setDrawerOpen(false)}
           aria-hidden="true"
         />
@@ -278,88 +390,102 @@ export function AppShell(props: {
       <aside
         id="app-sidebar"
         aria-label="Primary navigation"
+        data-collapsed={isCompactDesktop ? 'true' : 'false'}
         className={[
-          'fixed inset-y-0 left-0 z-40 flex flex-shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-primary)] transition-transform duration-200 ease-out md:transition-[width] motion-reduce:transition-none md:static md:translate-x-0',
-          collapsed ? 'w-[236px] md:w-[68px]' : 'w-[236px]',
+          'fixed inset-y-0 left-0 z-40 flex flex-shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--bg-primary)] transition-[transform,width] duration-200 ease-out motion-reduce:transition-none md:static md:translate-x-0',
+          isCompactDesktop ? 'w-[68px]' : 'w-[260px]',
           drawerOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none md:pointer-events-auto',
         ].join(' ')}
       >
-        <div className="border-b border-[var(--border)] px-3.5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white font-semibold text-sm">
+        <div
+          className={[
+            'flex-shrink-0 border-b border-[var(--border)] py-3',
+            isCompactDesktop ? 'flex items-center justify-center px-2' : 'flex items-center justify-between gap-2 px-3.5',
+          ].join(' ')}
+        >
+          <div className={`flex items-center gap-2.5 min-w-0 ${isCompactDesktop ? 'justify-center' : ''}`}>
+            <div
+              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white font-semibold text-sm"
+              title="HelpDesk Pro"
+            >
               HP
             </div>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold leading-tight">HelpDesk Pro</div>
-              <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                {activeBranch?.branchName ?? activeBranch?.branchCode ?? 'IT Call Registration'}
+            {!isCompactDesktop && (
+              <div className="min-w-0">
+                <div className="text-sm font-semibold leading-tight truncate">HelpDesk Pro</div>
+                <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                  {activeBranchLabel}
+                </div>
               </div>
-            </div>
+            )}
           </div>
-
-
+          {!isDesktop && (
+            <button
+              type="button"
+              aria-label="Close navigation"
+              onClick={() => setDrawerOpen(false)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2.5 space-y-2 hd-sidebar-scroll">
           {NAV_GROUPS.map(grp => {
             const visibleItems = grp.items.filter(item => !item.perm || can(item.perm));
             if (visibleItems.length === 0) return null;
-            const isGroupOpen = collapsed ? true : (openGroups[grp.group] ?? true);
+            const isGroupOpen = isCompactDesktop ? true : (openGroups[grp.group] ?? true);
             const panelId = `nav-group-${grp.group.toLowerCase().replace(/\s+/g, '-')}`;
             return (
               <div key={grp.group} className="space-y-0.5">
-                {!collapsed && (
+                {!isCompactDesktop && (
                   <button
                     type="button"
                     data-nav-group={grp.group}
                     aria-expanded={isGroupOpen}
                     aria-controls={panelId}
                     onClick={() => toggleGroup(grp.group)}
-                    className="flex w-full items-center justify-between rounded-lg bg-[var(--bg-secondary)]/60 px-2.5 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
+                    className="flex w-full items-center justify-between rounded-lg bg-[var(--bg-secondary)]/70 px-2.5 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
                   >
                     <span className="truncate">{grp.group}</span>
-                    <svg
-                      width="14"
-                      height="14"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      aria-hidden="true"
+                    <ChevronDown
                       className={[
-                        'flex-shrink-0 text-[var(--text-secondary)] transition-transform duration-200',
+                        'h-3.5 w-3.5 flex-shrink-0 text-[var(--text-secondary)] transition-transform duration-200',
                         isGroupOpen ? 'rotate-0' : '-rotate-90',
                       ].join(' ')}
-                    >
-                      <path
-                        d="M4 6l4 4 4-4"
-                        stroke="currentColor"
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
+                      aria-hidden="true"
+                    />
                   </button>
                 )}
                 {isGroupOpen && (
-                  <div id={panelId} className="space-y-0.5 pt-0.5 transition-all duration-150">
+                  <div id={panelId} className="space-y-0.5 pt-0.5">
                     {visibleItems.map(item => {
                       const active = props.activeView === item.id;
                       const badge = item.badgeKey ? props.badges[item.badgeKey] : undefined;
+                      const Icon = NAV_ICONS[item.id];
                       return (
                         <button
                           key={item.id}
                           type="button"
                           data-nav={item.id}
                           title={item.label}
+                          aria-label={item.label}
+                          aria-current={active ? 'page' : undefined}
                           onClick={() => selectAndClose(item.id)}
                           className={[
-                            'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
+                            'flex w-full items-center rounded-lg py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
+                            isCompactDesktop ? 'justify-center px-2' : 'justify-between gap-2 px-2.5',
                             active
                               ? 'bg-[var(--bg-info)] text-[var(--accent)] font-medium'
                               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]',
                           ].join(' ')}
                         >
-                          <span className={collapsed ? 'md:truncate' : 'truncate'}>{collapsed ? item.label.slice(0, 2) : item.label}</span>
-                          {!collapsed && typeof badge === 'number' && badge > 0 && (
+                          <span className={`flex items-center min-w-0 ${isCompactDesktop ? 'justify-center' : 'gap-2.5'}`}>
+                            <Icon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                            {!isCompactDesktop && <span className="nav-label truncate">{item.label}</span>}
+                          </span>
+                          {!isCompactDesktop && typeof badge === 'number' && badge > 0 && (
                             <span className="ml-2 flex-shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-dark)]">
                               {badge}
                             </span>
@@ -374,54 +500,56 @@ export function AppShell(props: {
           })}
         </nav>
 
-        <div className="flex-shrink-0 border-t border-[var(--border)] bg-[var(--bg-primary)] px-3.5 py-3 text-[11px] space-y-1.5">
-          {!collapsed && (
-            <>
+        <div className="flex-shrink-0 border-t border-[var(--border)] bg-[var(--bg-primary)] px-3 py-3 text-[11px] space-y-2">
+          {!isCompactDesktop && (
+            <div className="space-y-1">
               <div className="flex justify-between">
                 <span className="text-[var(--text-secondary)]">Open tickets</span>
-                <span className="font-semibold">{props.badges.openTickets ?? 0}</span>
+                <span className="font-semibold mono">{props.badges.openTickets ?? 0}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[var(--text-secondary)]">Today&apos;s calls</span>
-                <span className="font-semibold">{props.badges.todayCalls ?? 0}</span>
+                <span className="font-semibold mono">{props.badges.todayCalls ?? 0}</span>
               </div>
-            </>
+            </div>
           )}
           <details className="relative">
             <summary
               aria-label="Account menu"
               title={user?.fullName || user?.login || 'Account menu'}
-              className={`flex cursor-pointer list-none items-center gap-2 ${collapsed ? 'justify-center' : ''}`}
+              className={`flex cursor-pointer list-none items-center gap-2 ${isCompactDesktop ? 'justify-center' : ''}`}
             >
               <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-white" aria-hidden="true">
                 {(user?.fullName ?? user?.login ?? 'U').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}
               </div>
-              {!collapsed && (
+              {!isCompactDesktop && (
                 <>
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-[var(--text-primary)]">{user?.fullName || user?.login}</div>
                     <div className="truncate text-[10px] text-[var(--text-secondary)]">{formatRoleLabel(activeBranch?.roleCode ?? activeBranch?.role)}</div>
                   </div>
-                  <svg className="h-3 w-3 shrink-0" aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m2 8 4-4 4 4" /></svg>
+                  <ChevronUp className="h-3.5 w-3.5 flex-shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                 </>
               )}
             </summary>
-            <div className="absolute bottom-full left-0 mb-2 min-w-[160px] rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-1.5 shadow-[var(--shadow-md)] space-y-1">
+            <div className="absolute bottom-full left-0 z-50 mb-2 min-w-[176px] rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-1.5 shadow-[var(--shadow-md)] space-y-1">
               <button
                 type="button"
                 onClick={e => {
                   (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
                   selectAndClose('settings');
                 }}
-                className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
               >
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
                 Account settings
               </button>
               <button
                 type="button"
                 onClick={logout}
-                className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-danger)] hover:bg-[var(--bg-danger)]"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-danger)] hover:bg-[var(--bg-danger)]"
               >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 Sign out
               </button>
             </div>
@@ -430,71 +558,82 @@ export function AppShell(props: {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-primary)] px-4 py-2.5 md:px-5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-primary)] px-3 py-2.5 md:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"
               aria-label="Open navigation"
               aria-controls="app-sidebar"
               aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(o => !o)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-md)] md:hidden"
+              className="inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-[var(--border-md)] md:hidden"
             >
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="hidden md:inline-flex hd-btn px-2.5 py-1.5 text-xs flex-shrink-0"
+              onClick={toggleCollapsed}
+              aria-label="Toggle sidebar"
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}
+              <span className="hidden lg:inline">{collapsed ? 'Expand' : 'Collapse'}</span>
             </button>
             <h1 className="text-[15px] font-semibold truncate">{VIEW_TITLES[props.activeView]}</h1>
             {props.activeTicketBadge && (
-              <span className="mono rounded bg-[var(--bg-secondary)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+              <span className="mono hidden sm:inline-block flex-shrink-0 rounded bg-[var(--bg-secondary)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
                 {props.activeTicketBadge}
               </span>
             )}
           </div>
 
-          {user && user.grants.length > 0 && (
-            <label className="flex items-center gap-1.5 text-xs">
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7">
-                <path d="M3 21h18M5 21V4h11v17M16 10h4v11M8 8h2m2 0h1m-5 4h2m2 0h1m-5 4h2" />
-              </svg>
-              <select aria-label="Active Branch" className="hd-select max-w-40 text-xs"
-                value={activeBranch?.branchId ?? ''} onChange={e => setBranchId(e.target.value)}>
-                {user.grants.map(g => <option key={g.branchId} value={g.branchId}>{g.branchName || g.branchCode}</option>)}
-              </select>
-            </label>
-          )}
-          <div className="flex items-center gap-2 relative">
-            <button
-              type="button"
-              className="hidden md:inline-flex hd-btn text-xs"
-              onClick={toggleCollapsed}
-              aria-label="Toggle sidebar"
-            >
-              {collapsed ? 'Expand' : 'Collapse'}
-            </button>
+          <div className="flex flex-wrap items-center gap-2 relative">
+            {user && user.grants.length > 0 && (
+              <label className="flex items-center gap-1.5 text-xs">
+                <Building2 className="h-4 w-4 flex-shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                <select
+                  aria-label="Active Branch"
+                  className="hd-select w-auto min-w-[120px] max-w-[180px] text-xs py-1.5"
+                  value={activeBranch?.branchId ?? ''}
+                  onChange={e => setBranchId(e.target.value)}
+                >
+                  {user.grants.map(g => (
+                    <option key={g.branchId} value={g.branchId}>
+                      {g.branchName || g.branchCode || `Branch ${g.branchId}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               type="button"
               data-testid="global-search-btn"
-              className="hd-btn text-xs"
+              className="hd-btn px-2.5 py-1.5 text-xs"
               onClick={() => setSearchOpen(true)}
+              aria-label="Global Search"
             >
-              Search <span className="mono text-[10px] text-[var(--text-secondary)]">Ctrl+K</span>
+              <Search className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Search</span>
+              <span className="mono hidden lg:inline text-[10px] text-[var(--text-secondary)]">Ctrl+K</span>
             </button>
             <button
               type="button"
               aria-label="Notifications"
-              className="hd-btn text-xs"
+              className="hd-btn px-2.5 py-1.5 text-xs"
               onClick={() => setNotifOpen(o => !o)}
             >
-              Alerts {(notifQ.data?.unreadCount ?? 0) > 0 && (
+              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Alerts</span>
+              {(notifQ.data?.unreadCount ?? 0) > 0 && (
                 <span className="rounded-full bg-[var(--bg-danger)] px-1.5 py-0.5 text-[10px] text-[var(--text-danger)]">
                   {notifQ.data!.unreadCount}
                 </span>
               )}
             </button>
             {notifOpen && (
-              <div className="hd-card absolute right-0 top-11 z-40 w-80 p-3 shadow-[var(--shadow-md)] space-y-2 text-xs">
-                <div className="font-semibold">Simulated SLA & System Alerts</div>
+              <div className="hd-card absolute right-0 top-11 z-40 w-80 max-w-[calc(100vw-24px)] p-3 shadow-[var(--shadow-md)] space-y-2 text-xs">
+                <div className="font-semibold">Simulated SLA &amp; System Alerts</div>
                 {(notifQ.data?.notifications ?? []).length === 0 ? (
                   <div className="text-[var(--text-secondary)]">No alerts.</div>
                 ) : (
@@ -516,11 +655,11 @@ export function AppShell(props: {
                 )}
               </div>
             )}
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-success)] px-2.5 py-1 text-xs font-medium text-[var(--text-success)]">
+            <span className="hidden lg:inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-success)] px-2.5 py-1 text-xs font-medium text-[var(--text-success)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#4f8a1e]" />
               Call Ready
             </span>
-            <span className="mono text-sm font-medium">{mm}:{ss}</span>
+            <span className="mono hidden sm:inline-block text-xs font-medium text-[var(--text-secondary)]">{mm}:{ss}</span>
           </div>
         </header>
 
@@ -530,7 +669,7 @@ export function AppShell(props: {
           onNavigate={(view, ticketId) => props.onSelectView(view, ticketId)}
         />
 
-        <main className="flex-1 overflow-y-auto p-3 md:p-5">{props.children}</main>
+        <main className="@container flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 md:p-5">{props.children}</main>
       </div>
 
       {toasts.length > 0 && (
