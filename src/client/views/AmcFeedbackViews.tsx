@@ -228,7 +228,7 @@ export function FeedbackView(props: { onSelectTicket: (localId: string) => void 
         { method: 'POST' },
       );
       await qc.invalidateQueries({ queryKey: [branchId, 'fsm-feedback'] });
-      notify(res.success ? `Pulled ${res.stored ?? 0} Zoho service report ratings` : res.error ?? 'Failed', res.success ? 'ok' : 'err');
+      notify(res.success ? `Refreshed ${res.stored ?? 0} service report rating(s)` : res.error ?? 'Failed', res.success ? 'ok' : 'err');
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Sync failed', 'err');
     }
@@ -257,7 +257,7 @@ export function FeedbackView(props: { onSelectTicket: (localId: string) => void 
         </div>
         {tab === 'fsm' && (
           <button type="button" onClick={handlePullFsmFeedback} className="hd-btn hd-btn-primary text-xs">
-            Pull Zoho FSM Ratings
+            Refresh Service Ratings
           </button>
         )}
       </div>
@@ -316,7 +316,7 @@ export function FeedbackView(props: { onSelectTicket: (localId: string) => void 
                   <th className="p-3">Ticket</th>
                   <th className="p-3">Company</th>
                   <th className="p-3">Ours</th>
-                  <th className="p-3">Zoho FSM</th>
+                  <th className="p-3">Service Report</th>
                   <th className="p-3">Mismatch</th>
                 </tr>
               </thead>

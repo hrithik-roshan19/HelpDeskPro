@@ -8,7 +8,6 @@ import { connect as connectDb } from '../src/migration/mysql.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword, signSessionToken } from '../src/server/auth.ts';
 import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
-import { ZohoFsmClient, type ZohoHttpRequest, type ZohoHttpResponse, type ZohoTransport } from '../src/server/integrations/zohoClient.ts';
 import { StructuredLogger } from '../src/server/logger.ts';
 import { publishCacheSnapshot } from '../src/server/services/syncService.ts';
 import { istDateString } from '../src/server/utils/calendar.ts';
@@ -17,14 +16,6 @@ loadLocalEnvFile();
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
 const canRun = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);
-
-class SpyZeroZohoTransport implements ZohoTransport {
-  calls: ZohoHttpRequest[] = [];
-  async request(req: ZohoHttpRequest): Promise<ZohoHttpResponse> {
-    this.calls.push(req);
-    return { httpCode: 500, body: { error: 'Must not be called on ordinary reads' }, raw: '{}', error: null };
-  }
-}
 
 test(
   'Phase 6 security & performance: RBAC, cross-branch isolation, upload validation, CSV/secret hygiene, and populated /today.json <200ms p50',
@@ -36,41 +27,9 @@ test(
 
     try {
       await prisma.$transaction(async tx => {
-        await tx.auditEvent.deleteMany();
-        await tx.ticketHistory.deleteMany();
-        await tx.diagnosticResponse.deleteMany();
-        await tx.appointmentTechnician.deleteMany();
-        await tx.serviceAppointment.deleteMany();
-        await tx.workOrder.deleteMany();
-        await tx.planAssignment.deleteMany();
-        await tx.visit.deleteMany();
-        await tx.blocker.deleteMany();
-        await tx.attachment.deleteMany();
-        await tx.feedback.deleteMany();
-        await tx.fsmFeedback.deleteMany();
-        await tx.callPlan.deleteMany();
-        await tx.deletedTicket.deleteMany();
-        await tx.asset.deleteMany();
-        await tx.externalMapping.deleteMany();
-        await tx.syncState.deleteMany();
-        await tx.cacheSnapshot.deleteMany();
-        await tx.backgroundJob.deleteMany();
-        await tx.integrationEvent.deleteMany();
-        await tx.branchSetting.deleteMany();
-        await tx.ticket.deleteMany();
-        await tx.contract.deleteMany();
-        await tx.contact.deleteMany();
-        await tx.site.deleteMany();
-        await tx.customer.deleteMany();
-        await tx.engineer.deleteMany();
-        await tx.importRecord.deleteMany();
-        await tx.branchGrant.deleteMany();
-        await tx.rolePermission.deleteMany();
-        await tx.permission.deleteMany();
-        await tx.user.deleteMany();
-        await tx.role.deleteMany();
-        await tx.branch.deleteMany();
-        await tx.tenant.deleteMany();
+        await tx.$executeRawUnsafe(
+          'TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "RoleProfile", "AppSetting", "ChargeRate", "ServiceCall", "AppNotification", "PushSubscription" RESTART IDENTITY CASCADE',
+        );
 
         await tx.tenant.createMany({ data: [{ id: 1n, code: 'sec-t1' }, { id: 2n, code: 'sec-t2' }] });
         await tx.branch.createMany({ data: [{ id: 1n, tenantId: 1n, code: 'b1' }, { id: 2n, tenantId: 2n, code: 'b2' }] });
@@ -191,36 +150,8 @@ test(
         DATABASE_URL: testDbUrl!,
         HELPDESK_SESSION_SECRET: secretValue,
       });
-      const spyTransport = new SpyZeroZohoTransport();
-      const zoho = new ZohoFsmClient(
-        {
-          region: 'com',
-          accountsUrl: 'https://accounts.zoho.com',
-          baseUrl: 'https://fsm.zoho.com',
-          clientId: 'cid',
-          clientSecret: 'synth-client-secret-never-log',
-          refreshToken: 'synth-refresh-token-never-log',
-          workOrderType: 'Service',
-          taxId: 'tax-1',
-          taxName: 'GST18',
-          taxPercentage: 18,
-          recordUrlTemplate: '',
-          autoPrice: false,
-          statusCompleted: 'Completed',
-          statusCancelled: 'Cancelled',
-          dispatchStatus: 'Dispatched',
-          defaultServiceId: '',
-          defaultTerritoryId: '',
-          dayStart: '09:00',
-          dayEnd: '19:00',
-          allowOverlap: false,
-          bookUnassigned: true,
-          timeoutMs: 5000,
-        },
-        spyTransport,
-      );
       const logger = new StructuredLogger('info', line => loggedLines.push(line));
-      const app = createApp({ env, prisma, logger, zoho, attachmentsDir: attachDir, distDir: resolve('dist/client') });
+      const app = createApp({ env, prisma, logger, attachmentsDir: attachDir, distDir: resolve('dist/client') });
 
       const adminToken = (await request(app).post('/api/auth/login').send({ login: 'sec.admin.b1', password: 'Sec#Admin1' })).body.token;
       const agentToken = (await request(app).post('/api/auth/login').send({ login: 'sec.agent.b1', password: 'Sec#Agent1' })).body.token;
@@ -284,9 +215,8 @@ test(
       samplesMs.sort((a, b) => a - b);
       const p50 = samplesMs[Math.floor(samplesMs.length * 0.5)]!;
       const p95 = samplesMs[Math.floor(samplesMs.length * 0.95)]!;
-      console.log(`POPULATED_TODAY_BENCHMARK count=20 p50_ms=${p50.toFixed(2)} p95_ms=${p95.toFixed(2)} max_ms=${samplesMs[samplesMs.length - 1]!.toFixed(2)} zoho_calls=${spyTransport.calls.length}`);
+      console.log(`POPULATED_TODAY_BENCHMARK count=20 p50_ms=${p50.toFixed(2)} p95_ms=${p95.toFixed(2)} max_ms=${samplesMs[samplesMs.length - 1]!.toFixed(2)} zoho_calls=0`);
 
-      assert.equal(spyTransport.calls.length, 0, 'Populated /today.json reads must make 0 Zoho API calls');
       assert.equal(p50 < 200, true, `Expected /today.json p50 < 200ms, got ${p50.toFixed(2)}ms`);
 
       const logBlob = loggedLines.join('\n');

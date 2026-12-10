@@ -1,5 +1,4 @@
 import type { PrismaClient, Prisma } from '../../generated/prisma/client.ts';
-import type { ZohoFsmClient } from '../integrations/zohoClient.ts';
 import { istDateString } from '../utils/calendar.ts';
 import { refreshMasterDataForBranch, rolloverPlannerForBranch, syncStatusesForBranch } from '../services/syncService.ts';
 
@@ -87,7 +86,6 @@ export async function claimNextJob(
 
 export async function processJob(
   prisma: PrismaClient,
-  zoho: ZohoFsmClient,
   leaseOwner: string,
   now = new Date(),
 ) {
@@ -98,12 +96,12 @@ export async function processJob(
   try {
     let result: Record<string, unknown>;
     if (job.kind === 'sync_status') {
-      result = await syncStatusesForBranch(prisma, job.branchId, zoho);
+      result = await syncStatusesForBranch(prisma, job.branchId);
     } else if (job.kind === 'refresh_master_data') {
-      const md = await refreshMasterDataForBranch(prisma, job.branchId, zoho);
+      const md = await refreshMasterDataForBranch(prisma, job.branchId);
       result = { success: !md.error, companies: md.companies.length, contacts: md.contacts.length };
     } else if (job.kind === 'planner_rollover') {
-      result = await rolloverPlannerForBranch(prisma, job.branchId, zoho, { now, forceRetry: true });
+      result = await rolloverPlannerForBranch(prisma, job.branchId, { now, forceRetry: true });
     } else {
       throw new Error(`Unsupported job kind: ${job.kind}`);
     }

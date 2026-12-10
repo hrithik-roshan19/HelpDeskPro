@@ -120,7 +120,7 @@ export function TicketDetailModal(props: {
         },
       );
       await refreshAll();
-      notify(res.fsm_pushed ? `Assigned ${assignEng} & pushed to Zoho FSM` : `Assigned ${assignEng}`);
+      notify(`Assigned ${assignEng}`);
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Assignment failed', 'err');
     }
@@ -214,27 +214,6 @@ export function TicketDetailModal(props: {
     }
   };
 
-  const handleCreateInFsm = async () => {
-    try {
-      const res = await apiFetch<{ success: boolean; zoho?: { synced: boolean; error?: string }; error?: string }>(
-        reqCtx,
-        '/create-in-fsm',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            local_id: props.localId,
-            contact_id: detail?.contact_id || '',
-            service_id: fsmQuery.data?.services[0]?.id || '',
-          }),
-        },
-      );
-      await refreshAll();
-      notify(res.zoho?.synced ? 'Created Work Order in Zoho FSM' : res.error ?? 'FSM sync failed', res.zoho?.synced ? 'ok' : 'err');
-    } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Create in FSM failed', 'err');
-    }
-  };
-
   const handleDelete = async () => {
     try {
       await apiFetch(reqCtx, '/ticket-delete', {
@@ -297,15 +276,6 @@ export function TicketDetailModal(props: {
               </div>
             </div>
 
-            {!detail.zoho?.record_id && !isDraft && (
-              <div className="flex items-center justify-between rounded-xl border border-[var(--text-warning)] bg-[var(--bg-warning)] px-3.5 py-2 text-xs">
-                <span>Not synced to Zoho FSM yet.</span>
-                <button type="button" onClick={handleCreateInFsm} className="hd-btn hd-btn-primary text-xs py-1">
-                  Create in Zoho FSM
-                </button>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="hd-card p-3.5 space-y-2.5">
                 <h3 className="text-xs font-semibold uppercase text-[var(--text-secondary)]">Status &amp; Gate</h3>
@@ -356,7 +326,7 @@ export function TicketDetailModal(props: {
                 </div>
                 <label className="flex items-center gap-2 text-xs">
                   <input type="checkbox" checked={pushFsm} onChange={e => setPushFsm(e.target.checked)} />
-                  Push to Zoho FSM appointment
+                  Book appointment slot
                 </label>
                 <button type="button" onClick={handleAssign} className="hd-btn hd-btn-primary w-full text-xs">
                   Assign Engineer
@@ -527,7 +497,7 @@ export function TicketDetailModal(props: {
               <div className="flex items-center gap-2 text-xs">
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={alsoFsmDel} onChange={e => setAlsoFsmDel(e.target.checked)} />
-                  Also delete Zoho Work Order
+                  Also archive linked work orders
                 </label>
               </div>
               <div className="flex gap-2">

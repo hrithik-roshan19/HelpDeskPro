@@ -6,7 +6,6 @@ import { join, resolve } from 'node:path';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthContext } from '../auth.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
-import { fsmStatusIsClosed, fsmStatusToLocal, type ZohoFsmClient } from '../integrations/zohoClient.ts';
 import { generateLocalTicketId } from '../services/ticketService.ts';
 import { readMasterDataCache, refreshMasterDataForBranch, syncStatusesForBranch } from '../services/syncService.ts';
 import { istDateString, parseCalendarDate } from '../utils/calendar.ts';
@@ -100,12 +99,11 @@ function amcCountdown(startStr: string, endStr: string, status = 'active') {
 export function createAmcChargesAttachmentsRouter(options: {
   prisma: PrismaClient;
   authenticate: RequestHandler;
-  zoho: ZohoFsmClient;
   attachmentsDir: string;
   distDir?: string;
 }) {
   const router = express.Router();
-  const { prisma, authenticate, zoho, attachmentsDir, distDir } = options;
+  const { prisma, authenticate, attachmentsDir, distDir } = options;
 
   // --- AMC ---
   router.get('/amc.json', authenticate, requireBranchAccess('amc:read'), async (req, res) => {
@@ -361,80 +359,56 @@ export function createAmcChargesAttachmentsRouter(options: {
       res.status(404).json({ success: false, error: 'Ticket not found.' });
       return;
     }
-    const recordId = ticket.zohoRecordId?.trim() ?? '';
-    if (!recordId) {
-      let localLines: unknown[] = [];
-      if (ticket.chargeLines) {
-        try {
-          const parsed = JSON.parse(ticket.chargeLines);
-          if (Array.isArray(parsed)) localLines = parsed;
-        } catch {
-          localLines = [];
-        }
+
+    let localLines: Array<Record<string, unknown>> = [];
+    if (ticket.chargeLines) {
+      try {
+        const parsed = JSON.parse(ticket.chargeLines);
+        if (Array.isArray(parsed)) localLines = parsed as Array<Record<string, unknown>>;
+      } catch {
+        localLines = [];
       }
-      res.status(200).json({
-        success: false,
-        error: 'This ticket has no work order in FSM yet.',
-        local_lines: localLines,
-      });
-      return;
     }
 
-    if (!zoho.isConfigured()) {
-      res.status(200).json({ success: false, error: 'Zoho is not configured.' });
-      return;
-    }
-
-    const woRes = await zoho.getModule(`Work_Orders/${encodeURIComponent(recordId)}`);
-    if (woRes.httpCode < 200 || woRes.httpCode >= 300) {
-      res.status(200).json({ success: false, error: `FSM returned HTTP ${woRes.httpCode}` });
-      return;
-    }
-    const data = woRes.body?.data as Record<string, unknown> | Array<Record<string, unknown>> | undefined;
-    const wo = Array.isArray(data)
-      ? data[0]
-      : ((data?.Work_Orders as Array<Record<string, unknown>> | undefined)?.[0] ?? data ?? {});
-
-    const rawLines = Array.isArray(wo.Service_Line_Items) ? (wo.Service_Line_Items as Array<Record<string, unknown>>) : [];
-    const lines = rawLines.map(li => {
-      const svc = li.Service as Record<string, unknown> | string | undefined;
-      const tax = li.Tax as Record<string, unknown> | undefined;
+    const lines = localLines.map(li => {
+      const qty = Math.max(0, Number(li.quantity ?? 1) || 0);
+      const listPrice = Math.max(0, Number(li.list_price ?? 0) || 0);
+      const disc = Math.max(0, Number(li.discount ?? 0) || 0);
+      const amount = Number(li.amount ?? Math.round((qty * listPrice - disc) * 100) / 100);
       return {
         id: String(li.id ?? ''),
-        service_id: typeof svc === 'object' && svc ? String(svc.id ?? '') : String(svc ?? ''),
-        service: typeof svc === 'object' && svc ? String(svc.name ?? '') : '',
-        quantity: Number(li.Quantity ?? 1),
-        unit: String(li.Unit ?? 'Each'),
-        list_price: Number(li.List_Price ?? 0),
-        discount: Number(li.Discount ?? 0),
-        amount: Number(li.Amount ?? li.Line_Item_Amount ?? 0),
-        tax_name: String(tax?.Tax_Name ?? ''),
-        tax_pct: Number(tax?.Tax_Percentage ?? 0),
-        tax_id: String(tax?.Tax_Id ?? ''),
-        description: String(li.Description ?? ''),
+        service_id: String(li.service_id ?? ''),
+        service: String(li.service ?? ''),
+        quantity: qty,
+        unit: String(li.unit ?? 'Each'),
+        list_price: listPrice,
+        discount: disc,
+        amount,
+        tax_name: String(li.tax_name ?? 'GST18'),
+        tax_pct: Number(li.tax_pct ?? 18),
+        tax_id: String(li.tax_id ?? ''),
+        description: String(li.description ?? ''),
       };
     });
 
-    const billingStatus = String(wo.Billing_Status ?? '');
-    const locked =
-      billingStatus.toLowerCase().includes('invoiced') &&
-      !billingStatus.toLowerCase().includes('not yet');
+    const subTotal = lines.reduce((acc, l) => acc + l.amount, 0);
+    const taxAmount = lines.reduce((acc, l) => acc + Math.round(l.amount * (l.tax_pct / 100) * 100) / 100, 0);
 
     res.status(200).json({
       success: true,
-      record_id: recordId,
-      name: String(wo.Name ?? ''),
-      status: String(wo.Status ?? ''),
+      record_id: ticket.zohoRecordId ?? ticket.localId,
+      name: ticket.ticketNo ?? ticket.localId,
+      status: ticket.localStatus ?? 'open',
       lines,
       totals: {
-        sub_total: Number(wo.Sub_Total ?? 0),
-        tax_amount: Number(wo.Tax_Amount ?? 0),
-        discount: Number(wo.Discount ?? 0),
-        adjustment: Number(wo.Adjustment ?? 0),
-        grand_total: Number(wo.Grand_Total ?? 0),
+        sub_total: Math.round(subTotal * 100) / 100,
+        tax_amount: Math.round(taxAmount * 100) / 100,
+        discount: 0,
+        adjustment: 0,
+        grand_total: Math.round((subTotal + taxAmount) * 100) / 100,
       },
-      billing_status: billingStatus,
-      locked,
+      billing_status: ticket.localStatus === 'closed' ? 'Invoiced' : 'Not Yet Invoiced',
+      locked: ticket.localStatus === 'closed',
     });
   });
 
@@ -444,10 +418,6 @@ export function createAmcChargesAttachmentsRouter(options: {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
     if (body.update_rates) {
-      if (!zoho.isConfigured()) {
-        res.status(200).json({ success: false, updated: [], failed: ['Zoho is not configured.'] });
-        return;
-      }
       const rates = Array.isArray(body.rates) ? (body.rates as Array<Record<string, unknown>>) : [];
       const updated: string[] = [];
       const failed: string[] = [];
@@ -458,11 +428,16 @@ export function createAmcChargesAttachmentsRouter(options: {
           failed.push(`${sid || 'unknown'}: invalid service rate`);
           continue;
         }
-        const putRes = await zoho.requestJson('PUT', `Service_And_Parts/${encodeURIComponent(sid)}`, {
-          data: [{ Unit_Price: price }],
-        });
-        if (putRes.httpCode >= 200 && putRes.httpCode < 300) updated.push(String(r.service ?? sid));
-        else failed.push(`${String(r.service ?? sid)}: HTTP ${putRes.httpCode}`);
+        if (/^\d+$/.test(sid)) {
+          const upd = await prisma.chargeRate.updateMany({
+            where: { branchId, id: BigInt(sid) },
+            data: { rate: price },
+          });
+          if (upd.count > 0) updated.push(String(r.service ?? sid));
+          else failed.push(`${String(r.service ?? sid)}: rate not found`);
+        } else {
+          failed.push(`${String(r.service ?? sid)}: invalid rate id`);
+        }
       }
       res.status(200).json({ success: failed.length === 0, updated, failed });
       return;
@@ -487,52 +462,6 @@ export function createAmcChargesAttachmentsRouter(options: {
       where: { branchId_id: { branchId, id: ticket.id } },
       data: { chargeLines: JSON.stringify(lines) },
     });
-
-    const recordId = ticket.zohoRecordId?.trim() ?? '';
-    if (!recordId) {
-      res.status(200).json({ success: false, error: 'This ticket has no work order in FSM yet.' });
-      return;
-    }
-    if (!zoho.isConfigured()) {
-      res.status(200).json({ success: false, error: 'Zoho is not configured.' });
-      return;
-    }
-
-    const payloadLines = lines
-      .filter(l => String(l.service_id ?? '').trim() !== '')
-      .map((l, idx) => {
-        const qty = Math.max(0, Number(l.quantity ?? 1) || 0);
-        const price = Math.max(0, Number(l.list_price ?? 0) || 0);
-        const disc = Math.max(0, Number(l.discount ?? 0) || 0);
-        return {
-          ...(l.id ? { id: String(l.id) } : {}),
-          Service: String(l.service_id),
-          Quantity: qty,
-          Sequence: idx + 1,
-          Unit: String(l.unit || 'Each'),
-          List_Price: price,
-          Amount: Math.round((qty * price - disc) * 100) / 100,
-          Discount: disc,
-          Discount_Type: 'Currency',
-          Tax: {
-            Tax_Id: String(l.tax_id || zoho.cfg.taxId),
-            Tax_Name: String(l.tax_name || zoho.cfg.taxName),
-            Tax_Percentage: Number(l.tax_pct || zoho.cfg.taxPercentage),
-          },
-          ...(l.description ? { Description: String(l.description) } : {}),
-        };
-      });
-
-    const woUpdate: Record<string, unknown> = { Service_Line_Items: payloadLines };
-    const extra = body.extra && typeof body.extra === 'object' ? (body.extra as Record<string, unknown>) : {};
-    if (extra.discount !== undefined) woUpdate.Discount = Math.max(0, Number(extra.discount));
-    if (extra.adjustment !== undefined) woUpdate.Adjustment = Number(extra.adjustment);
-
-    const putRes = await zoho.requestJson('PUT', `Work_Orders/${encodeURIComponent(recordId)}`, { data: [woUpdate] });
-    if (putRes.httpCode < 200 || putRes.httpCode >= 300) {
-      res.status(200).json({ success: false, error: `FSM returned HTTP ${putRes.httpCode}` });
-      return;
-    }
 
     res.status(200).json({ success: true, lines });
   });
@@ -683,7 +612,7 @@ export function createAmcChargesAttachmentsRouter(options: {
       return;
     }
 
-    const refreshed = await refreshMasterDataForBranch(prisma, branchId, zoho);
+    const refreshed = await refreshMasterDataForBranch(prisma, branchId);
     res.status(200).json(refreshed);
   });
 
@@ -709,7 +638,7 @@ export function createAmcChargesAttachmentsRouter(options: {
     const branch = getAuthorizedBranch(req)!;
     const auth = getAuthContext(req)!;
     const branchId = BigInt(branch.branchId);
-    const result = await syncStatusesForBranch(prisma, branchId, zoho);
+    const result = await syncStatusesForBranch(prisma, branchId);
     await recordAuditEvent(prisma, {
       branchId,
       action: 'sync.status',
@@ -740,87 +669,17 @@ export function createAmcChargesAttachmentsRouter(options: {
       res.status(200).json({
         success: true,
         removed: imported.length,
-        message: `${imported.length} imported ticket(s) removed. Zoho FSM was not touched.`,
+        message: `${imported.length} historical imported ticket(s) removed.`,
       });
       return;
     }
-
-    if (!zoho.isConfigured()) {
-      res.status(200).json({ success: false, error: 'Zoho is not configured.' });
-      return;
-    }
-
-    const pages = Math.max(1, Math.min(25, Number(body.pages ?? 25) || 25));
-    const records = await zoho.fetchAllPages('Work_Orders', pages);
-    const existing = await prisma.ticket.findMany({
-      where: { branchId, zohoRecordId: { not: null } },
-      select: { zohoRecordId: true },
-    });
-    const seen = new Set(existing.map(e => e.zohoRecordId!).filter(Boolean));
-    let importedCount = 0;
-    let skipped = 0;
-
-    for (const wo of records) {
-      if (!wo.id) continue;
-      const woId = String(wo.id);
-      if (seen.has(woId)) {
-        skipped++;
-        continue;
-      }
-      const comp = wo.Company as Record<string, unknown> | undefined;
-      const cont = wo.Contact as Record<string, unknown> | undefined;
-      const terr = wo.Territory as Record<string, unknown> | undefined;
-      const owner = wo.Owner as Record<string, unknown> | undefined;
-      const status = String(wo.Status ?? '');
-      const now = new Date();
-
-      await prisma.ticket.create({
-        data: {
-          branchId,
-          localId: `FSM-${woId}`,
-          ticketNo: String(wo.Name ?? `WO-${woId}`),
-          createdAtUtc: wo.Created_Time ? new Date(String(wo.Created_Time)) : now,
-          createdAtUtcSource: wo.Created_Time ? String(wo.Created_Time) : now.toISOString(),
-          legacyCompanyId: comp?.id ? String(comp.id) : null,
-          companyName: comp?.name ? String(comp.name) : null,
-          legacyContactId: cont?.id ? String(cont.id) : null,
-          contactName: cont?.name ? String(cont.name) : null,
-          phone: String(wo.Phone ?? wo.Mobile ?? '') || null,
-          email: String(wo.Email ?? '') || null,
-          territoryId: terr?.id ? String(terr.id) : null,
-          territoryName: terr?.name ? String(terr.name) : null,
-          category: String(wo.Type ?? 'Service'),
-          summary: String(wo.Summary ?? wo.Name ?? ''),
-          description: String(wo.Description ?? ''),
-          priority: String(wo.Priority ?? 'Medium'),
-          agent: owner?.name ? String(owner.name) : '',
-          zohoStatus: 'imported',
-          zohoRecordId: woId,
-          zohoMessage: 'Imported from Zoho FSM',
-          zohoSyncedAtUtc: now,
-          fsmStatus: status,
-          isClosed: fsmStatusIsClosed(status) ? 1n : 0n,
-          localStatus: fsmStatusToLocal(status) ?? 'open',
-        },
-      });
-      seen.add(woId);
-      importedCount++;
-    }
-
-    await recordAuditEvent(prisma, {
-      branchId,
-      action: 'tickets.import_fsm',
-      actorRef: auth.login,
-      subjectRef: 'work_orders',
-      outcome: 'succeeded',
-      metadata: { imported: importedCount, skipped },
-    });
 
     res.status(200).json({
       success: true,
-      scanned: records.length,
-      imported: importedCount,
-      skipped,
+      scanned: 0,
+      imported: 0,
+      skipped: 0,
+      message: 'Zoho FSM import has been retired. HelpDesk Pro manages tickets natively in PostgreSQL.',
     });
   });
 

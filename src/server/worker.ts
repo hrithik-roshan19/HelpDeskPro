@@ -3,7 +3,6 @@ import { pathToFileURL } from 'node:url';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import { createPrismaClient, disconnectPrisma } from './db.ts';
 import { loadEnv, loadLocalEnvFile } from './env.ts';
-import { ZohoFsmClient, loadZohoConfigFromEnv } from './integrations/zohoClient.ts';
 import { StructuredLogger } from './logger.ts';
 import { ensureScheduledBranchJobs, processJob } from './workers/jobRunner.ts';
 
@@ -19,7 +18,6 @@ export type WorkerTickResult = {
 
 export async function runWorkerTick(options: {
   prisma: PrismaClient;
-  zoho: ZohoFsmClient;
   logger: StructuredLogger;
   leaseOwner?: string;
   now?: Date;
@@ -44,7 +42,7 @@ export async function runWorkerTick(options: {
 
   const processed: WorkerTickResult['processed'] = [];
   for (let i = 0; i < maxJobs; i++) {
-    const outcome = await processJob(options.prisma, options.zoho, leaseOwner, now);
+    const outcome = await processJob(options.prisma, leaseOwner, now);
     if (!outcome) break;
     processed.push(outcome);
     options.logger.info('worker_job_processed', {
@@ -69,21 +67,18 @@ export async function startWorker(options?: {
     throw new Error('DATABASE_URL is required to run the background worker.');
   }
   const prisma = createPrismaClient(env.DATABASE_URL);
-  const zoho = new ZohoFsmClient(loadZohoConfigFromEnv());
   const pollIntervalMs = options?.pollIntervalMs ?? 30_000;
   const leaseOwner = `worker-${process.pid}`;
 
   logger.info('worker_started', {
     once: Boolean(options?.once),
     pollIntervalMs,
-    zohoConfigured: zoho.isConfigured(),
   });
 
   if (options?.once) {
     try {
       return await runWorkerTick({
         prisma,
-        zoho,
         logger,
         leaseOwner,
         scheduleBranches: options.scheduleBranches,
@@ -103,7 +98,6 @@ export async function startWorker(options?: {
     try {
       await runWorkerTick({
         prisma,
-        zoho,
         logger,
         leaseOwner,
         scheduleBranches: options?.scheduleBranches,

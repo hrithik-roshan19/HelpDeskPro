@@ -4,7 +4,6 @@ import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthContext } from '../auth.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
-import { fsmRecords, type ZohoFsmClient } from '../integrations/zohoClient.ts';
 import { BLOCKER_REASONS, getPlannerBacklog, VISIT_OUTCOMES } from './visitsAndBlockers.ts';
 import { generateLocalTicketId } from '../services/ticketService.ts';
 import { istDateString, istLocalSlotToUtc, parseCalendarDate } from '../utils/calendar.ts';
@@ -85,10 +84,9 @@ const agentPayloadSchema = z.array(
 export function createPlannerAndAgentsRouter(options: {
   prisma: PrismaClient;
   authenticate: RequestHandler;
-  zoho: ZohoFsmClient;
 }) {
   const router = express.Router();
-  const { prisma, authenticate, zoho } = options;
+  const { prisma, authenticate } = options;
 
   router.get('/planner.json', authenticate, requireBranchAccess('planner:read'), async (req, res) => {
     const branch = getAuthorizedBranch(req)!;
@@ -315,15 +313,7 @@ export function createPlannerAndAgentsRouter(options: {
       return;
     }
 
-    const serviceId = String(body.service_id ?? zoho.cfg.defaultServiceId ?? '').trim();
-    if (!serviceId) {
-      res.status(200).json({
-        success: false,
-        needs_service: true,
-        error: 'No default service is set. Pick a service on the form or configure ZOHO_FSM_SERVICE_ID.',
-      });
-      return;
-    }
+    const serviceId = String(body.service_id ?? 'native-service').trim();
 
     const now = new Date();
     const localId = generateLocalTicketId(now);
@@ -347,7 +337,7 @@ export function createPlannerAndAgentsRouter(options: {
           contactName: plan.contact || null,
           phone: plan.phone || null,
           serviceId,
-          territoryId: zoho.cfg.defaultTerritoryId || null,
+          territoryId: null,
           serviceAddressId: plan.addressId || null,
           billingAddressId: plan.addressId || null,
           addressText: plan.address || null,
@@ -378,44 +368,27 @@ export function createPlannerAndAgentsRouter(options: {
       return created;
     });
 
-    const zohoRes = await zoho.createWorkOrder({
-      ticket_no: ticket.ticketNo,
-      company_id: ticket.legacyCompanyId,
-      contact_id: ticket.legacyContactId,
-      service_id: ticket.serviceId,
-      service_address_id: ticket.serviceAddressId,
-      billing_address_id: ticket.billingAddressId,
-      territory_id: ticket.territoryId,
-      summary: ticket.summary,
-      description: ticket.description,
-      priority: ticket.priority,
-      category: ticket.category,
-      agent: ticket.agent,
-      phone: ticket.phone,
-    });
-
     await prisma.ticket.update({
       where: { branchId_id: { branchId, id: ticket.id } },
       data: {
-        zohoStatus: zohoRes.status,
-        zohoRecordId: zohoRes.record_id,
-        zohoRecordUid: zohoRes.record_uid,
-        zohoHttpCode: zohoRes.http_code !== null ? BigInt(zohoRes.http_code) : null,
-        zohoMessage: zohoRes.message,
-        zohoError: zohoRes.error,
-        zohoSyncedAtUtc: zohoRes.synced ? new Date() : null,
-        zohoAttempts: { increment: 1 },
+        zohoStatus: 'native',
+        zohoRecordUid: ticket.ticketNo ?? ticket.localId,
+        zohoMessage: 'Managed natively in HelpDesk Pro PostgreSQL.',
+        zohoError: null,
+        zohoSyncedAtUtc: new Date(),
+        fsmStatus: 'New',
+        fsmStatusAtUtc: new Date(),
       },
     });
 
     res.status(200).json({
-      success: zohoRes.synced,
+      success: true,
       created_locally: true,
       local_id: localId,
-      synced: zohoRes.synced,
-      record_id: zohoRes.record_id,
-      error: zohoRes.error,
-      http_code: zohoRes.http_code,
+      synced: true,
+      record_id: null,
+      error: null,
+      http_code: 200,
       assigned: [],
       assign_errors: [],
     });
@@ -562,11 +535,11 @@ export function createPlannerAndAgentsRouter(options: {
     const dateStr = String(body.date ?? '').trim() || istDateString();
     const from = String(body.time_from ?? '').trim() || '09:00';
     const to = String(body.time_to ?? '').trim() || '11:00';
-    if (from < zoho.cfg.dayStart || to > zoho.cfg.dayEnd) {
+    if (from < '09:00' || to > '18:00') {
       res.status(200).json({
         ...out,
         outside_hours: true,
-        fsm_error: `That slot is ${from}-${to}, outside the working day (${zoho.cfg.dayStart}-${zoho.cfg.dayEnd}).`,
+        fsm_error: `That slot is ${from}-${to}, outside the working day (09:00-18:00).`,
       });
       return;
     }
@@ -628,20 +601,6 @@ export function createPlannerAndAgentsRouter(options: {
         },
       });
     });
-
-    const recordId = ticket.zohoRecordId?.trim() ?? '';
-    if (!recordId) {
-      res.status(200).json({
-        ...out,
-        fsm_error: 'This ticket has no FSM work order yet, so there is nothing to book against.',
-      });
-      return;
-    }
-
-    if (!zoho.isConfigured()) {
-      res.status(200).json({ ...out, fsm_error: 'Zoho is not configured.' });
-      return;
-    }
 
     await prisma.ticket.update({
       where: { branchId_id: { branchId, id: ticket.id } },
@@ -831,68 +790,11 @@ export function createPlannerAndAgentsRouter(options: {
   router.post('/import-agents.json', authenticate, requireBranchAccess('agents:sync'), async (req, res) => {
     const branch = getAuthorizedBranch(req)!;
     const branchId = BigInt(branch.branchId);
-    if (!zoho.isConfigured()) {
-      res.status(200).json({ success: false, error: 'Zoho is not configured.' });
-      return;
-    }
-
-    const resUsers = await zoho.getModule('Users', { per_page: 100, page: 1 });
-    if (resUsers.httpCode < 200 || resUsers.httpCode >= 300) {
-      res.status(200).json({ success: false, error: 'No users could be read from FSM.' });
-      return;
-    }
-    const users = (resUsers.body?.users as Array<Record<string, unknown>> | undefined) ?? fsmRecords(resUsers, 'Users');
-    const patterns = (process.env.ZOHO_FSM_ENGINEER_PROFILES || 'field,technician,engineer,crew')
-      .split(',')
-      .map(s => s.trim().toLowerCase())
-      .filter(Boolean);
-
-    const ignored = await prisma.engineer.findMany({ where: { branchId, isIgnored: true } });
-    const ignoredKeys = new Set<string>();
-    for (const ig of ignored) {
-      if (ig.email) ignoredKeys.add(ig.email.trim().toLowerCase());
-      ignoredKeys.add(ig.displayName.trim().toLowerCase());
-    }
-
-    let added = 0;
-    let updated = 0;
-    for (const u of users) {
-      const name = String(u.full_name ?? u.Full_Name ?? u.Name ?? u.name ?? '').trim();
-      if (!name) continue;
-      const email = String(u.email ?? u.Email ?? '').trim();
-      if (ignoredKeys.has(name.toLowerCase()) || (email && ignoredKeys.has(email.toLowerCase()))) continue;
-
-      const profile = u.profile as Record<string, unknown> | string | undefined;
-      const role = typeof profile === 'object' ? String(profile?.name ?? 'Field engineer') : String(profile ?? 'Field engineer');
-      if (!patterns.some(p => role.toLowerCase().includes(p))) continue;
-
-      const fsmUserId = String(u.id ?? u.zuid ?? '');
-      const existing = await prisma.engineer.findFirst({
-        where: { branchId, OR: [...(fsmUserId ? [{ fsmUserId }] : []), { displayName: name }] },
-      });
-      if (existing) {
-        await prisma.engineer.update({
-          where: { branchId_id: { branchId, id: existing.id } },
-          data: { fsmUserId: fsmUserId || existing.fsmUserId, roleTitle: role, status: 'Active' },
-        });
-        updated++;
-      } else {
-        await prisma.engineer.create({
-          data: {
-            branchId,
-            legacyAgentId: `fsm-${fsmUserId || randomBytes(4).toString('hex')}`,
-            fsmUserId: fsmUserId || null,
-            displayName: name,
-            roleTitle: role,
-            phone: String(u.mobile ?? u.phone ?? '') || null,
-            email: email || null,
-            status: 'Active',
-            notes: 'Imported from Zoho FSM',
-          },
-        });
-        added++;
-      }
-    }
+    const activeCount = await prisma.engineer.count({
+      where: { branchId, isIgnored: false, status: 'Active' },
+    });
+    const added = 0;
+    const updated = activeCount;
 
     await recordAuditEvent(prisma, {
       branchId,

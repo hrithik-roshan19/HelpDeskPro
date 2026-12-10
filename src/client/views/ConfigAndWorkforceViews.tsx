@@ -58,7 +58,7 @@ export function EngineersSkillsView() {
           {(engQuery.data?.items ?? []).map(e => (
             <tr key={e.id} className="border-b border-[var(--border)] last:border-0">
               <td className="py-2 pr-3 font-medium">{e.displayName} {e.canLead && <span className="text-[var(--text-info)]">(Lead)</span>}</td>
-              <td className="py-2 pr-3 mono">{e.erpnextEmployeeId ?? 'â€”'}</td>
+              <td className="py-2 pr-3 mono">{e.erpnextEmployeeId ?? '-'}</td>
               <td className="py-2 pr-3">{e.baseZone ?? 'Unassigned'}</td>
               <td className="py-2 pr-3 mono">{e.maxJobsPerDay}</td>
               <td className="py-2">{e.engineerSkills.map(s => `${s.skill.skillName} (L${s.level})`).join(', ') || 'None assigned'}</td>
@@ -119,7 +119,7 @@ export function TicketCategoriesView() {
               <td className="py-2 pr-3 font-medium">{c.name}</td>
               <td className="py-2 pr-3">{c.parent?.name ?? 'Top-Level'}</td>
               <td className="py-2 pr-3 mono">{c.defaultPriority}</td>
-              <td className="py-2 mono">{c.estHours ?? 'â€”'}h</td>
+              <td className="py-2 mono">{c.estHours ?? '-'}h</td>
             </tr>
           ))}
         </tbody>
@@ -178,7 +178,7 @@ export function SlaAndBusinessHoursView() {
             {(bhQuery.data?.hours ?? []).map(h => (
               <div key={h.dayOfWeek} className="flex justify-between border-b border-[var(--border)] py-1 last:border-0">
                 <span>{dayNames[h.dayOfWeek]}</span>
-                <span className="mono">{h.isWorking ? `${h.startTime} â€“ ${h.endTime}` : 'Closed'}</span>
+                <span className="mono">{h.isWorking ? `${h.startTime} - ${h.endTime}` : 'Closed'}</span>
               </div>
             ))}
           </div>
@@ -282,7 +282,7 @@ export function IntegrationsStatusView() {
           <div>
             <h2 className="text-base font-semibold">Integration Status</h2>
             <p className="text-xs text-[var(--text-warning)] font-medium">
-              {statusQuery.data?.simulatedLabel ?? 'Simulated Prototype Adapter â€” Zero Live External API Calls'}
+              {statusQuery.data?.simulatedLabel ?? 'Simulated Prototype Adapter - Zero Live External API Calls'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

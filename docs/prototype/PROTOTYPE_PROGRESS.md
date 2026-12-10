@@ -15,3 +15,9 @@
 - **Mandatory Acceptance Verification**: **Conditionally Verified — Docker Runtime, Live ERPNext Auth & Manual Dev Login Pending**
 - **Formal Company Approval (`Q1–Q14`)**: **Pending**
 - **Staging / Production Readiness**: **Not Ready**
+
+## Zoho FSM Removal, UTF-8 Cleanup & Collapsible Sidebar (2026-12-10)
+- **Zoho FSM Removal**: Deleted `src/server/integrations/zohoClient.ts`, removed `ZOHO_ENABLED` from `src/server/env.ts` and `.env.example`, migrated `syncService.ts`, `worker.ts`, `jobRunner.ts`, `ticketService.ts`, and backend/frontend routes to native PostgreSQL operations while preserving historical DB columns and `legacy-map.ts`.
+- **UTF-8 / Mojibake Cleanup**: Eliminated double-encoded UTF-8 sequences (`â€¢`, `â€”`, `â€“`, `â€¦`) across `MastersViews.tsx`, `ConfigAndWorkforceViews.tsx`, and `masters.ts` (including `0 sites | 0 assets | 0 AMCs`).
+- **Collapsible Sidebar**: Upgraded `AppShell.tsx` & `theme.css` with high-contrast section headings, right chevrons, `localStorage` persistence (`hd_nav_groups_open`), active-section auto-expansion, keyboard accessibility, role-based section hiding, and thin scrollbar styling.
+- **Verification**: `typecheck`, `prisma validate`, `vite build`, `npm audit --omit=dev` (`0` vulnerabilities), and **20/20 automated test suites** (`test:uiShell` + all 19 existing suites) passed.

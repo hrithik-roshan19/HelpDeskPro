@@ -57,7 +57,7 @@ export function AgentsView() {
         { method: 'POST' },
       );
       await qc.invalidateQueries({ queryKey: [branchId] });
-      notify(res.success ? `Imported ${res.added ?? 0} engineer(s) from Zoho FSM` : res.error ?? 'Import failed', res.success ? 'ok' : 'err');
+      notify(res.success ? `Synced ${res.added ?? 0} new engineer(s)` : res.error ?? 'Sync failed', res.success ? 'ok' : 'err');
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Import failed', 'err');
     }
@@ -79,10 +79,10 @@ export function AgentsView() {
       <div className="hd-card flex flex-wrap items-center justify-between gap-2 p-4">
         <div>
           <h2 className="text-sm font-semibold">Agents &amp; Engineers ({agentsQuery.data?.length ?? 0})</h2>
-          <p className="text-xs text-[var(--text-secondary)]">Branch-scoped directory synchronized with Zoho FSM Service Resources</p>
+          <p className="text-xs text-[var(--text-secondary)]">Branch-scoped field engineer directory</p>
         </div>
         <button type="button" onClick={handleImportFsm} className="hd-btn hd-btn-primary text-xs">
-          Import from Zoho FSM
+          Sync from ERPNext Employees
         </button>
       </div>
 
@@ -273,7 +273,7 @@ export function SettingsNoticeView() {
       )}
 
       <button type="button" onClick={handleRefreshMaster} className="hd-btn hd-btn-primary text-xs">
-        Refresh Zoho Master Data Cache
+        Refresh Master Data Cache
       </button>
     </div>
   );

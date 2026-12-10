@@ -33,7 +33,6 @@ const envSchema = z.object({
   HELPDESK_ALLOWED_DBS: z.string().optional(),
   HELPDESK_APPROVED_TEST_DB: z.string().optional(),
   HELPDESK_SESSION_SECRET: z.string().optional(),
-  ZOHO_ENABLED: booleanString,
   ERPNEXT_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
   LYSTLOC_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
   TELEGRAM_MODE: z.enum(['simulated', 'disabled']).default('simulated'),

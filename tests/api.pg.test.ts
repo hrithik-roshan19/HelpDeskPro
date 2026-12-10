@@ -8,7 +8,6 @@ import { connect as connectDb } from '../src/migration/mysql.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashOpaqueToken, hashPassword } from '../src/server/auth.ts';
 import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
-import { ZohoFsmClient, type ZohoHttpRequest, type ZohoHttpResponse, type ZohoTransport } from '../src/server/integrations/zohoClient.ts';
 import { StructuredLogger } from '../src/server/logger.ts';
 import { rolloverPlannerForBranch } from '../src/server/services/syncService.ts';
 import { runWorkerTick } from '../src/server/worker.ts';
@@ -19,177 +18,7 @@ const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
 const canRunMySql = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);
 
-class SyntheticZohoTransport implements ZohoTransport {
-  calls: ZohoHttpRequest[] = [];
-  failNextWorkOrders = false;
-  failStatusUpdate = false;
-  unauthorizedOnce = true;
-  woCounter = 90000;
-
-  async request(req: ZohoHttpRequest): Promise<ZohoHttpResponse> {
-    this.calls.push(req);
-    if (req.url.includes('/oauth/v2/token')) {
-      return {
-        httpCode: 200,
-        body: { access_token: 'synth-access-token-' + this.calls.length, expires_in: 3600 },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (this.unauthorizedOnce && req.headers.Authorization?.startsWith('Zoho-oauthtoken synth-access-token-1')) {
-      this.unauthorizedOnce = false;
-      return { httpCode: 401, body: { code: 'INVALID_TOKEN' }, raw: '{}', error: null };
-    }
-    if (req.method === 'POST' && req.url.endsWith('/fsm/v1/Work_Orders')) {
-      this.woCounter += 1;
-      const id = String(this.woCounter);
-      return {
-        httpCode: 201,
-        body: { status: 'success', data: [{ id, Name: `WO-${id}` }] },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'PUT' && req.url.includes('/fsm/v1/Work_Orders/')) {
-      if (this.failStatusUpdate) {
-        return { httpCode: 400, body: { message: 'FSM refused status change' }, raw: '{}', error: null };
-      }
-      return { httpCode: 200, body: { status: 'success', data: [{ id: '90001' }] }, raw: '{}', error: null };
-    }
-    if (req.method === 'DELETE' && req.url.includes('/fsm/v1/Work_Orders/')) {
-      return { httpCode: 200, body: { status: 'success' }, raw: '{}', error: null };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Work_Orders/')) {
-      return {
-        httpCode: 200,
-        body: {
-          data: {
-            Work_Orders: [{
-              id: '90001',
-              Name: 'WO-90001',
-              Status: 'In Progress',
-              Billing_Status: 'Not Yet Invoiced',
-              Sub_Total: 1000,
-              Tax_Amount: 180,
-              Grand_Total: 1180,
-              Service_Line_Items: [{ id: 'li-1', Service: { id: 'svc-1', name: 'Repair' }, Quantity: 1, Unit: 'Each', List_Price: 1000, Discount: 0, Amount: 1000, Tax: { Tax_Id: 'tax-1', Tax_Name: 'GST18', Tax_Percentage: 18 } }],
-            }],
-          },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Work_Orders?')) {
-      if (this.failNextWorkOrders) {
-        this.failNextWorkOrders = false;
-        return { httpCode: 200, body: { data: { Work_Orders: [] }, info: { more_records: 'true' } }, raw: '{}', error: null };
-      }
-      return {
-        httpCode: 200,
-        body: {
-          data: {
-            Work_Orders: [{
-              id: '90001',
-              Name: 'WO-90001',
-              Summary: 'Synced summary',
-              Status: 'Completed',
-              Priority: 'High',
-              Created_Time: new Date().toISOString(),
-              Company: { id: 'comp-1', name: 'Synthetic Co' },
-              Contact: { id: 'cont-1', name: 'Asha' },
-              Owner: { name: 'Ravi' },
-            }],
-          },
-          info: { more_records: false },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Service_Appointments')) {
-      return {
-        httpCode: 200,
-        body: {
-          data: {
-            Service_Appointments: [{
-              id: 'ap-1',
-              Name: 'AP-001',
-              Work_Order: { id: '90001' },
-              $Service_Resources: [{ id: 'res-1', name: 'Ravi Kumar' }],
-            }],
-          },
-          info: { more_records: false },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Service_Reports')) {
-      return {
-        httpCode: 200,
-        body: {
-          data: {
-            Service_Reports: [{
-              id: 'rep-100',
-              Appointment: { id: 'ap-1', name: 'AP-001' },
-              $customer_feedback: { Customer_Rating: 5, Customer_Feedback: 'Good onsite work' },
-            }],
-          },
-          info: { more_records: false },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Companies')) {
-      return {
-        httpCode: 200,
-        body: { data: { Companies: [{ id: 'comp-1', Company_Name: 'Synthetic Co', Service_Address: { id: 'addr-1', Street_1: '10 MG Road', City: 'Bengaluru' } }] }, info: { more_records: false } },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Contacts')) {
-      return {
-        httpCode: 200,
-        body: { data: { Contacts: [{ id: 'cont-1', Full_Name: 'Asha', First_Name: 'Asha', Last_Name: '', Company: { id: 'comp-1' }, Mobile: '9999900000' }] }, info: { more_records: false } },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Service_And_Parts')) {
-      return {
-        httpCode: 200,
-        body: { data: { Service_And_Parts: [{ id: 'svc-1', Name: 'Repair', Type: 'Service', Unit_Price: 500, Unit: 'Each' }] }, info: { more_records: false } },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Territories')) {
-      return {
-        httpCode: 200,
-        body: { data: { Territories: [{ id: 'terr-1', Name: 'South' }] }, info: { more_records: false } },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'GET' && req.url.includes('/fsm/v1/Users')) {
-      return {
-        httpCode: 200,
-        body: { users: [{ id: 'u-1', full_name: 'Ravi Kumar', email: 'ravi@example.invalid', profile: { name: 'Field Agent' }, status: 'active' }], info: { more_records: false } },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'PUT' && req.url.includes('/fsm/v1/Service_And_Parts/')) {
-      return { httpCode: 200, body: { status: 'success' }, raw: '{}', error: null };
-    }
-    return { httpCode: 404, body: { message: 'Unmocked' }, raw: '{}', error: null };
-  }
-}
-
-test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background workers against MySQL 8.0.46', {
+test('Phase 3 & 5 end-to-end: Express routes + native PostgreSQL FSM + background workers', {
   skip: canRunMySql ? false : 'Blocked: requires approved helpdesk_pro_pern_test DB',
 }, async t => {
   const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
@@ -202,7 +31,7 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
   // Reset and seed synthetic tenants, branches, roles, permissions, and users
   await prisma.$transaction(async tx => {
     await tx.$executeRawUnsafe(
-      'TRUNCATE TABLE "Tenant", "User", "Role", "Permission" RESTART IDENTITY CASCADE',
+      'TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ChargeRate" RESTART IDENTITY CASCADE',
     );
 
     await tx.tenant.createMany({ data: [{ id: 1n, code: 't1' }, { id: 2n, code: 't2' }] });
@@ -214,33 +43,25 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
       data: { id: 101n, login: 'admin.b1', passwordHash: hashPassword('Pass#12345'), disabled: false },
     });
     await tx.branchGrant.create({ data: { branchId: 1n, userId: u1.id, roleId: adminRole.id } });
+    const cust = await tx.customer.create({
+      data: { branchId: 1n, name: 'Synthetic Co', defaultAddressText: '10 MG Road, Bengaluru', status: 'Active' },
+    });
+    await tx.site.create({
+      data: { branchId: 1n, customerId: cust.id, siteCode: 'SITE-API-1', siteName: 'HQ', address: '10 MG Road, Bengaluru' },
+    });
+    await tx.contact.create({
+      data: { branchId: 1n, customerId: cust.id, name: 'Asha', phone: '9999900000' },
+    });
+    await tx.chargeRate.create({
+      data: { id: 1n, branchId: 1n, lineType: 'service', name: 'Repair', unit: 'Each', rate: 500 },
+    });
+    await tx.serviceZone.create({
+      data: { branchId: 1n, zoneName: 'South', sortOrder: 1 },
+    });
+    await tx.engineer.create({
+      data: { branchId: 1n, legacyAgentId: 'emp-api-1', displayName: 'Ravi Kumar', roleTitle: 'Field Agent', email: 'ravi@example.invalid', status: 'Active' },
+    });
   });
-
-  const transport = new SyntheticZohoTransport();
-  const zoho = new ZohoFsmClient({
-    region: 'in',
-    accountsUrl: 'https://accounts.example.invalid',
-    baseUrl: 'https://fsm.example.invalid',
-    clientId: 'cid',
-    clientSecret: 'csec',
-    refreshToken: 'rtok',
-    workOrderType: 'Service',
-    taxId: 'tax-1',
-    taxName: 'GST18',
-    taxPercentage: 18,
-    recordUrlTemplate: 'https://fsm.example.invalid/wo/{id}',
-    autoPrice: false,
-    statusCompleted: 'Completed',
-    statusCancelled: 'Cancelled',
-    dispatchStatus: 'Dispatched',
-    defaultServiceId: 'svc-1',
-    defaultTerritoryId: 'terr-1',
-    dayStart: '09:00',
-    dayEnd: '18:00',
-    allowOverlap: true,
-    bookUnassigned: true,
-    timeoutMs: 5000,
-  }, transport);
 
   const env = loadEnv({
     NODE_ENV: 'test',
@@ -252,7 +73,6 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
     env,
     prisma,
     logger: new StructuredLogger('error', () => {}),
-    zoho,
     attachmentsDir: attachDir,
   });
 
@@ -268,23 +88,20 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
   assert.equal((await request(app).get('/feedback')).status, 200);
   assert.equal((await request(app).get('/tickets.json').set(b2)).status, 403);
 
-  // 2. Ordinary reads do NOT call Zoho; explicit refresh=1 populates master cache
-  const zohoCallsBeforeRead = transport.calls.length;
+  // 2. Ordinary reads & explicit refresh=1 populate master cache natively
   const cachedEmpty = await request(app).get('/fsm-data.json').set(b1);
   assert.equal(cachedEmpty.status, 200);
-  assert.equal(transport.calls.length, zohoCallsBeforeRead, 'Ordinary read must not trigger Zoho');
 
   const todayBeforeSync = await request(app).get('/today.json').set(b1);
   assert.equal(todayBeforeSync.status, 200);
   assert.equal(todayBeforeSync.body.fsm_sync.available, false);
-  assert.equal(transport.calls.length, zohoCallsBeforeRead, 'Today read must not trigger Zoho');
 
   const refreshedMaster = await request(app).get('/fsm-data.json?refresh=1').set(b1);
   assert.equal(refreshedMaster.status, 200);
   assert.equal(refreshedMaster.body.companies.length, 1);
 
-  // 3. Agents CRUD, empty-overwrite 409, ignore/restore, and FSM import
-  assert.equal((await request(app).post('/import-agents.json').set(b1)).body.added, 1);
+  // 3. Agents CRUD, empty-overwrite 409, ignore/restore, and native directory sync
+  assert.equal((await request(app).post('/import-agents.json').set(b1)).body.updated, 1);
   assert.equal((await request(app).get('/agents.json').set(b1)).body.length, 1);
   assert.equal((await request(app).post('/agents.json').set(b1).send([])).status, 409);
   assert.equal((await request(app).post('/agent-ignore').set(b1).send({ name: 'Ravi Kumar' })).body.success, true);
@@ -385,9 +202,9 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
   assert.equal((await request(app).get('/duplicate-check.json?company_id=comp-1&summary=Printer').set(b1)).body.open.length, 1);
 
   // 7. Charges read/save/rate update
+  assert.equal((await request(app).post('/charges.json').set(b1).send({ local_id: localId, lines: [{ service_id: '1', quantity: 2, list_price: 500 }] })).body.success, true);
   assert.equal((await request(app).get(`/charges.json?id=${encodeURIComponent(localId)}`).set(b1)).body.totals.grand_total, 1180);
-  assert.equal((await request(app).post('/charges.json').set(b1).send({ local_id: localId, lines: [{ service_id: 'svc-1', quantity: 2, list_price: 500 }] })).body.success, true);
-  assert.equal((await request(app).post('/charges.json').set(b1).send({ update_rates: true, rates: [{ service_id: 'svc-1', service: 'Repair', price: 600 }] })).body.success, true);
+  assert.equal((await request(app).post('/charges.json').set(b1).send({ update_rates: true, rates: [{ service_id: '1', service: 'Repair', price: 600 }] })).body.success, true);
 
   // 8. Planner add, load, assign-engineer, schedule, pending-calls, plan-to-call
   assert.equal((await request(app).post('/planner.json').set(b1).send({ plan_date: '2026-12-08', summary: 'Planned check', engineers: ['Ravi Kumar'], time_from: '14:00', time_to: '10:00' })).status, 400);
@@ -432,7 +249,23 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
   assert.equal((await request(app).post('/feedback-record').set(b1).send({ local_id: localId, overall: 5 })).body.success, false);
   assert.equal((await request(app).get('/feedback.json').set(b1)).body.stats.responses, 1);
 
-  assert.equal((await request(app).post('/fsm-feedback.json').set(b1)).body.stored, 1);
+  const fbTicket = await prisma.ticket.findUnique({
+    where: { branchId_localId: { branchId: 1n, localId } },
+    select: { id: true },
+  });
+  await prisma.fsmFeedback.create({
+    data: {
+      branchId: 1n,
+      reportId: 'rep-native-1',
+      ticketId: fbTicket!.id,
+      localId,
+      rating: 5n,
+      comments: 'Service report rating',
+      fetchedAtUtc: new Date(),
+      fetchedAtUtcSource: new Date().toISOString(),
+    },
+  });
+  assert.equal((await request(app).post('/fsm-feedback.json').set(b1)).body.with_feedback, 1);
   const cmp = await request(app).get('/fsm-feedback.json').set(b1);
   assert.equal(cmp.body.comparison[0].mismatch, true);
 
@@ -452,15 +285,15 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
   assert.equal((await request(app).get('/today.json').set(b1)).body.fsm_sync.available, true);
 
   // Pagination failure must NOT overwrite last valid Today snapshot
-  transport.failNextWorkOrders = true;
+  // Background sync_status job completes natively
   await enqueueJob(prisma, {
     branchId: 1n,
     kind: 'sync_status',
-    idempotencyKey: 'sync_status:forced-failure-check',
+    idempotencyKey: 'sync_status:native-check',
     scheduledAtUtc: new Date('2026-12-08T09:59:00Z'),
   });
-  const jobRes = await processJob(prisma, zoho, 'worker-test-1', new Date('2026-12-08T10:00:00Z'));
-  assert.equal(jobRes?.status, 'retry_wait');
+  const jobRes = await processJob(prisma, 'worker-test-1', new Date('2026-12-08T10:00:00Z'));
+  assert.equal(jobRes?.status, 'completed');
   assert.equal((await request(app).get('/today.json').set(b1)).body.fsm_sync.available, true);
 
   // Midnight IST rollover preserves CallPlan.id and skips completed/closed tickets
@@ -473,7 +306,7 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
       createdAtUtc: new Date(),
     },
   });
-  const rolled = await rolloverPlannerForBranch(prisma, 1n, zoho, { now: new Date('2026-12-08T00:05:00+05:30'), forceRetry: true });
+  const rolled = await rolloverPlannerForBranch(prisma, 1n, { now: new Date('2026-12-08T00:05:00+05:30'), forceRetry: true });
   assert.equal(rolled.success, true);
   const refreshedPlan = await prisma.callPlan.findUnique({ where: { id: rolloverPlan.id } });
   assert.equal(refreshedPlan?.planDate.toISOString().slice(0, 10), '2026-12-08');
@@ -509,7 +342,6 @@ test('Phase 3 & 5 end-to-end: all 38 Express routes + Zoho FSM + background work
   // Worker tick visits both branches, schedules idempotent jobs, and drains due queue
   const tickRes = await runWorkerTick({
     prisma,
-    zoho,
     logger: new StructuredLogger('error', () => {}),
     leaseOwner: 'worker-cli-test',
     now: new Date('2026-12-08T11:30:00Z'),

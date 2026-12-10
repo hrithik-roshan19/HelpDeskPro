@@ -59,7 +59,7 @@ export function NewCallView(props: {
   const [charges, setCharges] = useState<ChargeLine[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [lastZohoNotice, setLastZohoNotice] = useState<string | null>(null);
+  const [lastSaveNotice, setLastSaveNotice] = useState<string | null>(null);
   const [refreshingFsm, setRefreshingFsm] = useState(false);
 
   const fsmQuery = useQuery({
@@ -215,9 +215,9 @@ export function NewCallView(props: {
     try {
       const fresh = await apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json?refresh=1');
       qc.setQueryData([branchId, 'fsm-data'], fresh);
-      notify(`Loaded ${fresh.companies.length} companies from Zoho FSM`);
+      notify(`Loaded ${fresh.companies.length} companies from master cache`);
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Failed to refresh Zoho FSM cache', 'err');
+      notify(err instanceof ApiError ? err.message : 'Failed to refresh master data cache', 'err');
     } finally {
       setRefreshingFsm(false);
     }
@@ -318,7 +318,7 @@ export function NewCallView(props: {
 
   const handleSubmit = async (isDraft: boolean) => {
     setFormError(null);
-    setLastZohoNotice(null);
+    setLastSaveNotice(null);
     if (!summary.trim() && !problemDesc.trim()) {
       setFormError('Describe the problem or provide a call summary first.');
       return;
@@ -399,12 +399,10 @@ export function NewCallView(props: {
       if (isDraft) {
         notify(`Saved draft ${ticketNo}`);
       } else {
-        const zMsg = res.zoho?.synced
-          ? `Created ${ticketNo} & synced Zoho WO ${res.zoho.record_uid ?? ''}`
-          : `Saved ${ticketNo} locally${res.zoho?.error ? ` (Zoho: ${res.zoho.error})` : ''}`;
+        const zMsg = `Created ${ticketNo} in HelpDesk Pro`;
         resetForm();
-        setLastZohoNotice(zMsg);
-        notify(zMsg, res.zoho?.synced ? 'ok' : 'warn');
+        setLastSaveNotice(zMsg);
+        notify(zMsg, 'ok');
       }
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : 'Save failed.');
@@ -437,7 +435,7 @@ export function NewCallView(props: {
               disabled={refreshingFsm}
               className="hd-btn text-xs py-1 px-2.5"
             >
-              {refreshingFsm ? 'Refreshing…' : 'Refresh from Zoho'}
+              {refreshingFsm ? 'Refreshing…' : 'Refresh Master Data'}
             </button>
           </div>
 
@@ -469,7 +467,7 @@ export function NewCallView(props: {
                   >
                     {selectedCompany.address_text
                       ? `Service address: ${selectedCompany.address_text}`
-                      : 'No service address mapped in Zoho FSM.'}
+                      : 'No service address mapped.'}
                   </p>
                 ) : (
                   <input
@@ -786,7 +784,7 @@ export function NewCallView(props: {
                   setManualSummary(true);
                   setSummary(e.target.value);
                 }}
-                placeholder="Complete issue summary for Zoho FSM work order..."
+                placeholder="Complete issue summary for service ticket..."
               />
             </div>
           </div>
@@ -909,9 +907,9 @@ export function NewCallView(props: {
             {formError}
           </div>
         )}
-        {lastZohoNotice && (
+        {lastSaveNotice && (
           <div className="rounded-xl border border-[var(--accent)] bg-[var(--bg-info)] px-4 py-2.5 text-xs text-[var(--accent-dark)]">
-            {lastZohoNotice}
+            {lastSaveNotice}
           </div>
         )}
 

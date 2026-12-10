@@ -78,7 +78,7 @@ export function TodayDashboardView() {
 
       <div className="hd-card overflow-hidden">
         <div className="border-b border-[var(--border)] px-4 py-3 text-xs font-semibold uppercase text-[var(--text-secondary)]">
-          Cached Zoho FSM Work Orders ({data?.fsm_jobs.length ?? 0})
+          Today's Work Orders ({data?.fsm_jobs.length ?? 0})
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[680px] text-left text-xs">
@@ -106,7 +106,7 @@ export function TodayDashboardView() {
               {(data?.fsm_jobs ?? []).length === 0 && (
                 <tr>
                   <td colSpan={6} className="p-6 text-center text-[var(--text-secondary)]">
-                    No cached Zoho work orders for {data?.date ?? 'today'} in this branch yet.
+                    No work orders for {data?.date ?? 'today'} in this branch yet.
                   </td>
                 </tr>
               )}

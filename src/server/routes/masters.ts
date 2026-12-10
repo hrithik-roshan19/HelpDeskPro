@@ -61,7 +61,7 @@ export function createMastersRouter(deps: {
       ]);
       res.json(serializeJson({
         mode: {
-          zohoEnabled: false,
+          nativeFsm: true,
           erpnext: process.env.ERPNEXT_MODE ?? 'simulated',
           lystloc: process.env.LYSTLOC_MODE ?? 'simulated',
           telegram: process.env.TELEGRAM_MODE ?? 'simulated',
@@ -77,7 +77,7 @@ export function createMastersRouter(deps: {
           pageSize: Number(process.env.ERPNEXT_PAGE_SIZE ?? 200),
           liveAuthorized: (process.env.ERPNEXT_MODE ?? 'simulated') === 'live',
         },
-        simulatedLabel: 'Simulated Prototype Adapter â€” Zero Live External API Calls',
+        simulatedLabel: 'Simulated Prototype Adapter - Zero Live External API Calls',
         cachedItemCount: itemCount,
         syncStates,
         recentEvents,

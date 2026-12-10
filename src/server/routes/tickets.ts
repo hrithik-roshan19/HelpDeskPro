@@ -5,7 +5,6 @@ import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthContext } from '../auth.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
-import type { ZohoFsmClient } from '../integrations/zohoClient.ts';
 import {
   generateLocalTicketId,
   setTicketStatusForBranch,
@@ -126,11 +125,10 @@ function parseDiagnosticsItems(raw: string) {
 export function createTicketsRouter(options: {
   prisma: PrismaClient;
   authenticate: RequestHandler;
-  zoho: ZohoFsmClient;
   attachmentsDir: string;
 }) {
   const router = express.Router();
-  const { prisma, authenticate, zoho, attachmentsDir } = options;
+  const { prisma, authenticate, attachmentsDir } = options;
 
   router.post(
     '/submit_ticket.php',
@@ -178,7 +176,7 @@ export function createTicketsRouter(options: {
           res.status(400).json({
             success: false,
             needs_address: true,
-            error: `${data.company_name.trim() || 'This customer'} has no service address in Zoho FSM.`,
+            error: `${data.company_name.trim() || 'This customer'} has no service address mapped.`,
           });
           return;
         }
@@ -353,42 +351,27 @@ export function createTicketsRouter(options: {
         return;
       }
 
-      const zohoRes = await zoho.createWorkOrder({
-        ticket_no: ticketNo,
-        company_id: data.company_id.trim(),
-        contact_id: data.contact_id.trim(),
-        service_id: data.service_id.trim(),
-        service_address_id: data.service_address_id.trim(),
-        billing_address_id: data.billing_address_id.trim() || data.service_address_id.trim(),
-        territory_id: data.territory_id.trim(),
-        summary: data.summary.trim(),
-        description: data.description.trim(),
-        priority: data.priority.trim(),
-        category: data.category.trim(),
-        subcategory: data.subcategory.trim(),
-        sla: data.sla.trim(),
-        agent: data.agent.trim(),
-        device: data.device.trim(),
-        affected: data.affected.trim(),
-        phone: data.phone.trim(),
-        email: data.email.trim(),
-        alt_contact_name: data.alt_contact_name.trim(),
-        alt_contact_phone: data.alt_contact_phone.trim(),
-        warranty: data.warranty.trim(),
-        charge_lines: data.charge_lines.trim(),
-      });
+      const nativeStatus = {
+        attempted: false,
+        synced: true,
+        status: 'native',
+        record_id: null,
+        record_uid: ticketNo,
+        http_code: null,
+        message: 'Managed natively in HelpDesk Pro PostgreSQL.',
+        error: null,
+      };
 
       await prisma.ticket.update({
         where: { branchId_id: { branchId, id: savedTicket.id } },
         data: {
-          zohoStatus: zohoRes.status,
-          zohoRecordId: zohoRes.record_id,
-          zohoRecordUid: zohoRes.record_uid,
-          zohoHttpCode: zohoRes.http_code !== null ? BigInt(zohoRes.http_code) : null,
-          zohoMessage: zohoRes.message,
-          zohoError: zohoRes.error,
-          zohoSyncedAtUtc: zohoRes.synced ? new Date() : null,
-          zohoAttempts: { increment: 1 },
+          zohoStatus: 'native',
+          zohoRecordUid: ticketNo,
+          zohoMessage: nativeStatus.message,
+          zohoError: null,
+          zohoSyncedAtUtc: new Date(),
+          fsmStatus: 'New',
+          fsmStatusAtUtc: new Date(),
         },
       });
 
@@ -396,10 +379,8 @@ export function createTicketsRouter(options: {
         success: true,
         local_id: savedTicket.localId,
         attachments: attachmentCount,
-        message: zohoRes.synced
-          ? 'Call created in Zoho FSM. Assign an engineer in the call planner to book the visit.'
-          : 'Call saved here, but FSM did not accept it.',
-        zoho: zohoRes,
+        message: 'Ticket created in HelpDesk Pro. Assign an engineer in the call planner to book the visit.',
+        zoho: nativeStatus,
         assign_error: null,
         appointments: [],
       });
@@ -483,11 +464,7 @@ export function createTicketsRouter(options: {
     }
 
     const recordId = row.zohoRecordId?.trim() ?? '';
-    const fsmUrl = recordId
-      ? zoho.cfg.recordUrlTemplate
-        ? zoho.cfg.recordUrlTemplate.replace('{id}', encodeURIComponent(recordId))
-        : zoho.cfg.baseUrl
-      : '';
+    const fsmUrl = '';
 
     const fb = row.feedback[0] ?? null;
     const fsmFb = row.fsmFeedback[0] ?? null;
@@ -618,7 +595,7 @@ export function createTicketsRouter(options: {
       const branch = getAuthorizedBranch(req)!;
       const auth = getAuthContext(req)!;
       const body = (req as unknown as { validatedBody: z.infer<typeof ticketStatusBodySchema> }).validatedBody;
-      const result = await setTicketStatusForBranch(prisma, zoho, {
+      const result = await setTicketStatusForBranch(prisma, {
         branchId: BigInt(branch.branchId),
         localId: body.local_id,
         status: body.status,
@@ -661,19 +638,8 @@ export function createTicketsRouter(options: {
         });
         if (!ticket) return { success: false, error: 'Ticket not found.' };
 
-        let fsmDeleted = 0n;
+        const fsmDeleted = 0n;
         const recordId = ticket.zohoRecordId?.trim() ?? '';
-        if (body.also_fsm && recordId) {
-          const delRes = await zoho.requestJson('DELETE', `Work_Orders/${encodeURIComponent(recordId)}`);
-          if (delRes.httpCode < 200 || delRes.httpCode >= 300) {
-            return {
-              success: false,
-              fsm_only: true,
-              error: `FSM refused to delete work order ${recordId}. HTTP ${delRes.httpCode}`,
-            };
-          }
-          fsmDeleted = 1n;
-        }
 
         let purgedFiles = 0;
         for (const a of ticket.attachments) {
@@ -756,14 +722,14 @@ export function createTicketsRouter(options: {
           actorRef: auth.login,
           subjectRef: localId,
           outcome: 'succeeded',
-          metadata: { alsoFsm: body.also_fsm, fsmDeleted: fsmDeleted === 1n },
+          metadata: { alsoFsm: body.also_fsm, fsmDeleted: false },
         });
 
         return {
           success: true,
           local_id: localId,
           files: purgedFiles,
-          fsm_deleted: fsmDeleted === 1n,
+          fsm_deleted: false,
           fsm_left: Boolean(recordId) && fsmDeleted === 0n,
           fsm_record: recordId,
         };
@@ -889,29 +855,24 @@ export function createTicketsRouter(options: {
         charge_lines: ticket.chargeLines,
       };
 
-      const zohoRes = await zoho.createWorkOrder(merged);
-      if (zohoRes.synced) {
-        await prisma.ticket.update({
-          where: { branchId_id: { branchId, id: ticket.id } },
-          data: {
-            zohoRecordId: zohoRes.record_id,
-            zohoStatus: 'success',
-            zohoError: null,
-            zohoMessage: zohoRes.message,
-            zohoSyncedAtUtc: new Date(),
-            zohoAttempts: { increment: 1 },
-            summary: merged.summary,
-            priority: merged.priority,
-            serviceId: merged.service_id,
-            serviceName: merged.service_name,
-          },
-        });
-      }
+      await prisma.ticket.update({
+        where: { branchId_id: { branchId, id: ticket.id } },
+        data: {
+          zohoStatus: 'native',
+          zohoError: null,
+          zohoMessage: 'Managed natively in HelpDesk Pro PostgreSQL.',
+          zohoSyncedAtUtc: new Date(),
+          summary: merged.summary,
+          priority: merged.priority,
+          serviceId: merged.service_id,
+          serviceName: merged.service_name,
+        },
+      });
 
       res.status(200).json({
-        success: zohoRes.synced,
-        record_id: zohoRes.record_id,
-        error: zohoRes.error,
+        success: true,
+        record_id: ticket.zohoRecordId,
+        error: null,
         assigned: [],
         assign_errors: [],
       });

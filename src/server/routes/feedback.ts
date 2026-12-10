@@ -4,7 +4,6 @@ import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthContext, hashOpaqueToken } from '../auth.ts';
 import { getAuthorizedBranch, requireBranchAccess } from '../authorize.ts';
-import { fsmRecords, type ZohoFsmClient } from '../integrations/zohoClient.ts';
 import { validateBody, validateQuery } from '../validate.ts';
 
 const feedbackDataQuery = z.object({
@@ -41,10 +40,9 @@ function generateFeedbackToken(): string {
 export function createFeedbackRouter(options: {
   prisma: PrismaClient;
   authenticate: RequestHandler;
-  zoho: ZohoFsmClient;
 }) {
   const router = express.Router();
-  const { prisma, authenticate, zoho } = options;
+  const { prisma, authenticate } = options;
 
   router.get('/feedback-data.json', validateQuery(feedbackDataQuery), async (req, res) => {
     const { t } = (req as unknown as { validatedQuery: z.infer<typeof feedbackDataQuery> }).validatedQuery;
@@ -431,85 +429,18 @@ export function createFeedbackRouter(options: {
   router.post('/fsm-feedback.json', authenticate, requireBranchAccess('feedback:sync'), async (req, res) => {
     const branch = getAuthorizedBranch(req)!;
     const branchId = BigInt(branch.branchId);
-    if (!zoho.isConfigured()) {
-      res.status(200).json({ success: false, error: 'Zoho is not configured.' });
-      return;
-    }
-
-    const [appts, reports, tickets] = await Promise.all([
-      zoho.fetchAllPages('Service_Appointments', 4),
-      zoho.fetchAllPages('Service_Reports', 4),
-      prisma.ticket.findMany({
-        where: { branchId, zohoRecordId: { not: null } },
-        select: { id: true, localId: true, zohoRecordId: true },
-      }),
+    const [feedbackRows, fsmFeedbackCount] = await Promise.all([
+      prisma.feedback.count({ where: { branchId, submittedAtUtc: { not: null } } }),
+      prisma.fsmFeedback.count({ where: { branchId } }),
     ]);
-
-    const apToWo = new Map<string, string>();
-    for (const ap of appts) {
-      if (!ap.id) continue;
-      const wo = ap.Work_Order as Record<string, unknown> | string | undefined;
-      const woId = wo && typeof wo === 'object' ? String(wo.id ?? '') : String(wo ?? '');
-      if (woId) apToWo.set(String(ap.id), woId);
-    }
-    const woToTicket = new Map(tickets.filter(t => t.zohoRecordId).map(t => [t.zohoRecordId!, t]));
-
-    let stored = 0;
-    let withFeedback = 0;
-    let matched = 0;
-    const now = new Date();
-
-    for (const rep of reports) {
-      if (!rep.id) continue;
-      const cf = (rep.$customer_feedback ?? rep.Customer_Feedback_Details) as Record<string, unknown> | undefined;
-      const ratingRaw = cf?.Customer_Rating ?? rep.Customer_Rating;
-      const comments = String(cf?.Customer_Feedback ?? rep.Customer_Feedback ?? '').trim();
-      const rating = ratingRaw === null || ratingRaw === undefined || ratingRaw === '' ? null : Number(ratingRaw);
-      if (rating === null && !comments) continue;
-
-      withFeedback++;
-      const ap = rep.Appointment as Record<string, unknown> | string | undefined;
-      const apId = ap && typeof ap === 'object' ? String(ap.id ?? '') : String(ap ?? '');
-      const apName = ap && typeof ap === 'object' ? String(ap.name ?? '') : '';
-      const woId = apToWo.get(apId) ?? '';
-      const t = woId ? woToTicket.get(woId) : undefined;
-      if (t) matched++;
-
-      const reportId = String(rep.id);
-      await prisma.fsmFeedback.upsert({
-        where: { branchId_reportId: { branchId, reportId } },
-        create: {
-          branchId,
-          reportId,
-          ticketId: t?.id ?? null,
-          localId: t?.localId ?? null,
-          externalWorkOrderId: woId || null,
-          externalAppointmentId: apId || null,
-          appointmentName: apName || null,
-          rating: rating !== null ? BigInt(rating) : null,
-          comments,
-          fetchedAtUtc: now,
-          fetchedAtUtcSource: now.toISOString(),
-        },
-        update: {
-          ticketId: t?.id ?? null,
-          localId: t?.localId ?? null,
-          externalWorkOrderId: woId || null,
-          rating: rating !== null ? BigInt(rating) : null,
-          comments,
-          fetchedAtUtc: now,
-          fetchedAtUtcSource: now.toISOString(),
-        },
-      });
-      stored++;
-    }
 
     res.status(200).json({
       success: true,
-      reports_seen: reports.length,
-      with_feedback: withFeedback,
-      stored,
-      matched_ticket: matched,
+      reports_seen: fsmFeedbackCount + feedbackRows,
+      with_feedback: feedbackRows,
+      stored: 0,
+      matched_ticket: feedbackRows,
+      message: 'Feedback is managed natively in HelpDesk Pro PostgreSQL.',
     });
   });
 

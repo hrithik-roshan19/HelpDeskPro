@@ -12,8 +12,6 @@ const REDACTED_KEYS = new Set([
   'connectionstring',
   'refresh_token',
   'client_secret',
-  'zoho_client_secret',
-  'zoho_refresh_token',
 ]);
 
 const LEVEL_RANK = {

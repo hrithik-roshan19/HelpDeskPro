@@ -59,14 +59,14 @@ export function CustomersView() {
             </p>
           </div>
           <span className="rounded-full bg-[var(--bg-info)] px-3 py-1 text-xs font-medium text-[var(--text-info)]">
-            ERPNext Authority â€¢ Read-Only
+            ERPNext Authority | Read-Only
           </span>
         </div>
 
         <div className="mt-3 flex flex-wrap gap-2">
           <input
             className="hd-input max-w-xs"
-            placeholder="Search name, ERPNext ID, GSTINâ€¦"
+            placeholder="Search name, ERPNext ID, GSTIN..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             aria-label="Search customers"
@@ -98,17 +98,17 @@ export function CustomersView() {
             </thead>
             <tbody>
               {listQuery.isLoading && (
-                <tr><td colSpan={7} className="py-4 text-center text-[var(--text-secondary)]">Loading customersâ€¦</td></tr>
+                <tr><td colSpan={7} className="py-4 text-center text-[var(--text-secondary)]">Loading customers...</td></tr>
               )}
               {!listQuery.isLoading && customers.length === 0 && (
                 <tr><td colSpan={7} className="py-4 text-center text-[var(--text-secondary)]">No customers found.</td></tr>
               )}
               {customers.map(c => (
                 <tr key={c.id} className="border-b border-[var(--border)] last:border-0">
-                  <td className="py-2 pr-3 mono">{c.erpnextId ?? 'â€”'}</td>
+                  <td className="py-2 pr-3 mono">{c.erpnextId ?? '-'}</td>
                   <td className="py-2 pr-3 font-medium">{c.name}</td>
-                  <td className="py-2 pr-3">{c.customerGroup ?? 'â€”'}</td>
-                  <td className="py-2 pr-3 mono">{c.gstin ?? 'â€”'}</td>
+                  <td className="py-2 pr-3">{c.customerGroup ?? '-'}</td>
+                  <td className="py-2 pr-3 mono">{c.gstin ?? '-'}</td>
                   <td className="py-2 pr-3">
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                       c.status === 'Blocked'
@@ -119,7 +119,7 @@ export function CustomersView() {
                     </span>
                   </td>
                   <td className="py-2 pr-3">
-                    {c._count ? `${c._count.sites} sites â€¢ ${c._count.assets} assets â€¢ ${c._count.contracts} AMCs` : 'â€”'}
+                    {c._count ? `${c._count.sites} sites | ${c._count.assets} assets | ${c._count.contracts} AMCs` : '-'}
                   </td>
                   <td className="py-2">
                     <button type="button" className="hd-btn text-xs" onClick={() => setSelectedId(c.id)}>
@@ -139,7 +139,7 @@ export function CustomersView() {
             <div>
               <h3 className="text-base font-semibold">{detail.name}</h3>
               <p className="text-xs text-[var(--text-secondary)]">
-                <span className="mono">{detail.erpnextId}</span> â€¢ GSTIN: <span className="mono">{detail.gstin ?? 'N/A'}</span> â€¢ {detail.defaultAddressText ?? 'No billing address'}
+                <span className="mono">{detail.erpnextId}</span> | GSTIN: <span className="mono">{detail.gstin ?? 'N/A'}</span> | {detail.defaultAddressText ?? 'No billing address'}
               </p>
             </div>
             <button type="button" className="hd-btn text-xs" onClick={() => setSelectedId(null)}>Close Detail</button>
@@ -258,11 +258,11 @@ export function ContactsView() {
           <tbody>
             {(contactsQuery.data?.items ?? []).map(c => (
               <tr key={c.id} className="border-b border-[var(--border)] last:border-0">
-                <td className="py-2 pr-3 font-medium">{c.name}<div className="text-[11px] text-[var(--text-secondary)]">{c.designation ?? 'â€”'}</div></td>
+                <td className="py-2 pr-3 font-medium">{c.name}<div className="text-[11px] text-[var(--text-secondary)]">{c.designation ?? '-'}</div></td>
                 <td className="py-2 pr-3">{c.customer?.name}</td>
                 <td className="py-2 pr-3 mono">{c.phone} / {c.whatsapp ?? c.phone}</td>
                 <td className="py-2 pr-3">{c.isErpnextSynced ? 'ERPNext Synced' : 'Local Contact'}</td>
-                <td className="py-2">{c.isPrimary ? <span className="rounded-full bg-[var(--bg-info)] px-2 py-0.5 text-[11px] text-[var(--text-info)]">Primary</span> : 'â€”'}</td>
+                <td className="py-2">{c.isPrimary ? <span className="rounded-full bg-[var(--bg-info)] px-2 py-0.5 text-[11px] text-[var(--text-info)]">Primary</span> : '-'}</td>
               </tr>
             ))}
           </tbody>
@@ -277,7 +277,7 @@ export function ContactsView() {
         <div>
           <label className="block text-xs font-medium mb-1">Customer *</label>
           <select className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)}>
-            <option value="">Select Customerâ€¦</option>
+            <option value="">Select Customer...</option>
             {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
@@ -302,7 +302,7 @@ export function ContactsView() {
           Set as Primary Contact for Customer
         </label>
         <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMutation.isPending}>
-          {createMutation.isPending ? 'Savingâ€¦' : 'Save Contact'}
+          {createMutation.isPending ? 'Saving...' : 'Save Contact'}
         </button>
       </form>
     </div>
@@ -378,8 +378,8 @@ export function SitesView() {
                 <td className="py-2 pr-3 mono font-medium">{s.siteCode}</td>
                 <td className="py-2 pr-3">{s.siteName}<div className="text-[11px] text-[var(--text-secondary)]">{s.city}</div></td>
                 <td className="py-2 pr-3">{s.customer?.name}</td>
-                <td className="py-2 pr-3">{s.zone} â€¢ <span className="mono">{s.zipCode}</span></td>
-                <td className="py-2 mono">{s.geofenceM}m ({s.latitude ?? 'â€”'}, {s.longitude ?? 'â€”'})</td>
+                <td className="py-2 pr-3">{s.zone} | <span className="mono">{s.zipCode}</span></td>
+                <td className="py-2 mono">{s.geofenceM}m ({s.latitude ?? '-'}, {s.longitude ?? '-'})</td>
               </tr>
             ))}
           </tbody>
@@ -389,7 +389,7 @@ export function SitesView() {
       <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
         <h3 className="text-sm font-semibold">New Site (Auto SITE-####)</h3>
         <select className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)} aria-label="Site Customer">
-          <option value="">Select Customerâ€¦</option>
+          <option value="">Select Customer...</option>
           {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <input className="hd-input" required placeholder="Site Name *" value={siteName} onChange={e => setSiteName(e.target.value)} />
@@ -416,11 +416,11 @@ export function SitesView() {
           </svg>
           <div>
             <div className="font-medium">Coordinate Geofence: {geofenceM || 200}m</div>
-            <div className="text-[11px] text-[var(--text-secondary)]">Center: {latitude || 'â€”'}, {longitude || 'â€”'}</div>
+            <div className="text-[11px] text-[var(--text-secondary)]">Center: {latitude || '-'}, {longitude || '-'}</div>
           </div>
         </div>
         <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMutation.isPending}>
-          {createMutation.isPending ? 'Creatingâ€¦' : 'Create Site'}
+          {createMutation.isPending ? 'Creating...' : 'Create Site'}
         </button>
       </form>
     </div>
@@ -495,7 +495,7 @@ export function AssetsView() {
               {(assetsQuery.data?.items ?? []).map(a => (
                 <tr key={a.id} className="border-b border-[var(--border)] last:border-0">
                   <td className="py-2 pr-3 mono font-medium">{a.assetCode}{a.parentAsset && <div className="text-[11px] text-[var(--text-secondary)]">â†³ {a.parentAsset.assetCode}</div>}</td>
-                  <td className="py-2 pr-3">{a.label}<div className="text-[11px] text-[var(--text-secondary)]">{a.brand ?? 'â€”'} â€¢ {a.serialNumber ?? 'No SN'}</div></td>
+                  <td className="py-2 pr-3">{a.label}<div className="text-[11px] text-[var(--text-secondary)]">{a.brand ?? '-'} | {a.serialNumber ?? 'No SN'}</div></td>
                   <td className="py-2 pr-3">{a.site?.siteName}</td>
                   <td className="py-2 pr-3">{a.warrantyStatus ?? 'No Warranty'}</td>
                   <td className="py-2">
@@ -510,12 +510,12 @@ export function AssetsView() {
         <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
           <h3 className="text-sm font-semibold">Register Asset (Auto AST-#####)</h3>
           <select className="hd-select" required value={customerId} onChange={e => { setCustomerId(e.target.value); setSiteId(''); }}>
-            <option value="">Select Customerâ€¦</option>
+            <option value="">Select Customer...</option>
             {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <select className="hd-select" required value={siteId} onChange={e => setSiteId(e.target.value)} disabled={!customerId}>
-            <option value="">Select Siteâ€¦</option>
-            {(sitesQuery.data?.items ?? []).map(s => <option key={s.id} value={s.id}>{s.siteCode} â€” {s.siteName}</option>)}
+            <option value="">Select Site...</option>
+            {(sitesQuery.data?.items ?? []).map(s => <option key={s.id} value={s.id}>{s.siteCode} - {s.siteName}</option>)}
           </select>
           <input className="hd-input" required placeholder="Asset Label *" value={label} onChange={e => setLabel(e.target.value)} />
           <select className="hd-select" value={category} onChange={e => setCategory(e.target.value)}>
@@ -527,7 +527,7 @@ export function AssetsView() {
           </div>
           <input className="hd-input" type="date" value={warrantyExpiry} onChange={e => setWarrantyExpiry(e.target.value)} aria-label="Warranty Expiry" />
           <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMutation.isPending}>
-            {createMutation.isPending ? 'Savingâ€¦' : 'Create Asset'}
+            {createMutation.isPending ? 'Saving...' : 'Create Asset'}
           </button>
         </form>
       </div>
@@ -579,9 +579,9 @@ export function AmcContractsView() {
               <td className="py-2 pr-3">{a.kind}</td>
               <td className="py-2 pr-3 mono">â‚¹{a.value ?? '0.00'}</td>
               <td className="py-2 pr-3">
-                {a.amcContractSites.map(s => s.site.siteCode).join(', ')} â€¢ {a.amcContractCategories.map(c => c.category).join(', ')}
+                {a.amcContractSites.map(s => s.site.siteCode).join(', ')} | {a.amcContractCategories.map(c => c.category).join(', ')}
               </td>
-              <td className="py-2">{a.daysLeft !== null ? `${a.daysLeft} days left` : 'â€”'}</td>
+              <td className="py-2">{a.daysLeft !== null ? `${a.daysLeft} days left` : '-'}</td>
             </tr>
           ))}
         </tbody>

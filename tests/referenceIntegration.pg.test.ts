@@ -292,7 +292,7 @@ test('Reference Integration: Phone/GPS, Contacts, Sites, Assets, AMC lifecycle/r
 
     const intStatus = await request(app).get('/api/integrations/status').set(hdr);
     assert.equal(intStatus.status, 200);
-    assert.equal(intStatus.body.mode.zohoEnabled, false);
+    assert.equal(intStatus.body.mode.nativeFsm, true);
     assert.equal(intStatus.body.erpnextConfig.liveAuthorized, false);
 
     const incSync = await request(app).post('/api/integrations/erpnext/sync').set(hdr).send({ stream: 'all', incremental: true });

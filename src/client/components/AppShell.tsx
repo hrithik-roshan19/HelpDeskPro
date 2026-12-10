@@ -148,6 +148,22 @@ export function AppShell(props: {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem('hd_sidebar_collapsed') === '1'; } catch { return false; }
   });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const defaults: Record<string, boolean> = {};
+    for (const g of NAV_GROUPS) defaults[g.group] = true;
+    try {
+      const saved = localStorage.getItem('hd_nav_groups_open');
+      if (saved) {
+        const parsed = JSON.parse(saved) as Record<string, unknown>;
+        for (const g of NAV_GROUPS) {
+          if (typeof parsed[g.group] === 'boolean') defaults[g.group] = parsed[g.group] as boolean;
+        }
+      }
+    } catch {
+      // Ignore invalid localStorage state
+    }
+    return defaults;
+  });
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -182,6 +198,26 @@ export function AppShell(props: {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    const activeGrp = NAV_GROUPS.find(g => g.items.some(i => i.id === props.activeView));
+    if (activeGrp) {
+      setOpenGroups(prev => {
+        if (prev[activeGrp.group]) return prev;
+        const next = { ...prev, [activeGrp.group]: true };
+        try { localStorage.setItem('hd_nav_groups_open', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    }
+  }, [props.activeView]);
+
+  const toggleGroup = (groupName: string) => {
+    setOpenGroups(prev => {
+      const next = { ...prev, [groupName]: !prev[groupName] };
+      try { localStorage.setItem('hd_nav_groups_open', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
 
   const toggleCollapsed = () => {
     setCollapsed(prev => {
@@ -253,49 +289,81 @@ export function AppShell(props: {
           )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2 py-2.5 space-y-3">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2.5 space-y-2 hd-sidebar-scroll">
           {NAV_GROUPS.map(grp => {
             const visibleItems = grp.items.filter(item => !item.perm || can(item.perm));
             if (visibleItems.length === 0) return null;
+            const isGroupOpen = collapsed ? true : (openGroups[grp.group] ?? true);
+            const panelId = `nav-group-${grp.group.toLowerCase().replace(/\s+/g, '-')}`;
             return (
-            <div key={grp.group} className="space-y-0.5">
-              {!collapsed && (
-                <div className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
-                  {grp.group}
-                </div>
-              )}
-              {visibleItems.map(item => {
-                const active = props.activeView === item.id;
-                const badge = item.badgeKey ? props.badges[item.badgeKey] : undefined;
-                return (
+              <div key={grp.group} className="space-y-0.5">
+                {!collapsed && (
                   <button
-                    key={item.id}
                     type="button"
-                    data-nav={item.id}
-                    title={item.label}
-                    onClick={() => selectAndClose(item.id)}
-                    className={[
-                      'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors',
-                      active
-                        ? 'bg-[var(--bg-info)] text-[var(--accent)] font-medium'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]',
-                    ].join(' ')}
+                    data-nav-group={grp.group}
+                    aria-expanded={isGroupOpen}
+                    aria-controls={panelId}
+                    onClick={() => toggleGroup(grp.group)}
+                    className="flex w-full items-center justify-between rounded-lg bg-[var(--bg-secondary)]/60 px-2.5 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
                   >
-                    <span className={collapsed ? 'md:truncate' : ''}>{collapsed ? item.label.slice(0, 2) : item.label}</span>
-                    {!collapsed && typeof badge === 'number' && badge > 0 && (
-                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-dark)]">
-                        {badge}
-                      </span>
-                    )}
+                    <span className="truncate">{grp.group}</span>
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      aria-hidden="true"
+                      className={[
+                        'flex-shrink-0 text-[var(--text-secondary)] transition-transform duration-200',
+                        isGroupOpen ? 'rotate-0' : '-rotate-90',
+                      ].join(' ')}
+                    >
+                      <path
+                        d="M4 6l4 4 4-4"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </button>
-                );
-              })}
-            </div>
+                )}
+                {isGroupOpen && (
+                  <div id={panelId} className="space-y-0.5 pt-0.5 transition-all duration-150">
+                    {visibleItems.map(item => {
+                      const active = props.activeView === item.id;
+                      const badge = item.badgeKey ? props.badges[item.badgeKey] : undefined;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-nav={item.id}
+                          title={item.label}
+                          onClick={() => selectAndClose(item.id)}
+                          className={[
+                            'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
+                            active
+                              ? 'bg-[var(--bg-info)] text-[var(--accent)] font-medium'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]',
+                          ].join(' ')}
+                        >
+                          <span className={collapsed ? 'md:truncate' : 'truncate'}>{collapsed ? item.label.slice(0, 2) : item.label}</span>
+                          {!collapsed && typeof badge === 'number' && badge > 0 && (
+                            <span className="ml-2 flex-shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-dark)]">
+                              {badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
 
-        <div className="border-t border-[var(--border)] px-3.5 py-3 text-[11px] space-y-1.5">
+        <div className="flex-shrink-0 border-t border-[var(--border)] bg-[var(--bg-primary)] px-3.5 py-3 text-[11px] space-y-1.5">
           <div className="flex justify-between">
             <span className="text-[var(--text-secondary)]">Open tickets</span>
             <span className="font-semibold">{props.badges.openTickets ?? 0}</span>

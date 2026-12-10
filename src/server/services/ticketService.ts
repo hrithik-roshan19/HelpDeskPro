@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
-import type { ZohoFsmClient } from '../integrations/zohoClient.ts';
 import { istDateString } from '../utils/calendar.ts';
 
 export const TICKET_STATUSES = {
@@ -191,7 +190,6 @@ export function summarySimilarity(a: string, b: string): number {
 
 export async function setTicketStatusForBranch(
   prisma: PrismaClient,
-  zoho: ZohoFsmClient,
   input: { branchId: bigint; localId: string; status: string; note: string; by: string },
 ) {
   if (!(input.status in TICKET_STATUSES)) {
@@ -236,19 +234,15 @@ export async function setTicketStatusForBranch(
     }
   }
 
-  let fsmPush: { ok: boolean; status?: string; error?: string } | null = null;
+  const fsmPush: { ok: boolean; status?: string; error?: string } | null = null;
   const now = new Date();
 
-  if (['completed', 'cancelled', 'closed'].includes(input.status) && ticket.zohoRecordId?.trim()) {
-    const targetFsm = input.status === 'cancelled' ? zoho.cfg.statusCancelled : zoho.cfg.statusCompleted;
-    const push = await zoho.updateWorkOrderStatus(ticket.zohoRecordId.trim(), targetFsm);
-    fsmPush = { ok: push.ok, status: targetFsm, error: push.error };
-    if (push.ok) {
-      await prisma.ticket.update({
-        where: { branchId_id: { branchId: input.branchId, id: ticket.id } },
-        data: { fsmStatus: targetFsm, fsmStatusAtUtc: now },
-      });
-    }
+  if (['completed', 'cancelled', 'closed'].includes(input.status)) {
+    const targetFsm = input.status === 'cancelled' ? 'Cancelled' : 'Completed';
+    await prisma.ticket.update({
+      where: { branchId_id: { branchId: input.branchId, id: ticket.id } },
+      data: { fsmStatus: targetFsm, fsmStatusAtUtc: now },
+    });
   }
 
   await prisma.$transaction(async tx => {

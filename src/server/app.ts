@@ -5,7 +5,6 @@ import type { PrismaClient } from '../generated/prisma/client.ts';
 import { createAuthenticateMiddleware, createPrismaUserResolver, type AuthUserResolver } from './auth.ts';
 import type { AppEnv } from './env.ts';
 import { createErrorHandler, notFoundHandler } from './errors.ts';
-import { ZohoFsmClient, type ZohoTransport } from './integrations/zohoClient.ts';
 import { StructuredLogger } from './logger.ts';
 import { createAmcChargesAttachmentsRouter } from './routes/amcChargesAttachments.ts';
 import { createAuthRouter } from './routes/authRoutes.ts';
@@ -27,8 +26,6 @@ export type CreateAppOptions = {
   prisma: PrismaClient | null;
   logger?: StructuredLogger;
   userResolver?: AuthUserResolver | null;
-  zoho?: ZohoFsmClient;
-  zohoTransport?: ZohoTransport;
   attachmentsDir?: string;
   distDir?: string;
 };
@@ -36,7 +33,6 @@ export type CreateAppOptions = {
 export function createApp(options: CreateAppOptions) {
   const app = express();
   const logger = options.logger ?? new StructuredLogger(options.env.LOG_LEVEL);
-  const zoho = options.zoho ?? new ZohoFsmClient(undefined, options.zohoTransport);
   const attachmentsDir = options.attachmentsDir ?? resolve('runtime/attachments');
   const distDir = options.distDir ?? resolve('dist/client');
 
@@ -72,12 +68,12 @@ export function createApp(options: CreateAppOptions) {
   app.use(createAuthRouter({ prisma: options.prisma, sessionSecret: options.env.sessionSecret, authenticate }));
 
   if (options.prisma) {
-    app.use(createTicketsRouter({ prisma: options.prisma, authenticate, zoho, attachmentsDir }));
+    app.use(createTicketsRouter({ prisma: options.prisma, authenticate, attachmentsDir }));
     app.use(createTodayAndExportRouter({ prisma: options.prisma, authenticate }));
-    app.use(createVisitsAndBlockersRouter({ prisma: options.prisma, authenticate, zoho }));
-    app.use(createPlannerAndAgentsRouter({ prisma: options.prisma, authenticate, zoho }));
-    app.use(createFeedbackRouter({ prisma: options.prisma, authenticate, zoho }));
-    app.use(createAmcChargesAttachmentsRouter({ prisma: options.prisma, authenticate, zoho, attachmentsDir, distDir }));
+    app.use(createVisitsAndBlockersRouter({ prisma: options.prisma, authenticate }));
+    app.use(createPlannerAndAgentsRouter({ prisma: options.prisma, authenticate }));
+    app.use(createFeedbackRouter({ prisma: options.prisma, authenticate }));
+    app.use(createAmcChargesAttachmentsRouter({ prisma: options.prisma, authenticate, attachmentsDir, distDir }));
     app.use(createMastersRouter({ prisma: options.prisma, authenticate }));
     app.use(createConfigMastersRouter({ prisma: options.prisma, authenticate }));
     app.use(createNativeTicketsRouter({ prisma: options.prisma, authenticate, attachmentsDir }));

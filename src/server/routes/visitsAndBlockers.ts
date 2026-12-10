@@ -3,7 +3,6 @@ import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthContext } from '../auth.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
-import type { ZohoFsmClient } from '../integrations/zohoClient.ts';
 import { setTicketStatusForBranch } from '../services/ticketService.ts';
 import { istDateString, parseCalendarDate } from '../utils/calendar.ts';
 import { validateBody } from '../validate.ts';
@@ -204,10 +203,9 @@ export async function getPlannerBacklog(prisma: PrismaClient, branchId: bigint) 
 export function createVisitsAndBlockersRouter(options: {
   prisma: PrismaClient;
   authenticate: RequestHandler;
-  zoho: ZohoFsmClient;
 }) {
   const router = express.Router();
-  const { prisma, authenticate, zoho } = options;
+  const { prisma, authenticate } = options;
 
   const visitCost = Number(process.env.VISIT_COST || '800') || 800;
 
@@ -464,7 +462,7 @@ export function createVisitsAndBlockersRouter(options: {
             ? 'cancelled'
             : 'pending';
 
-      const statusRes = await setTicketStatusForBranch(prisma, zoho, {
+      const statusRes = await setTicketStatusForBranch(prisma, {
         branchId,
         localId: ticket.localId,
         status: newStatus,
@@ -499,7 +497,7 @@ export function createVisitsAndBlockersRouter(options: {
         ...(createdBlockerId ? { blocker: { success: true, id: Number(createdBlockerId) } } : {}),
         ...(needsBlocker ? { pending: body.next_visit_on.trim() !== '' } : {}),
         ...(body.outcome === 'completed'
-          ? { fsm_pushed: Boolean(statusRes.fsm?.ok), fsm_error: statusRes.fsm?.error ?? null, needs_feedback: needsFeedback }
+          ? { fsm_pushed: false, fsm_error: null, needs_feedback: needsFeedback }
           : {}),
       });
     },

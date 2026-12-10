@@ -8,7 +8,6 @@ import { connect as connectDb } from '../src/migration/mysql.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword } from '../src/server/auth.ts';
 import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
-import { ZohoFsmClient, type ZohoHttpRequest, type ZohoHttpResponse, type ZohoTransport } from '../src/server/integrations/zohoClient.ts';
 import { StructuredLogger } from '../src/server/logger.ts';
 
 loadLocalEnvFile();
@@ -20,81 +19,6 @@ const chromePath = [
 ].find(p => existsSync(p));
 const distExists = existsSync(resolve('dist/client/index.html'));
 const canRunBrowser = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl) && Boolean(chromePath) && distExists;
-
-class E2eZohoTransport implements ZohoTransport {
-  woCounter = 95000;
-
-  async request(req: ZohoHttpRequest): Promise<ZohoHttpResponse> {
-    if (req.url.includes('/oauth/v2/token')) {
-      return { httpCode: 200, body: { access_token: 'e2e-token', expires_in: 3600 }, raw: '{}', error: null };
-    }
-    if (req.url.includes('/fsm/v1/Companies')) {
-      return {
-        httpCode: 200,
-        body: {
-          data: {
-            Companies: [{ id: 'comp-e2e-1', Company_Name: 'Bharat School Lucknow', Service_Address: { id: 'addr-e2e-1', Street_1: 'Gomti Nagar', City: 'Lucknow' } }],
-          },
-          info: { more_records: false },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.url.includes('/fsm/v1/Contacts')) {
-      return {
-        httpCode: 200,
-        body: {
-          data: {
-            Contacts: [{ id: 'cont-e2e-1', Full_Name: 'Priya Sharma', First_Name: 'Priya', Last_Name: 'Sharma', Mobile: '9876500001', Email: 'priya@bharatschool.example', Company: { id: 'comp-e2e-1' } }],
-          },
-          info: { more_records: false },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.url.includes('/fsm/v1/Service_And_Parts')) {
-      return {
-        httpCode: 200,
-        body: {
-          data: { Service_And_Parts: [{ id: 'svc-e2e-1', Name: 'Printer Onsite Support', Type: 'Service', Unit_Price: 650, Unit: 'Each' }] },
-          info: { more_records: false },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.url.includes('/fsm/v1/Territories')) {
-      return {
-        httpCode: 200,
-        body: { data: { Territories: [{ id: 'terr-e2e-1', Name: 'Lucknow Metro' }] }, info: { more_records: false } },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.url.includes('/fsm/v1/Users')) {
-      return {
-        httpCode: 200,
-        body: {
-          users: [{ id: 'eng-e2e-1', full_name: 'Vikram Singh', email: 'vikram@example.com', profile: { name: 'Field Engineer' }, status: 'active' }],
-          info: { more_records: false },
-        },
-        raw: '{}',
-        error: null,
-      };
-    }
-    if (req.method === 'POST' && req.url.endsWith('/fsm/v1/Work_Orders')) {
-      this.woCounter += 1;
-      const id = String(this.woCounter);
-      return { httpCode: 201, body: { status: 'success', data: [{ id, Name: `WO-${id}` }] }, raw: '{}', error: null };
-    }
-    if (req.method === 'PUT' && req.url.includes('/fsm/v1/Work_Orders/')) {
-      return { httpCode: 200, body: { status: 'success', data: [{ id: '95001' }] }, raw: '{}', error: null };
-    }
-    return { httpCode: 200, body: { data: {}, info: { more_records: false } }, raw: '{}', error: null };
-  }
-}
 
 async function resetTestDb(prisma: ReturnType<typeof connectDb>) {
   await prisma.$transaction(async tx => {
@@ -121,6 +45,24 @@ async function resetTestDb(prisma: ReturnType<typeof connectDb>) {
         { branchId: 2n, userId: u1.id, roleId: adminRole.id },
       ],
     });
+    const cust = await tx.customer.create({
+      data: { branchId: 1n, name: 'Bharat School Lucknow', defaultAddressText: 'Gomti Nagar, Lucknow', status: 'Active' },
+    });
+    await tx.site.create({
+      data: { branchId: 1n, customerId: cust.id, siteCode: 'SITE-9001', siteName: 'Main Campus', address: 'Gomti Nagar, Lucknow' },
+    });
+    await tx.contact.create({
+      data: { branchId: 1n, customerId: cust.id, name: 'Priya Sharma', phone: '9876500001', email: 'priya@bharatschool.example' },
+    });
+    await tx.chargeRate.create({
+      data: { branchId: 1n, lineType: 'service', name: 'Printer Onsite Support', unit: 'Each', rate: 650 },
+    });
+    await tx.serviceZone.create({
+      data: { branchId: 1n, zoneName: 'Lucknow Metro', sortOrder: 1 },
+    });
+    await tx.engineer.create({
+      data: { branchId: 1n, legacyAgentId: 'emp-e2e-1', displayName: 'Vikram Singh', roleTitle: 'Field Engineer', email: 'vikram@example.com', status: 'Active' },
+    });
   });
 }
 
@@ -136,41 +78,13 @@ test(
     try {
       await resetTestDb(prisma);
 
-      const zoho = new ZohoFsmClient(
-        {
-          region: 'com',
-          accountsUrl: 'https://accounts.zoho.com',
-          baseUrl: 'https://fsm.zoho.com',
-          clientId: 'cid',
-          clientSecret: 'csec',
-          refreshToken: 'rtok',
-          workOrderType: 'Service',
-          taxId: 'tax-1',
-          taxName: 'GST18',
-          taxPercentage: 18,
-          recordUrlTemplate: '',
-          autoPrice: false,
-          statusCompleted: 'Completed',
-          statusCancelled: 'Cancelled',
-          dispatchStatus: 'Dispatched',
-          defaultServiceId: 'svc-e2e-1',
-          defaultTerritoryId: 'terr-e2e-1',
-          dayStart: '09:00',
-          dayEnd: '19:00',
-          allowOverlap: false,
-          bookUnassigned: true,
-          timeoutMs: 5000,
-        },
-        new E2eZohoTransport(),
-      );
-
       const env = loadEnv({
         NODE_ENV: 'test',
         TZ: 'UTC',
         DATABASE_URL: testDbUrl!,
         HELPDESK_SESSION_SECRET: process.env.HELPDESK_SESSION_SECRET || 'y'.repeat(64),
       });
-      const app = createApp({ env, prisma, logger: new StructuredLogger('error', () => {}), zoho, attachmentsDir: attachDir, distDir: resolve('dist/client') });
+      const app = createApp({ env, prisma, logger: new StructuredLogger('error', () => {}), attachmentsDir: attachDir, distDir: resolve('dist/client') });
 
       server = await new Promise<import('node:http').Server>(res => {
         const s = app.listen(0, '127.0.0.1', () => res(s));
@@ -188,24 +102,25 @@ test(
       if (r.status() >= 500) serverErrors.push(`${r.status()} ${r.url()}`);
     });
 
-    // 1. Login & Zoho refresh
+    // 1. Login & Native Master Data refresh
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await page.fill('#login-username', 'admin.e2e@example.com');
     await page.fill('#login-password', 'Pass#E2E123');
     await page.click('button[type="submit"]');
     await page.waitForSelector('text=Register New Call');
 
-    await page.click('button:has-text("Refresh from Zoho")');
+    await page.click('button:has-text("Refresh Master Data")');
     await page.waitForSelector('option:has-text("Bharat School Lucknow")', { state: 'attached' });
 
-    // Import agent so dropdown has Vikram Singh
+    // Sync engineer from ERPNext Employees so dropdown has Vikram Singh
     await page.click('[data-nav="agents"]');
-    await page.click('button:has-text("Import from Zoho FSM")');
+    await page.click('button:has-text("Sync from ERPNext Employees")');
     await page.waitForSelector('text=Vikram Singh');
 
     // 2. Hindi/Hinglish diagnostics + Draft save + Completion without duplicate
     await page.click('[data-nav="new-call"]');
-    await page.selectOption('#nc-company', 'comp-e2e-1');
+    const bharatVal = await page.locator('#nc-company option:has-text("Bharat School Lucknow")').getAttribute('value');
+    await page.selectOption('#nc-company', bharatVal!);
     await page.waitForSelector('text=Service address:');
     await page.fill('#diagnostic-problem', 'प्रिंटर से प्रिंट नहीं निकल रहा');
     await page.click('button:has-text("Generate Questions")');
@@ -218,15 +133,15 @@ test(
     await page.waitForSelector('text=Bharat School Lucknow');
     await page.click('button:has-text("Resume")');
     await page.waitForSelector('#nc-service');
-    await page.selectOption('#nc-service', 'svc-e2e-1');
+    await page.selectOption('#nc-service', { label: 'Printer Onsite Support' });
     const [submitResp] = await Promise.all([
       page.waitForResponse(r => r.url().includes('/submit_ticket.php')),
       page.click('button:has-text("Create Ticket & Push to FSM")'),
     ]);
     const submitJson = await submitResp.json();
     assert.equal(submitResp.status(), 200, `Expected 200 on submit_ticket.php, got ${submitResp.status()}: ${JSON.stringify(submitJson)}`);
-    assert.equal(submitJson.zoho?.synced, true, `Expected zoho synced=true, got: ${JSON.stringify(submitJson)}`);
-    await page.waitForSelector('text=WO-95001');
+    assert.equal(submitJson.zoho?.synced, true, `Expected native synced=true, got: ${JSON.stringify(submitJson)}`);
+    await page.waitForSelector('text=Created ');
 
     // 3. Call Planner + Show/Hide persistence + Convert to Call
     await page.click('[data-nav="planner"]');
