@@ -1,5 +1,10 @@
 # HelpDesk Pro — Upstream Change History
 
+## 2026-12-10 — Complete Zone Master (`ed5162f`) & Quick Site in Asset Form (`3214c08`)
+- **Adopted (`ed5162f`)**: Upgraded `GET/POST/PUT /api/service-zones` in `configMasters.ts` with `state`, `cities` normalization, city-in-state uniqueness guard, site/engineer counts, and rename propagation; upgraded `ServiceZonesView` CRUD and `SitesView` auto-zone + state-grouped dropdown.
+- **Adopted (`3214c08`)**: Added inline Quick Site creation box inside `AssetsView` (`MastersViews.tsx`) that auto-opens for customers with 0 sites, auto-picks zone from city/state, creates the site via `POST /api/sites`, and auto-selects it.
+- **Verified**: `test:maps` (`zone-master.png`, `quick-site-asset.png`, Maps privacy check) + all **22/22 automated test suites** passed (`0` npm audit vulns).
+
 ## 2026-12-10 — Maps & Tracking (`8979d67`) & ERPNext Discrepancy Resolution
 - **Fetched Upstream**: `8979d67` (Maps & Tracking), `ed5162f` (Zone Master), `3214c08` (Quick Site in Asset Form).
 - **Adopted (`8979d67`)**: Added `EngineerLocation`, `LocationRequest`, `RouteCache`, `TravelClaim` (`202612100005_maps_tracking_and_zones`), `mapsGeoService.ts`, `mapsTrackingService.ts`, `mapsTracking.ts` routes, `LiveMapView`, `TravelAllowanceView`, and `tests/mapsTracking.pg.test.ts` (`test:maps`).

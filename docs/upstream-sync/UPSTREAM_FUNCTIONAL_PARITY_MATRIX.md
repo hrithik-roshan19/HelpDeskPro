@@ -2,7 +2,7 @@
 
 **Target Repository**: `C:\helpdesk-pro-pern` (`prototype/independent-fsm-postgresql`)  
 **Upstream Repository**: `https://github.com/atulssng-07/Zoho-Desk-and-FSM-architecture.git` (`C:\helpdesk-reference-upstream`)  
-**Last Reviewed Upstream Commit**: `8979d67` | **Last Fully Reconciled Commit**: `8979d67`
+**Last Reviewed Upstream Commit**: `3214c08` | **Last Fully Reconciled Commit**: `3214c08`
 
 | Module / Feature | Upstream Commit | Upstream Source | Target Source | Adoption & Behavior | Status | Test Evidence |
 |---|---|---|---|---|---|---|
@@ -24,5 +24,5 @@
 | **ERPNext Sync Log, Alerts & Retry** | `521badc` | `erpnext/sync-log.ts`, `erpnext/client.ts`, `SyncLog.tsx` | `erpnextSyncLogService.ts`, `erpnextSyncService.ts`, `erpnextClient.ts`, `masters.ts`, `ConfigAndWorkforceViews.tsx`, `202612100004` | `ErpnextSyncLog` (`created`/`updated`/`skipped`/`failed`), 30m stale cleanup, `LiveErpNextHttpTransport`, `Test Connection`, `Retry Failed Sync`, failure/recovery alerts | **ADOPTED** | `test:erpnextSync`, `test:refIntegration` |
 | **Dropdown Options & Setup** | `1af53a5` | `options.service.ts`, `registry.ts`, `DropdownOptions.tsx` | `selectOptionsService.ts`, `configMasters.ts`, `ConfigAndWorkforceViews.tsx`, `202612100004` | `SelectOption` seeded table, Admin add/rename (propagates to DB records)/hide/reorder/delete-unused, locked value protection, read-only workflow lists | **ADOPTED** | `test:erpnextSync` |
 | **Maps & Tracking (Live Map, Site Links, Travel Allowance)** | `8979d67` | `maps/*.ts`, `0019_maps_tracking.sql`, `LiveMap.tsx`, `TravelAllowance.tsx` | `mapsGeoService.ts`, `mapsTrackingService.ts`, `mapsTracking.ts`, `MapsAndTravelViews.tsx`, `202612100005` | `EngineerLocation`, `LocationRequest`, `RouteCache`, `TravelClaim`; India bounds & haversine, one-time site links, device GPS capture, timing-safe Lystloc push (flag-gated), customer tracking link, travel settings/claims/CSV | **ADOPTED** | `test:maps` |
-| **Zone Master & Quick Site in Asset Form** | `ed5162f`, `3214c08` | `zones.service.ts`, `QuickSite.tsx` | `202612100005` (`service_zones.state`, `cities`), `MastersViews.tsx` | Additive schema columns (`state`, `cities`) deployed; UI auto-zone/quick-site queued for next sync | **PARTIAL (Schema Ready)** | `test:pg` |
+| **Zone Master & Quick Site in Asset Form** | `ed5162f`, `3214c08` | `zones.service.ts`, `ZoneList.tsx`, `ZoneSelect.tsx`, `QuickSite.tsx`, `AssetForm.tsx` | `configMasters.ts`, `ConfigAndWorkforceViews.tsx` (`ServiceZonesView`), `MastersViews.tsx` (`SitesView`, `AssetsView`) | State + cities per zone, city-in-state uniqueness, rename propagation, auto-zone on Sites, grouped `<optgroup>`, inline Quick Site inside Register Asset with auto-selection | **ADOPTED** | `test:maps` (`zone-master.png`, `quick-site-asset.png`) |
 | **Global Search, Reports, CSV, Hindi Diagnostics** | Target-only | — | `stageDAdminAndReports.ts`, `diagnostics.ts` | Preserved target-only capabilities | **TARGET EXTENSION PRESERVED** | `test:stageD`, `test:diagnostics` |

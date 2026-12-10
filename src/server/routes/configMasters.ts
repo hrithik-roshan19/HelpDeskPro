@@ -21,15 +21,111 @@ export function createConfigMastersRouter(deps: {
   const router = express.Router();
   const { prisma, authenticate } = deps;
 
-  // ── Service Zones ──
+  // ── Service Zones (ed5162f) ──
+  const ZONE_NAME_RE = /^[\p{L}\p{N} .,&()'/-]+$/u;
+  const cleanZoneStr = (s: string) => s.trim().replace(/\s+/g, ' ');
+
+  function normalizeZoneCities(raw: string[] | string): string[] {
+    const parts = (Array.isArray(raw) ? raw : raw.split(/[,;\n]/))
+      .map(cleanZoneStr)
+      .filter(Boolean);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const p of parts) {
+      if (p.length < 2 || p.length > 60 || !ZONE_NAME_RE.test(p)) {
+        throw new BadRequestError(`"${p}" is not a valid city/area name (2-60 chars)`);
+      }
+      const key = p.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(p);
+    }
+    if (out.length > 200) throw new BadRequestError('At most 200 cities/areas per zone');
+    return out;
+  }
+
+  async function validateZonePayload(
+    branchId: bigint,
+    raw: unknown,
+    current?: { id: bigint; zoneName: string; state: string | null; isActive: boolean },
+  ) {
+    const parsed = z.object({
+      zoneName: z.string().trim().min(2).max(60),
+      state: z.string().max(80).nullable().optional(),
+      cities: z.union([z.array(z.string()), z.string()]).default([]),
+      sortOrder: z.coerce.number().int().default(0),
+      isActive: z.boolean().optional(),
+    }).parse(raw);
+
+    const zoneName = cleanZoneStr(parsed.zoneName);
+    if (!ZONE_NAME_RE.test(zoneName)) {
+      throw new BadRequestError('Zone name may only use letters, numbers, spaces, and - & ( ) . , /');
+    }
+    const state = parsed.state ? cleanZoneStr(parsed.state) : null;
+    const cities = normalizeZoneCities(parsed.cities);
+    const isActive = parsed.isActive ?? current?.isActive ?? true;
+
+    const dup = await prisma.serviceZone.findFirst({
+      where: {
+        branchId,
+        zoneName: { equals: zoneName, mode: 'insensitive' },
+        isDeleted: false,
+        ...(current ? { id: { not: current.id } } : {}),
+      },
+      select: { id: true },
+    });
+    if (dup) throw new ConflictError(`Service zone '${zoneName}' already exists`);
+
+    if (cities.length > 0 && isActive) {
+      const others = await prisma.serviceZone.findMany({
+        where: {
+          branchId,
+          isDeleted: false,
+          isActive: true,
+          ...(current ? { id: { not: current.id } } : {}),
+        },
+        select: { zoneName: true, state: true, cities: true },
+      });
+      for (const o of others) {
+        if ((o.state ?? null) !== (state ?? null)) continue;
+        const clash = cities.find(c => o.cities.some(x => x.toLowerCase() === c.toLowerCase()));
+        if (clash) {
+          throw new ConflictError(`"${clash}" is already covered by zone "${o.zoneName}"${state ? ` (${state})` : ''}`);
+        }
+      }
+    }
+
+    return { zoneName, state, cities, sortOrder: parsed.sortOrder, isActive };
+  }
+
   router.get('/api/service-zones', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
-      const items = await prisma.serviceZone.findMany({
-        where: { branchId, isDeleted: false },
-        orderBy: [{ sortOrder: 'asc' }, { zoneName: 'asc' }],
-      });
-      res.json(serializeJson({ items }));
+      const [zones, siteCounts, engCounts] = await Promise.all([
+        prisma.serviceZone.findMany({
+          where: { branchId, isDeleted: false },
+          orderBy: [{ sortOrder: 'asc' }, { zoneName: 'asc' }],
+        }),
+        prisma.site.groupBy({
+          by: ['zone'],
+          where: { branchId, isDeleted: false, zone: { not: null } },
+          _count: { id: true },
+        }),
+        prisma.engineer.groupBy({
+          by: ['baseZone'],
+          where: { branchId, isDeleted: false, baseZone: { not: null } },
+          _count: { id: true },
+        }),
+      ]);
+      const siteMap = new Map(siteCounts.map(r => [r.zone ?? '', r._count.id]));
+      const engMap = new Map(engCounts.map(r => [r.baseZone ?? '', r._count.id]));
+      res.json(serializeJson({
+        items: zones.map(z => ({
+          ...z,
+          siteCount: siteMap.get(z.zoneName) ?? 0,
+          engineerCount: engMap.get(z.zoneName) ?? 0,
+        })),
+      }));
     } catch (err) {
       next(err);
     }
@@ -39,20 +135,9 @@ export function createConfigMastersRouter(deps: {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const actor = getActor(req);
-      const body = z.object({
-        zoneName: z.string().trim().min(1).max(64),
-        sortOrder: z.coerce.number().int().default(0),
-        isActive: z.boolean().default(true),
-      }).parse(req.body);
-      const zone = await prisma.$transaction(async tx => {
-        const dup = await tx.serviceZone.findFirst({
-          where: { branchId, zoneName: { equals: body.zoneName, mode: 'insensitive' }, isDeleted: false },
-          select: { id: true },
-        });
-        if (dup) throw new ConflictError(`Service zone '${body.zoneName}' already exists`);
-        return tx.serviceZone.create({
-          data: { branchId, ...body, ...createAuditFields(actor.userId) },
-        });
+      const data = await validateZonePayload(branchId, req.body);
+      const zone = await prisma.serviceZone.create({
+        data: { branchId, ...data, ...createAuditFields(actor.userId) },
       });
       await recordAuditEvent(prisma, {
         branchId,
@@ -62,6 +147,45 @@ export function createConfigMastersRouter(deps: {
         outcome: 'succeeded',
       });
       res.status(201).json(serializeJson({ zone }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/service-zones/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'zoneId');
+      const actor = getActor(req);
+      const existing = await prisma.serviceZone.findFirst({ where: { id, branchId, isDeleted: false } });
+      if (!existing) throw new NotFoundError('Service zone not found');
+      const data = await validateZonePayload(branchId, req.body, existing);
+
+      const zone = await prisma.$transaction(async tx => {
+        const updated = await tx.serviceZone.update({
+          where: { id: existing.id },
+          data: { ...data, ...updateAuditFields(actor.userId) },
+        });
+        if (data.zoneName !== existing.zoneName) {
+          await tx.site.updateMany({
+            where: { branchId, zone: existing.zoneName },
+            data: { zone: data.zoneName },
+          });
+          await tx.engineer.updateMany({
+            where: { branchId, baseZone: existing.zoneName },
+            data: { baseZone: data.zoneName },
+          });
+        }
+        return updated;
+      });
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'service_zone.update',
+        actorRef: actor.actorRef,
+        subjectRef: zone.zoneName,
+        outcome: 'succeeded',
+      });
+      res.json(serializeJson({ zone }));
     } catch (err) {
       next(err);
     }

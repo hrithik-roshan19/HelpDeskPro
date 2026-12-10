@@ -34,6 +34,6 @@
 - **Verification**: `typecheck`, `prisma validate`, `vite build`, `npm audit --omit=dev` (`0` vulnerabilities), and **21/21 automated test suites** (including `test:erpnextSync`) passed.
 
 ## Maps & Tracking (`8979d67`) & ERPNext Discrepancy Resolution (2026-12-10)
-- **Maps & Tracking**: Implemented `EngineerLocation`, `LocationRequest`, `RouteCache`, and `TravelClaim` (`202612100005_maps_tracking_and_zones`), `mapsGeoService.ts`, `mapsTrackingService.ts`, `mapsTracking.ts` routes, `LiveMapView`, and `TravelAllowanceView` (`test:maps`).
+- **Maps & Tracking (`8979d67`), Zone Master (`ed5162f`) & Quick Site (`3214c08`)**: Implemented `EngineerLocation`, `LocationRequest`, `RouteCache`, and `TravelClaim` (`202612100005_maps_tracking_and_zones`), `mapsGeoService.ts`, `mapsTrackingService.ts`, `mapsTracking.ts` routes, `LiveMapView`, `TravelAllowanceView`, full Zone Master CRUD + auto-zone on `SitesView`, and inline Quick Site in `AssetsView` (`test:maps`).
 - **ERPNext Discrepancies Resolved**: Confirmed 1 Employee on live server, all 56 skipped Contacts due to `badMobile`, `713` fetched rows = `705` unique Contact IDs (+ 3 prior = `708`), added Contact deduplication in `erpnextSyncService.ts`.
 - **Verification**: **22/22 automated test suites** passed (`0` npm audit vulnerabilities).

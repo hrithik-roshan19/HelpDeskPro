@@ -13,4 +13,5 @@
 | `521badc` | ERPNext Sync Log, Alerts & Retry | **ADOPTED** | **Complete** (`202612100004`) | `ErpnextSyncLog`, `LiveErpNextHttpTransport`, `Test Connection`, `Retry Failed Sync`, 30m stale cleanup |
 | `1af53a5` | Dropdown Options & Setup | **ADOPTED** | **Complete** (`164b040`) | `SelectOption` CRUD + rename propagation + reorder + lock guards + `#0f6e56` UI (`test:erpnextSync`) |
 | `8979d67` | Maps & Tracking (Live Map, Site Links, Trips, Travel Allowance) | **ADOPTED** | **Complete** (`202612100005`) | `EngineerLocation`, `LocationRequest`, `RouteCache`, `TravelClaim`, `LiveMapView`, `TravelAllowanceView`, `test:maps` |
-| `ed5162f`, `3214c08` | Zone Master (`state`/`cities`) & Quick Site in Asset Form | **PARTIAL** | **Schema Applied** (`202612100005`) | `service_zones.state` and `cities` added; UI enhancements queued |
+| `ed5162f` | Zone Master (`state`, `cities`, auto-zone on Sites, Setup UI) | **ADOPTED** | **Complete** | `configMasters.ts` (`PUT /api/service-zones/:id`, city clash check, rename propagation), `ServiceZonesView`, `SitesView` auto-zone (`test:maps`) |
+| `3214c08` | Quick Site inside Asset Form | **ADOPTED** | **Complete** | Inline Quick Site in `AssetsView` auto-opens for 0-site customers, auto-picks zone, and selects newly created site (`test:maps`) |

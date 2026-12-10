@@ -230,6 +230,26 @@ test(
       assert.equal(reached.status, 200);
       const claimId = reached.body.claimId;
 
+      // Privacy check: once Reached, customer tracking link must NOT expose live engineer coordinates
+      const pubAfterReach = await request(app).get(`/api/public/track/${trackLink.body.token}`);
+      assert.equal(pubAfterReach.status, 200);
+      assert.equal(pubAfterReach.body.stage, 'Reached');
+      assert.equal(pubAfterReach.body.live, null);
+
+      // Zone Master (ed5162f): create, duplicate city-in-state conflict (409), rename propagation
+      const z1 = await request(app).post('/api/service-zones').set(adminHdr).send({
+        zoneName: 'Garhwal North', state: 'Uttarakhand', cities: 'Dehradun, Mussoorie',
+      });
+      assert.equal(z1.status, 201);
+      const zClash = await request(app).post('/api/service-zones').set(adminHdr).send({
+        zoneName: 'Doon East', state: 'Uttarakhand', cities: 'Mussoorie',
+      });
+      assert.equal(zClash.status, 409);
+      const zRen = await request(app).put(`/api/service-zones/${z1.body.zone.id}`).set(adminHdr).send({
+        zoneName: 'Garhwal Hills', state: 'Uttarakhand', cities: 'Dehradun, Mussoorie, Rishikesh',
+      });
+      assert.equal(zRen.status, 200);
+
       // Adjust, Approve, Mark Paid
       assert.equal((await request(app).put(`/api/travel/claims/${claimId}/adjust`).set(engHdr).send({
         oneWayKm: 12.5, reason: 'Highway detour due to construction',
@@ -270,6 +290,28 @@ test(
         await page.click('[data-nav="travel-allowance"]');
         await page.waitForSelector('text=₹250.00');
         await page.screenshot({ path: join(shotDir, 'travel-allowance.png') });
+
+        // Zone Master screenshot
+        await page.click('[data-nav="service-zones"]');
+        await page.waitForSelector('text=Garhwal Hills');
+        await page.screenshot({ path: join(shotDir, 'zone-master.png') });
+
+        // Quick Site inside Asset form screenshot (customer with 0 sites auto-opens Quick Site)
+        await prisma.customer.create({
+          data: { branchId: 1n, erpnextId: 'CUST-NOSITE-1', name: 'Zero Site Co', status: 'Active' },
+        });
+        await page.click('[data-nav="assets"]');
+        await page.waitForSelector('text=Register Asset');
+        await page.selectOption('form select >> nth=0', { label: 'Zero Site Co' });
+        await page.waitForSelector('text=Quick Site (for selected customer)');
+        await page.fill('#qs-site-name', 'Rishikesh Plant');
+        await page.fill('#qs-address', 'Tapovan Road');
+        await page.fill('#qs-city', 'Rishikesh');
+        await page.fill('#qs-pin', '249192');
+        await page.screenshot({ path: join(shotDir, 'quick-site-asset.png') });
+        await page.click('button:has-text("Save Quick Site")');
+        await page.waitForSelector('option:has-text("Rishikesh Plant")', { state: 'attached' });
+        assert.ok(await page.locator('#asset-site-select').inputValue());
       }
     } finally {
       if (browser) await browser.close();

@@ -4,8 +4,8 @@
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
   "lastFetchedCommit": "3214c08",
-  "lastReviewedCommit": "8979d67",
-  "lastFullyReconciledCommit": "8979d67",
+  "lastReviewedCommit": "3214c08",
+  "lastFullyReconciledCommit": "3214c08",
   "reviewedCommits": [
     "2b0eb5a",
     "1d8013e",
@@ -17,9 +17,11 @@
     "1605bdc",
     "521badc",
     "1af53a5",
-    "8979d67"
+    "8979d67",
+    "ed5162f",
+    "3214c08"
   ],
-  "targetCheckpoint": "d527530",
+  "targetCheckpoint": "f282131",
   "lastSyncDate": "2026-12-10",
-  "verificationSummary": "22/22 automated test suites passed (including test:maps and test:erpnextSync); 24/24 cross-browser; 0 npm audit vulns"
+  "verificationSummary": "22/22 automated test suites passed (including Zone Master, Quick Site, Maps & Tracking, and ERPNext); 24/24 cross-browser; 0 npm audit vulns"
 }

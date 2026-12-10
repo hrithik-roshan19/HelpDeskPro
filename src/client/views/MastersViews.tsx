@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
@@ -310,6 +310,66 @@ export function ContactsView() {
   );
 }
 
+type ZoneOption = {
+  id: string;
+  zoneName: string;
+  state?: string | null;
+  cities?: string[];
+  isActive: boolean;
+};
+
+function zoneForPlace(zones: ZoneOption[], state: string, city: string): ZoneOption | null {
+  const c = city.trim().toLowerCase();
+  if (!c) return null;
+  const s = state.trim().toLowerCase();
+  const hasCity = (z: ZoneOption) => z.isActive && (z.cities ?? []).some(l => l.toLowerCase() === c);
+  return (
+    zones.find(z => hasCity(z) && (z.state ?? '').trim().toLowerCase() === s)
+    ?? zones.find(z => hasCity(z) && !z.state)
+    ?? null
+  );
+}
+
+function GroupedZoneSelect(props: {
+  zones: ZoneOption[];
+  value: string;
+  state?: string;
+  onChange: (v: string) => void;
+  ariaLabel?: string;
+}) {
+  const activeZones = props.zones.filter(z => z.isActive || z.zoneName === props.value);
+  const groups = new Map<string, ZoneOption[]>();
+  const ACROSS = 'Across states';
+  for (const z of activeZones) {
+    const g = z.state?.trim() || ACROSS;
+    groups.set(g, [...(groups.get(g) ?? []), z]);
+  }
+  const siteState = (props.state ?? '').trim();
+  const order = [...groups.keys()].sort((a, b) => {
+    const rank = (g: string) => (siteState && g.toLowerCase() === siteState.toLowerCase() ? 0 : g === ACROSS ? 1 : 2);
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
+  return (
+    <select
+      className="hd-select"
+      value={props.value}
+      onChange={e => props.onChange(e.target.value)}
+      aria-label={props.ariaLabel ?? 'Service Zone'}
+    >
+      <option value="">Select Zone...</option>
+      {order.map(g => (
+        <optgroup key={g} label={siteState && g.toLowerCase() === siteState.toLowerCase() ? `${g} (this site)` : g}>
+          {groups.get(g)!.map(z => (
+            <option key={z.id} value={z.zoneName}>
+              {z.zoneName}{!z.isActive ? ' (off)' : ''}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
 export function SitesView() {
   const { branchId, reqCtx, notify } = useAuth();
   const qc = useQueryClient();
@@ -320,6 +380,7 @@ export function SitesView() {
   const [state, setState] = useState('Uttarakhand');
   const [zipCode, setZipCode] = useState('');
   const [zone, setZone] = useState('Dehradun');
+  const [autoZone, setAutoZone] = useState(true);
   const [latitude, setLatitude] = useState('30.3165');
   const [longitude, setLongitude] = useState('78.0322');
   const [geofenceM, setGeofenceM] = useState('200');
@@ -330,12 +391,22 @@ export function SitesView() {
   });
   const zonesQuery = useQuery({
     queryKey: [branchId, 'stageb-zones'],
-    queryFn: () => apiFetch<{ items: Array<{ id: string; zoneName: string; isActive: boolean }> }>(reqCtx, '/api/service-zones'),
+    queryFn: () => apiFetch<{ items: ZoneOption[] }>(reqCtx, '/api/service-zones'),
   });
   const sitesQuery = useQuery({
     queryKey: [branchId, 'stageb-sites'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; siteCode: string; siteName: string; city: string; zipCode: string; zone: string; latitude: string | null; longitude: string | null; geofenceM: number; status: string; customer: { name: string } }> }>(reqCtx, '/api/sites'),
   });
+
+  useEffect(() => {
+    const zones = zonesQuery.data?.items ?? [];
+    if (!zones.length || (!autoZone && zone)) return;
+    const match = zoneForPlace(zones, state, city);
+    if (match) {
+      setZone(match.zoneName);
+      setAutoZone(true);
+    }
+  }, [city, state, zonesQuery.data, autoZone, zone]);
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -414,9 +485,16 @@ export function SitesView() {
             <input className="hd-input" pattern="\d{6}" placeholder="6-digit PIN" value={zipCode} onChange={e => setZipCode(e.target.value)} />
           </Field>
           <Field label="Service zone" required>
-            <select className="hd-select" value={zone} onChange={e => setZone(e.target.value)} aria-label="Service Zone">
-              {(zonesQuery.data?.items ?? []).filter(z => z.isActive).map(z => <option key={z.id} value={z.zoneName}>{z.zoneName}</option>)}
-            </select>
+            <GroupedZoneSelect
+              zones={zonesQuery.data?.items ?? []}
+              value={zone}
+              state={state}
+              onChange={v => {
+                setAutoZone(false);
+                setZone(v);
+              }}
+              ariaLabel="Service Zone"
+            />
           </Field>
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -443,7 +521,7 @@ export function SitesView() {
 }
 
 export function AssetsView() {
-  const { branchId, reqCtx, notify } = useAuth();
+  const { branchId, reqCtx, can, notify } = useAuth();
   const qc = useQueryClient();
   const [customerId, setCustomerId] = useState('');
   const [siteId, setSiteId] = useState('');
@@ -454,9 +532,23 @@ export function AssetsView() {
   const [warrantyExpiry, setWarrantyExpiry] = useState('2027-12-31');
   const [qrPreview, setQrPreview] = useState<{ assetCode: string; qrCode: string; label: string; svg: string } | null>(null);
 
+  // Quick Site (3214c08) inline state inside Asset form
+  const [showQuickSite, setShowQuickSite] = useState(false);
+  const [qsName, setQsName] = useState('');
+  const [qsAddress, setQsAddress] = useState('');
+  const [qsCity, setQsCity] = useState('');
+  const [qsState, setQsState] = useState('Uttarakhand');
+  const [qsPin, setQsPin] = useState('');
+  const [qsZone, setQsZone] = useState('');
+  const [qsAutoZone, setQsAutoZone] = useState(true);
+
   const customersQuery = useQuery({
     queryKey: [branchId, 'stageb-customers-min'],
     queryFn: () => apiFetch<{ items: CustomerRow[] }>(reqCtx, '/api/customers?pageSize=100'),
+  });
+  const zonesQuery = useQuery({
+    queryKey: [branchId, 'stageb-zones'],
+    queryFn: () => apiFetch<{ items: ZoneOption[] }>(reqCtx, '/api/service-zones'),
   });
   const sitesQuery = useQuery({
     queryKey: [branchId, 'stageb-sites-for-cust', customerId],
@@ -466,6 +558,53 @@ export function AssetsView() {
   const assetsQuery = useQuery({
     queryKey: [branchId, 'stageb-assets'],
     queryFn: () => apiFetch<{ items: Array<{ id: string; assetCode: string; qrCode: string; label: string; category: string; brand: string | null; serialNumber: string | null; warrantyStatus: string | null; parentAsset: { assetCode: string } | null; site: { siteName: string } }> }>(reqCtx, '/api/assets'),
+  });
+
+  useEffect(() => {
+    if (customerId && sitesQuery.isSuccess && (sitesQuery.data?.items ?? []).length === 0 && can('masters:write')) {
+      setShowQuickSite(true);
+    }
+  }, [customerId, sitesQuery.isSuccess, sitesQuery.data, can]);
+
+  useEffect(() => {
+    const zones = zonesQuery.data?.items ?? [];
+    if (!zones.length || (!qsAutoZone && qsZone)) return;
+    const match = zoneForPlace(zones, qsState, qsCity);
+    if (match) {
+      setQsZone(match.zoneName);
+      setQsAutoZone(true);
+    } else if (!qsZone && zones[0]) {
+      setQsZone(zones[0].zoneName);
+    }
+  }, [qsCity, qsState, zonesQuery.data, qsAutoZone, qsZone]);
+
+  const quickSiteMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ site: { id: string; siteCode: string; siteName: string } }>(reqCtx, '/api/sites', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId,
+          siteName: qsName,
+          address: qsAddress,
+          city: qsCity,
+          state: qsState,
+          zipCode: qsPin,
+          zone: qsZone || 'Dehradun',
+          geofenceM: 200,
+        }),
+      }),
+    onSuccess: async res => {
+      notify(`Site ${res.site.siteCode} created and selected`, 'ok');
+      setShowQuickSite(false);
+      setQsName('');
+      setQsAddress('');
+      setQsCity('');
+      setQsPin('');
+      await qc.invalidateQueries({ queryKey: [branchId, 'stageb-sites-for-cust', customerId] });
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-sites'] });
+      setSiteId(res.site.id);
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
   });
 
   const createMutation = useMutation({
@@ -525,17 +664,101 @@ export function AssetsView() {
         <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
           <h3 className="text-sm font-semibold">Register Asset (Auto AST-#####)</h3>
           <Field label="Customer" required>
-            <select className="hd-select" value={customerId} onChange={e => { setCustomerId(e.target.value); setSiteId(''); }}>
+            <select
+              className="hd-select"
+              value={customerId}
+              onChange={e => {
+                setCustomerId(e.target.value);
+                setSiteId('');
+                setShowQuickSite(false);
+              }}
+            >
               <option value="">Select Customer...</option>
               {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
-          <Field label="Site" required>
-            <select className="hd-select" value={siteId} onChange={e => setSiteId(e.target.value)} disabled={!customerId}>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <FormLabel required htmlFor="asset-site-select" className="mb-0">Site</FormLabel>
+              {customerId && can('masters:write') && (
+                <button
+                  type="button"
+                  className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                  onClick={() => setShowQuickSite(v => !v)}
+                >
+                  {showQuickSite ? 'Hide Quick Site' : '+ New Site'}
+                </button>
+              )}
+            </div>
+            <select
+              id="asset-site-select"
+              required
+              aria-required="true"
+              className="hd-select"
+              value={siteId}
+              onChange={e => setSiteId(e.target.value)}
+              disabled={!customerId}
+            >
               <option value="">Select Site...</option>
               {(sitesQuery.data?.items ?? []).map(s => <option key={s.id} value={s.id}>{s.siteCode} - {s.siteName}</option>)}
             </select>
-          </Field>
+          </div>
+
+          {showQuickSite && customerId && (
+            <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-secondary)] p-3 space-y-2">
+              <div className="text-xs font-semibold text-[var(--accent-dark)]">Quick Site (for selected customer)</div>
+              <div>
+                <FormLabel required htmlFor="qs-site-name">Site Name</FormLabel>
+                <input id="qs-site-name" className="hd-input text-xs" placeholder="e.g. Main Plant" value={qsName} onChange={e => setQsName(e.target.value)} />
+              </div>
+              <div>
+                <FormLabel required htmlFor="qs-address">Street Address</FormLabel>
+                <input id="qs-address" className="hd-input text-xs" placeholder="Street Address" value={qsAddress} onChange={e => setQsAddress(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <FormLabel required htmlFor="qs-city">City</FormLabel>
+                  <input id="qs-city" className="hd-input text-xs" placeholder="City" value={qsCity} onChange={e => setQsCity(e.target.value)} />
+                </div>
+                <div>
+                  <FormLabel required htmlFor="qs-state">State</FormLabel>
+                  <input id="qs-state" className="hd-input text-xs" placeholder="State" value={qsState} onChange={e => setQsState(e.target.value)} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <FormLabel required htmlFor="qs-pin">6-digit PIN</FormLabel>
+                  <input id="qs-pin" className="hd-input text-xs" placeholder="248001" value={qsPin} onChange={e => setQsPin(e.target.value)} />
+                </div>
+                <div>
+                  <FormLabel required>Service Zone</FormLabel>
+                  <GroupedZoneSelect
+                    zones={zonesQuery.data?.items ?? []}
+                    value={qsZone}
+                    state={qsState}
+                    onChange={v => {
+                      setQsAutoZone(false);
+                      setQsZone(v);
+                    }}
+                    ariaLabel="Quick Site Zone"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  className="hd-btn hd-btn-primary text-xs"
+                  disabled={quickSiteMutation.isPending}
+                  onClick={() => quickSiteMutation.mutate()}
+                >
+                  {quickSiteMutation.isPending ? 'Saving...' : 'Save Quick Site'}
+                </button>
+                <button type="button" className="hd-btn text-xs" onClick={() => setShowQuickSite(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
           <Field label="Asset Label" required>
             <input className="hd-input" placeholder="Asset Label" value={label} onChange={e => setLabel(e.target.value)} />
           </Field>

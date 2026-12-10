@@ -71,25 +71,186 @@ export function EngineersSkillsView() {
   );
 }
 
+type ServiceZoneRow = {
+  id: string;
+  zoneName: string;
+  state: string | null;
+  cities: string[];
+  sortOrder: number;
+  isActive: boolean;
+  siteCount?: number;
+  engineerCount?: number;
+};
+
 export function ServiceZonesView() {
-  const { branchId, reqCtx } = useAuth();
+  const { branchId, reqCtx, can, notify } = useAuth();
+  const qc = useQueryClient();
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [zoneName, setZoneName] = React.useState('');
+  const [state, setState] = React.useState('');
+  const [citiesText, setCitiesText] = React.useState('');
+  const [isActive, setIsActive] = React.useState(true);
+
   const zonesQuery = useQuery({
     queryKey: [branchId, 'stageb-zones'],
-    queryFn: () => apiFetch<{ items: Array<{ id: string; zoneName: string; sortOrder: number; isActive: boolean }> }>(reqCtx, '/api/service-zones'),
+    queryFn: () => apiFetch<{ items: ServiceZoneRow[] }>(reqCtx, '/api/service-zones'),
+  });
+
+  const resetForm = () => {
+    setEditingId(null);
+    setZoneName('');
+    setState('');
+    setCitiesText('');
+    setIsActive(true);
+  };
+
+  const saveMut = useMutation({
+    mutationFn: () => {
+      const payload = { zoneName, state: state.trim() || null, cities: citiesText, isActive };
+      return editingId
+        ? apiFetch(reqCtx, `/api/service-zones/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) })
+        : apiFetch(reqCtx, '/api/service-zones', { method: 'POST', body: JSON.stringify(payload) });
+    },
+    onSuccess: () => {
+      notify(editingId ? 'Service zone updated' : 'Service zone created', 'ok');
+      resetForm();
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-zones'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => apiFetch(reqCtx, `/api/service-zones/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      notify('Service zone deleted', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-zones'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
   });
 
   return (
-    <div className="hd-card p-4">
-      <h2 className="text-base font-semibold mb-3">Service Zones</h2>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-        {(zonesQuery.data?.items ?? []).map(z => (
-          <div key={z.id} className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3 flex items-center justify-between">
-            <span className="font-medium">{z.zoneName}</span>
-            <span className="rounded-full bg-[var(--bg-success)] px-2 py-0.5 text-[11px] text-[var(--text-success)]">
-              {z.isActive ? 'Active' : 'Inactive'}
-            </span>
+    <div className="space-y-4">
+      {can('admin:write') && (
+        <form
+          className="hd-card p-4 space-y-3"
+          onSubmit={e => {
+            e.preventDefault();
+            saveMut.mutate();
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">{editingId ? 'Edit Service Zone' : 'New Service Zone'}</h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Map each service zone to a state and the cities/areas it covers for automatic site zone selection.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {editingId && (
+                <button type="button" className="hd-btn text-xs" onClick={resetForm}>
+                  Cancel
+                </button>
+              )}
+              <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={saveMut.isPending}>
+                {saveMut.isPending ? 'Saving...' : editingId ? 'Save Zone' : 'Add Zone'}
+              </button>
+            </div>
           </div>
-        ))}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Zone name" required>
+              <input
+                className="hd-input text-xs"
+                value={zoneName}
+                onChange={e => setZoneName(e.target.value)}
+                placeholder="e.g. Garhwal North"
+              />
+            </Field>
+            <Field label="State (blank = across states)">
+              <input
+                className="hd-input text-xs"
+                value={state}
+                onChange={e => setState(e.target.value)}
+                placeholder="e.g. Uttarakhand"
+              />
+            </Field>
+            <Field label="Cities / Areas (comma-separated)">
+              <input
+                className="hd-input text-xs"
+                value={citiesText}
+                onChange={e => setCitiesText(e.target.value)}
+                placeholder="Dehradun, Mussoorie, Rishikesh"
+              />
+            </Field>
+          </div>
+          {editingId && (
+            <label className="inline-flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} />
+              Active (available for new sites and engineers)
+            </label>
+          )}
+        </form>
+      )}
+
+      <div className="hd-card p-4 overflow-x-auto">
+        <h3 className="text-sm font-semibold mb-3">Service Zones ({zonesQuery.data?.items.length ?? 0})</h3>
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+              <th className="py-2 pr-3">Zone</th>
+              <th className="py-2 pr-3">State</th>
+              <th className="py-2 pr-3">Cities / Areas</th>
+              <th className="py-2 pr-3">Sites / Engineers</th>
+              <th className="py-2 pr-3">Status</th>
+              {can('admin:write') && <th className="py-2">Actions</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {(zonesQuery.data?.items ?? []).map(z => {
+              const inUse = (z.siteCount ?? 0) + (z.engineerCount ?? 0) > 0;
+              return (
+                <tr key={z.id} className="border-b border-[var(--border)] last:border-0">
+                  <td className="py-2 pr-3 font-medium">{z.zoneName}</td>
+                  <td className="py-2 pr-3">{z.state || 'Across states'}</td>
+                  <td className="py-2 pr-3 max-w-xs truncate" title={(z.cities ?? []).join(', ')}>
+                    {(z.cities ?? []).length > 0 ? z.cities.join(', ') : '-'}
+                  </td>
+                  <td className="py-2 pr-3 mono">{z.siteCount ?? 0} / {z.engineerCount ?? 0}</td>
+                  <td className="py-2 pr-3">
+                    <Badge tone={z.isActive ? 'success' : 'neutral'}>{z.isActive ? 'Active' : 'Inactive'}</Badge>
+                  </td>
+                  {can('admin:write') && (
+                    <td className="py-2">
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          className="hd-btn text-[11px]"
+                          onClick={() => {
+                            setEditingId(z.id);
+                            setZoneName(z.zoneName);
+                            setState(z.state ?? '');
+                            setCitiesText((z.cities ?? []).join(', '));
+                            setIsActive(z.isActive);
+                          }}
+                        >
+                          Edit
+                        </button>
+                        {!inUse && (
+                          <button
+                            type="button"
+                            className="hd-btn text-[11px] text-[var(--text-danger)]"
+                            onClick={() => deleteMut.mutate(z.id)}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );
