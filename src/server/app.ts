@@ -10,6 +10,7 @@ import { createAmcChargesAttachmentsRouter } from './routes/amcChargesAttachment
 import { createAuthRouter } from './routes/authRoutes.ts';
 import { createConfigMastersRouter } from './routes/configMasters.ts';
 import { createFeedbackRouter } from './routes/feedback.ts';
+import type { ErpNextClient } from './integrations/erpnextClient.ts';
 import { createHealthRouter } from './routes/health.ts';
 import { createRouteInventoryRouter } from './routes/legacyInventory.ts';
 import { createMastersRouter } from './routes/masters.ts';
@@ -28,6 +29,7 @@ export type CreateAppOptions = {
   userResolver?: AuthUserResolver | null;
   attachmentsDir?: string;
   distDir?: string;
+  erpnextClient?: ErpNextClient;
 };
 
 export function createApp(options: CreateAppOptions) {
@@ -74,7 +76,7 @@ export function createApp(options: CreateAppOptions) {
     app.use(createPlannerAndAgentsRouter({ prisma: options.prisma, authenticate }));
     app.use(createFeedbackRouter({ prisma: options.prisma, authenticate }));
     app.use(createAmcChargesAttachmentsRouter({ prisma: options.prisma, authenticate, attachmentsDir, distDir }));
-    app.use(createMastersRouter({ prisma: options.prisma, authenticate }));
+    app.use(createMastersRouter({ prisma: options.prisma, authenticate, erpnextClient: options.erpnextClient }));
     app.use(createConfigMastersRouter({ prisma: options.prisma, authenticate }));
     app.use(createNativeTicketsRouter({ prisma: options.prisma, authenticate, attachmentsDir }));
     app.use(createPhase2CallsRouter({ prisma: options.prisma, authenticate }));

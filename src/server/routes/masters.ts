@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
-import { ErpNextClient } from '../integrations/erpnextClient.ts';
+import { createErpNextClientFromEnv, ErpNextClient } from '../integrations/erpnextClient.ts';
 import {
   activateAmcContract,
   assertLinkedAssetsStayCovered,
@@ -14,7 +14,14 @@ import {
   linkMatchingAssetsToAmc,
   renewAmcContract,
 } from '../services/amcLifecycleService.ts';
-import { normalizeIndianMobile, syncAllErpNextMasters, syncErpNextStream, type ErpNextStreamName } from '../services/erpnextSyncService.ts';
+import { getRetryableSyncLog, getSyncLogSummary, listSyncLogs } from '../services/erpnextSyncLogService.ts';
+import {
+  normalizeIndianMobile,
+  syncAllErpNextMasters,
+  syncErpNextStream,
+  testErpNextConnection,
+  type ErpNextStreamName,
+} from '../services/erpnextSyncService.ts';
 import { istDateString } from '../utils/calendar.ts';
 import { getActor, parseBigIntId, parsePagination, serializeJson } from '../utils/httpHelpers.ts';
 import {
@@ -44,13 +51,13 @@ export function createMastersRouter(deps: {
 }) {
   const router = express.Router();
   const { prisma, authenticate } = deps;
-  const erpnextClient = deps.erpnextClient ?? new ErpNextClient();
+  const erpnextClient = deps.erpnextClient ?? createErpNextClientFromEnv();
 
-  // ── Integration Status & Simulated ERPNext Sync ──
+  // ── Integration Status & ERPNext Sync ──
   router.get('/api/integrations/status', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
-      const [syncStates, recentEvents, itemCount] = await Promise.all([
+      const [syncStates, recentEvents, itemCount, syncSummary] = await Promise.all([
         prisma.syncState.findMany({ where: { branchId }, orderBy: { stream: 'asc' } }),
         prisma.integrationEvent.findMany({
           where: { branchId },
@@ -58,11 +65,18 @@ export function createMastersRouter(deps: {
           take: 25,
         }),
         prisma.erpnextItem.count({ where: { branchId, isDeleted: false } }),
+        getSyncLogSummary(prisma, branchId),
       ]);
+      const erpnextUrlRaw = (process.env.ERPNEXT_URL ?? process.env.ERPNEXT_BASE_URL ?? '').trim();
+      let urlHost: string | null = null;
+      if (erpnextUrlRaw) {
+        try { urlHost = new URL(erpnextUrlRaw).host; } catch { urlHost = null; }
+      }
+      const modeName = process.env.ERPNEXT_MODE ?? 'simulated';
       res.json(serializeJson({
         mode: {
           nativeFsm: true,
-          erpnext: process.env.ERPNEXT_MODE ?? 'simulated',
+          erpnext: modeName,
           lystloc: process.env.LYSTLOC_MODE ?? 'simulated',
           telegram: process.env.TELEGRAM_MODE ?? 'simulated',
           whatsapp: process.env.WHATSAPP_MODE ?? 'simulated',
@@ -70,17 +84,72 @@ export function createMastersRouter(deps: {
           sms: process.env.SMS_MODE ?? 'simulated',
         },
         erpnextConfig: {
-          urlConfigured: Boolean(process.env.ERPNEXT_URL?.trim()),
-          urlHost: process.env.ERPNEXT_URL?.trim() ? new URL(process.env.ERPNEXT_URL.trim()).host : null,
+          urlConfigured: Boolean(erpnextUrlRaw),
+          urlHost,
           credentialsConfigured: Boolean(process.env.ERPNEXT_API_KEY?.trim() && process.env.ERPNEXT_API_SECRET?.trim()),
           overlapMinutes: Number(process.env.ERPNEXT_SYNC_OVERLAP_MINUTES ?? 5),
           pageSize: Number(process.env.ERPNEXT_PAGE_SIZE ?? 200),
-          liveAuthorized: (process.env.ERPNEXT_MODE ?? 'simulated') === 'live',
+          liveAuthorized: modeName === 'live-readonly',
         },
-        simulatedLabel: 'Simulated Prototype Adapter - Zero Live External API Calls',
+        simulatedLabel:
+          modeName === 'live-readonly'
+            ? 'Live Read-Only ERPNext Adapter (GET Only)'
+            : 'Simulated Prototype Adapter - Zero Live External API Calls',
         cachedItemCount: itemCount,
         syncStates,
+        syncSummary,
         recentEvents,
+      }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/integrations/erpnext/test', authenticate, requireBranchAccess('integrations:sync'), async (_req, res, next) => {
+    try {
+      const result = await testErpNextConnection(erpnextClient);
+      res.json(serializeJson(result));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/integrations/erpnext/sync-logs', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const q = z.object({
+        entity: z.string().optional(),
+        status: z.string().optional(),
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(100).default(25),
+      }).parse(req.query);
+      const result = await listSyncLogs(prisma, branchId, q);
+      res.json(serializeJson(result));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/integrations/erpnext/sync-logs/:id/retry', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const logId = parseBigIntId(req.params.id, 'syncLogId');
+      const log = await getRetryableSyncLog(prisma, branchId, logId);
+      const result = await syncErpNextStream(prisma, {
+        branchId,
+        stream: log.entity as ErpNextStreamName,
+        client: erpnextClient,
+        actorRef: actor.actorRef,
+        actorId: actor.userId,
+        incremental: log.mode === 'incremental',
+        trigger: 'retry',
+        retryOfId: log.id,
+      });
+      res.json(serializeJson({
+        simulated: erpnextClient.transport.mode !== 'live-readonly',
+        mode: erpnextClient.transport.mode,
+        result,
       }));
     } catch (err) {
       next(err);
@@ -103,6 +172,7 @@ export function createMastersRouter(deps: {
             actorRef: actor.actorRef,
             actorId: actor.userId,
             incremental: parsed.incremental,
+            trigger: 'manual',
           })
         : [
             await syncErpNextStream(prisma, {
@@ -112,9 +182,14 @@ export function createMastersRouter(deps: {
               actorRef: actor.actorRef,
               actorId: actor.userId,
               incremental: parsed.incremental,
+              trigger: 'manual',
             }),
           ];
-      res.json(serializeJson({ simulated: true, results }));
+      res.json(serializeJson({
+        simulated: erpnextClient.transport.mode !== 'live-readonly',
+        mode: erpnextClient.transport.mode,
+        results,
+      }));
     } catch (err) {
       next(err);
     }

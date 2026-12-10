@@ -1399,3 +1399,42 @@ model PushSubscription {
   lastSentAt  DateTime? @map("last_sent_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 }
+
+model ErpnextSyncLog {
+  id             BigInt    @id @default(autoincrement())
+  branchId       BigInt    @map("branch_id")
+  source         String    @default("erpnext") @db.VarChar(32)
+  entity         String    @db.VarChar(48)
+  direction      String    @default("in") @db.VarChar(8)
+  mode           String    @default("incremental") @db.VarChar(16)
+  status         String    @default("running") @db.VarChar(16)
+  trigger        String    @default("manual") @db.VarChar(16)
+  triggeredBy    BigInt?   @map("triggered_by")
+  retryOfId      BigInt?   @map("retry_of_id")
+  recordsFetched Int       @default(0) @map("records_fetched")
+  createdCount   Int       @default(0) @map("created_count")
+  updatedCount   Int       @default(0) @map("updated_count")
+  skippedCount   Int       @default(0) @map("skipped_count")
+  failedCount    Int       @default(0) @map("failed_count")
+  message        String    @default("") @db.Text
+  startedAt      DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@index([branchId, source, entity, startedAt])
+  @@index([branchId, status, startedAt])
+  @@index([retryOfId])
+}
+
+model SelectOption {
+  id        BigInt   @id @default(autoincrement())
+  listKey   String   @map("list_key") @db.VarChar(40)
+  value     String   @db.VarChar(80)
+  sortOrder Int      @default(0) @map("sort_order")
+  isHidden  Boolean  @default(false) @map("is_hidden")
+  isLocked  Boolean  @default(false) @map("is_locked")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([listKey, value])
+  @@index([listKey, sortOrder, id])
+}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Badge, Field } from '../components/ui/Primitives.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 
@@ -240,9 +241,49 @@ export function DiagnosticQuestionsView() {
   );
 }
 
+type SyncLogItem = {
+  id: string;
+  entity: string;
+  label: string;
+  mode: string;
+  status: string;
+  trigger: string;
+  triggeredByName: string | null;
+  recordsFetched: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  message: string;
+  startedAt: string;
+  finishedAt: string | null;
+  seconds: number | null;
+  canRetry: boolean;
+};
+
+type SyncSummaryItem = {
+  entity: string;
+  label: string;
+  latest: SyncLogItem | null;
+  running: boolean;
+  lastSuccessAt: string | null;
+  consecutiveFailures: number;
+};
+
 export function IntegrationsStatusView() {
   const { branchId, reqCtx, notify } = useAuth();
   const qc = useQueryClient();
+  const [showHistory, setShowHistory] = React.useState(true);
+  const [entityFilter, setEntityFilter] = React.useState('');
+  const [statusFilter, setStatusFilter] = React.useState('');
+  const [connResult, setConnResult] = React.useState<{
+    ok: boolean;
+    mode: string;
+    message: string;
+    statusCode?: number;
+    category?: string;
+  } | null>(null);
+
   const statusQuery = useQuery({
     queryKey: [branchId, 'stageb-integrations'],
     queryFn: () => apiFetch<{
@@ -258,58 +299,185 @@ export function IntegrationsStatusView() {
       };
       cachedItemCount: number;
       syncStates: Array<{ stream: string; lastSuccessUtc: string | null; lastAttemptUtc: string | null; lastError: string | null; snapshotRefreshed: boolean | null }>;
-      recentEvents?: Array<{ id: string; eventType: string; status: string; attempts: number; lastErrorCode: string | null; createdAt: string }>;
+      syncSummary?: SyncSummaryItem[];
     }>(reqCtx, '/api/integrations/status'),
   });
 
-  const syncMutation = useMutation({
-    mutationFn: (args: { stream?: string; incremental?: boolean }) =>
-      apiFetch(reqCtx, '/api/integrations/erpnext/sync', {
-        method: 'POST',
-        body: JSON.stringify({ stream: args.stream ?? 'all', incremental: Boolean(args.incremental) }),
-      }),
-    onSuccess: () => {
-      notify('ERPNext synchronization run completed', 'ok');
-      qc.invalidateQueries({ queryKey: [branchId, 'stageb-integrations'] });
+  const logsQuery = useQuery({
+    queryKey: [branchId, 'erpnext-sync-logs', entityFilter, statusFilter],
+    enabled: showHistory,
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (entityFilter) qs.set('entity', entityFilter);
+      if (statusFilter) qs.set('status', statusFilter);
+      return apiFetch<{ total: number; items: SyncLogItem[] }>(reqCtx, `/api/integrations/erpnext/sync-logs?${qs.toString()}`);
+    },
+  });
+
+  const testConnMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ ok: boolean; mode: string; message: string; statusCode?: number; category?: string }>(
+        reqCtx,
+        '/api/integrations/erpnext/test',
+        { method: 'POST' },
+      ),
+    onSuccess: data => {
+      setConnResult(data);
+      notify(data.message, data.ok ? 'ok' : 'warn');
     },
     onError: (e: Error) => notify(e.message, 'err'),
   });
 
+  const syncMutation = useMutation({
+    mutationFn: (args: { stream?: string; incremental?: boolean }) =>
+      apiFetch<{
+        simulated: boolean;
+        mode: string;
+        results: Array<{ stream: string; status: string; error?: string }>;
+      }>(reqCtx, '/api/integrations/erpnext/sync', {
+        method: 'POST',
+        body: JSON.stringify({ stream: args.stream ?? 'all', incremental: Boolean(args.incremental) }),
+      }),
+    onSuccess: data => {
+      const failed = data.results.filter(r => r.status === 'failed');
+      if (failed.length > 0) {
+        notify(`ERPNext sync completed with ${failed.length} failed stream(s)`, 'warn');
+      } else {
+        notify('ERPNext synchronization run completed', 'ok');
+      }
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-integrations'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'erpnext-sync-logs'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: (logId: string) =>
+      apiFetch<{ result: { status: string; error?: string } }>(reqCtx, `/api/integrations/erpnext/sync-logs/${logId}/retry`, {
+        method: 'POST',
+      }),
+    onSuccess: data => {
+      notify(
+        data.result.status === 'succeeded' ? 'Retry succeeded' : `Retry failed: ${data.result.error ?? 'error'}`,
+        data.result.status === 'succeeded' ? 'ok' : 'warn',
+      );
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-integrations'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'erpnext-sync-logs'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const isAnySyncRunning = syncMutation.isPending || retryMutation.isPending || (statusQuery.data?.syncSummary ?? []).some(s => s.running);
+  const cfg = statusQuery.data?.erpnextConfig;
+
   return (
     <div className="space-y-4">
-      <div className="hd-card p-4">
+      <div className="hd-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold">Integration Status</h2>
+            <h2 className="text-base font-semibold">ERPNext Integration &amp; Sync Log</h2>
             <p className="text-xs text-[var(--text-warning)] font-medium">
               {statusQuery.data?.simulatedLabel ?? 'Simulated Prototype Adapter - Zero Live External API Calls'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="hd-btn text-xs" onClick={() => syncMutation.mutate({ stream: 'all', incremental: true })} disabled={syncMutation.isPending}>
-              {syncMutation.isPending ? 'Syncing...' : 'Incremental Sync'}
+            <button
+              type="button"
+              className="hd-btn text-xs"
+              onClick={() => testConnMutation.mutate()}
+              disabled={testConnMutation.isPending}
+            >
+              {testConnMutation.isPending ? 'Testing...' : 'Test Connection'}
             </button>
-            <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => syncMutation.mutate({ stream: 'all', incremental: false })} disabled={syncMutation.isPending}>
-              {syncMutation.isPending ? 'Syncing...' : 'Run Full Simulated Sync'}
+            <button
+              type="button"
+              className="hd-btn text-xs"
+              onClick={() => syncMutation.mutate({ stream: 'all', incremental: true })}
+              disabled={isAnySyncRunning}
+            >
+              {isAnySyncRunning ? 'Syncing...' : 'Incremental Sync'}
+            </button>
+            <button
+              type="button"
+              className="hd-btn hd-btn-primary text-xs"
+              onClick={() => syncMutation.mutate({ stream: 'all', incremental: false })}
+              disabled={isAnySyncRunning}
+            >
+              {isAnySyncRunning ? 'Syncing...' : 'Sync Now'}
+            </button>
+            <button
+              type="button"
+              className="hd-btn text-xs"
+              onClick={() => setShowHistory(v => !v)}
+            >
+              {showHistory ? 'Hide Sync History' : 'View Sync History'}
             </button>
           </div>
         </div>
-        {statusQuery.data?.erpnextConfig && (
-          <p className="mt-2 text-[11px] text-[var(--text-secondary)]">
-            ERPNext Host: <span className="mono">{statusQuery.data.erpnextConfig.urlHost ?? 'Not configured'}</span> | Credentials:{' '}
-            {statusQuery.data.erpnextConfig.credentialsConfigured ? 'Configured (redacted)' : 'Missing'} | Live Mode:{' '}
-            {statusQuery.data.erpnextConfig.liveAuthorized ? 'Enabled' : 'Disabled (Simulated)'}
-          </p>
+
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5">
+            <div className="text-[11px] text-[var(--text-secondary)]">Integration Mode</div>
+            <div className="mt-0.5 font-semibold mono">{String(statusQuery.data?.mode?.erpnext ?? 'simulated')}</div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5">
+            <div className="text-[11px] text-[var(--text-secondary)]">ERPNext Host</div>
+            <div className="mt-0.5 font-semibold mono truncate">{cfg?.urlHost ?? 'Not configured'}</div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5">
+            <div className="text-[11px] text-[var(--text-secondary)]">Authentication</div>
+            <div className="mt-0.5 font-semibold">
+              {cfg?.credentialsConfigured ? 'Credentials Configured (Redacted)' : 'Missing Credentials'}
+            </div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5">
+            <div className="text-[11px] text-[var(--text-secondary)]">Connection Status</div>
+            <div className="mt-0.5 font-semibold">
+              {connResult ? (connResult.ok ? 'Reachable' : `Failed (${connResult.category ?? 'error'})`) : (cfg?.liveAuthorized ? 'Live Read-Only' : 'Simulated')}
+            </div>
+          </div>
+        </div>
+
+        {connResult && (
+          <div className={`rounded-lg border px-3 py-2 text-xs ${connResult.ok ? 'border-[var(--accent)] bg-[var(--bg-info)] text-[var(--accent-dark)]' : 'border-[var(--text-danger)] bg-[var(--bg-danger)] text-[var(--text-danger)]'}`}>
+            {connResult.message}
+          </div>
         )}
 
-        <div className="mt-3 overflow-x-auto">
+        {(statusQuery.data?.syncSummary ?? []).length > 0 && (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            {statusQuery.data!.syncSummary!.map(item => (
+              <div key={item.entity} className="rounded-lg border border-[var(--border)] p-2.5 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-semibold">{item.label}</span>
+                  <Badge tone={item.running ? 'info' : item.latest?.status === 'failed' ? 'danger' : item.latest?.status === 'success' ? 'success' : 'neutral'}>
+                    {item.running ? 'Running' : item.latest?.status ?? 'Never'}
+                  </Badge>
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  Fetched: <span className="mono">{item.latest?.recordsFetched ?? 0}</span> | +
+                  <span className="mono">{item.latest?.createdCount ?? 0}</span> / ~
+                  <span className="mono">{item.latest?.updatedCount ?? 0}</span> / skip{' '}
+                  <span className="mono">{item.latest?.skippedCount ?? 0}</span>
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                  Last OK: {item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString() : 'Never'}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-2 overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
                 <th className="py-2 pr-3">Stream</th>
                 <th className="py-2 pr-3">Last Success</th>
+                <th className="py-2 pr-3">Last Attempt</th>
                 <th className="py-2 pr-3">Snapshot</th>
-                <th className="py-2">Last Error</th>
+                <th className="py-2 pr-3">Last Error</th>
+                <th className="py-2">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -317,10 +485,11 @@ export function IntegrationsStatusView() {
                 <tr key={s.stream} className="border-b border-[var(--border)] last:border-0">
                   <td className="py-2 pr-3 mono font-medium">{s.stream}</td>
                   <td className="py-2 pr-3 mono">{s.lastSuccessUtc ?? 'Never'}</td>
+                  <td className="py-2 pr-3 mono">{s.lastAttemptUtc ?? 'Never'}</td>
                   <td className="py-2 pr-3">{s.snapshotRefreshed ? 'Refreshed' : 'Preserved'}</td>
                   <td className="py-2 pr-3 text-[var(--text-danger)]">{s.lastError ?? '-'}</td>
                   <td className="py-2">
-                    <button type="button" className="hd-btn text-[11px]" onClick={() => syncMutation.mutate({ stream: s.stream, incremental: false })} disabled={syncMutation.isPending}>
+                    <button type="button" className="hd-btn text-[11px]" onClick={() => syncMutation.mutate({ stream: s.stream, incremental: false })} disabled={isAnySyncRunning}>
                       {s.lastError ? 'Retry' : 'Sync'}
                     </button>
                   </td>
@@ -328,6 +497,361 @@ export function IntegrationsStatusView() {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {showHistory && (
+        <div className="hd-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Sync Run History ({logsQuery.data?.total ?? 0})</h3>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <select className="hd-select w-40" value={entityFilter} onChange={e => setEntityFilter(e.target.value)} aria-label="Filter sync entity">
+                <option value="">All Streams</option>
+                <option value="erpnext_customers">Customers</option>
+                <option value="erpnext_contacts">Contacts</option>
+                <option value="erpnext_items">Items</option>
+                <option value="erpnext_employees">Employees</option>
+                <option value="erpnext_holidays">Holidays</option>
+              </select>
+              <select className="hd-select w-32" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Filter sync status">
+                <option value="">All Statuses</option>
+                <option value="success">Success</option>
+                <option value="failed">Failed</option>
+                <option value="running">Running</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                  <th className="py-2 pr-3">Run #</th>
+                  <th className="py-2 pr-3">Stream</th>
+                  <th className="py-2 pr-3">Mode / Trigger</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Fetched / + / ~ / Skip / Fail</th>
+                  <th className="py-2 pr-3">Started By</th>
+                  <th className="py-2 pr-3">Notes / Error</th>
+                  <th className="py-2">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(logsQuery.data?.items ?? []).map(row => (
+                  <tr key={row.id} className="border-b border-[var(--border)] last:border-0">
+                    <td className="py-2 pr-3 mono">#{row.id}</td>
+                    <td className="py-2 pr-3 font-medium">{row.label}</td>
+                    <td className="py-2 pr-3">{row.mode} / {row.trigger}</td>
+                    <td className="py-2 pr-3">
+                      <Badge tone={row.status === 'success' ? 'success' : row.status === 'failed' ? 'danger' : 'info'}>
+                        {row.status}
+                      </Badge>
+                    </td>
+                    <td className="py-2 pr-3 mono">
+                      {row.recordsFetched} / {row.createdCount} / {row.updatedCount} / {row.skippedCount} / {row.failedCount}
+                    </td>
+                    <td className="py-2 pr-3">{row.triggeredByName ?? 'Scheduled'}</td>
+                    <td className="py-2 pr-3 max-w-xs truncate text-[var(--text-secondary)]" title={row.message}>
+                      {row.message || '-'}
+                    </td>
+                    <td className="py-2">
+                      {row.canRetry && (
+                        <button
+                          type="button"
+                          className="hd-btn text-[11px]"
+                          onClick={() => retryMutation.mutate(row.id)}
+                          disabled={isAnySyncRunning}
+                        >
+                          Retry Failed Sync
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type AdminOptionItem = {
+  id: string;
+  listKey: string;
+  value: string;
+  sortOrder: number;
+  isHidden: boolean;
+  isLocked: boolean;
+  lockReason: string | null;
+  usedCount: number;
+};
+
+type AdminOptionList = {
+  listKey: string;
+  label: string;
+  module: string;
+  help: string;
+  maxLength: number;
+  items: AdminOptionItem[];
+};
+
+export function DropdownOptionsView() {
+  const { branchId, reqCtx, notify } = useAuth();
+  const qc = useQueryClient();
+  const [selectedList, setSelectedList] = React.useState('ticketSources');
+  const [newValue, setNewValue] = React.useState('');
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editingVal, setEditingVal] = React.useState('');
+
+  const optionsQ = useQuery({
+    queryKey: [branchId, 'admin-dropdown-options'],
+    queryFn: () =>
+      apiFetch<{
+        lists: AdminOptionList[];
+        fixed: Array<{ key: string; label: string; module: string; values: string[]; reason: string }>;
+      }>(reqCtx, '/api/admin/options'),
+  });
+
+  const addMut = useMutation({
+    mutationFn: () =>
+      apiFetch(reqCtx, `/api/admin/options/${selectedList}`, {
+        method: 'POST',
+        body: JSON.stringify({ value: newValue }),
+      }),
+    onSuccess: () => {
+      setNewValue('');
+      notify('Dropdown option added', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'admin-dropdown-options'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const patchMut = useMutation({
+    mutationFn: (args: { id: string; value?: string; isHidden?: boolean }) =>
+      apiFetch(reqCtx, `/api/admin/options/${args.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ value: args.value, isHidden: args.isHidden }),
+      }),
+    onSuccess: () => {
+      setEditingId(null);
+      notify('Dropdown option updated', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'admin-dropdown-options'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const reorderMut = useMutation({
+    mutationFn: (args: { listKey: string; ids: string[] }) =>
+      apiFetch(reqCtx, `/api/admin/options/${args.listKey}/reorder`, {
+        method: 'POST',
+        body: JSON.stringify({ ids: args.ids }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [branchId, 'admin-dropdown-options'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => apiFetch(reqCtx, `/api/admin/options/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      notify('Dropdown option deleted', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'admin-dropdown-options'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const lists = optionsQ.data?.lists ?? [];
+  const activeList = lists.find(l => l.listKey === selectedList) ?? lists[0];
+
+  const moveItem = (idx: number, delta: number) => {
+    if (!activeList) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= activeList.items.length) return;
+    const ids = activeList.items.map(i => i.id);
+    const [moved] = ids.splice(idx, 1);
+    ids.splice(nextIdx, 0, moved);
+    reorderMut.mutate({ listKey: activeList.listKey, ids });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+        <div className="hd-card p-3 space-y-1">
+          <div className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            Editable Lists
+          </div>
+          {lists.map(l => (
+            <button
+              key={l.listKey}
+              type="button"
+              onClick={() => {
+                setSelectedList(l.listKey);
+                setEditingId(null);
+              }}
+              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs ${
+                activeList?.listKey === l.listKey
+                  ? 'bg-[var(--bg-info)] text-[var(--accent)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'
+              }`}
+            >
+              <span>{l.label}</span>
+              <span className="mono text-[10px]">{l.items.length}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="hd-card p-4 space-y-3">
+          {activeList && (
+            <>
+              <div>
+                <h2 className="text-base font-semibold">{activeList.label}</h2>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {activeList.module} — {activeList.help} (max {activeList.maxLength} chars)
+                </p>
+              </div>
+
+              <form
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={e => {
+                  e.preventDefault();
+                  addMut.mutate();
+                }}
+              >
+                <div className="flex-1 min-w-[200px]">
+                  <Field label="New option value" required>
+                    <input
+                      className="hd-input text-xs"
+                      maxLength={activeList.maxLength}
+                      value={newValue}
+                      onChange={e => setNewValue(e.target.value)}
+                      placeholder={`Add ${activeList.label.toLowerCase()}...`}
+                    />
+                  </Field>
+                </div>
+                <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={addMut.isPending}>
+                  {addMut.isPending ? 'Adding...' : 'Add Option'}
+                </button>
+              </form>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                      <th className="py-2 pr-3">Value</th>
+                      <th className="py-2 pr-3">Used In</th>
+                      <th className="py-2 pr-3">State</th>
+                      <th className="py-2">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeList.items.map((item, idx) => (
+                      <tr key={item.id} className="border-b border-[var(--border)] last:border-0">
+                        <td className="py-2 pr-3 font-medium">
+                          {editingId === item.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                className="hd-input text-xs w-44"
+                                value={editingVal}
+                                onChange={e => setEditingVal(e.target.value)}
+                                maxLength={activeList.maxLength}
+                              />
+                              <button
+                                type="button"
+                                className="hd-btn hd-btn-primary text-[11px]"
+                                onClick={() => patchMut.mutate({ id: item.id, value: editingVal })}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className="hd-btn text-[11px]"
+                                onClick={() => setEditingId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <span>{item.value}</span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3 mono">{item.usedCount}</td>
+                        <td className="py-2 pr-3">
+                          <div className="flex flex-wrap gap-1">
+                            {item.isLocked && (
+                              <span title={item.lockReason ?? 'Locked by business rules'}>
+                                <Badge tone="warning">Locked</Badge>
+                              </span>
+                            )}
+                            {item.isHidden ? (
+                              <Badge tone="neutral">Hidden</Badge>
+                            ) : (
+                              <Badge tone="success">Visible</Badge>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2">
+                          <div className="flex flex-wrap gap-1">
+                            <button type="button" className="hd-btn text-[11px]" onClick={() => moveItem(idx, -1)} disabled={idx === 0}>
+                              Up
+                            </button>
+                            <button type="button" className="hd-btn text-[11px]" onClick={() => moveItem(idx, 1)} disabled={idx === activeList.items.length - 1}>
+                              Down
+                            </button>
+                            {!item.isLocked && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="hd-btn text-[11px]"
+                                  onClick={() => {
+                                    setEditingId(item.id);
+                                    setEditingVal(item.value);
+                                  }}
+                                >
+                                  Rename
+                                </button>
+                                <button
+                                  type="button"
+                                  className="hd-btn text-[11px]"
+                                  onClick={() => patchMut.mutate({ id: item.id, isHidden: !item.isHidden })}
+                                >
+                                  {item.isHidden ? 'Show' : 'Hide'}
+                                </button>
+                                {item.usedCount === 0 && (
+                                  <button
+                                    type="button"
+                                    className="hd-btn text-[11px] text-[var(--text-danger)]"
+                                    onClick={() => deleteMut.mutate(item.id)}
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="hd-card p-4 space-y-2">
+        <h3 className="text-sm font-semibold">Fixed Workflow Lists (Read-Only)</h3>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          {(optionsQ.data?.fixed ?? []).map(f => (
+            <div key={f.key} className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5 space-y-1">
+              <div className="font-semibold">{f.label}</div>
+              <div className="text-[11px] text-[var(--text-secondary)]">{f.reason}</div>
+              <div className="text-[11px] mono">{f.values.join(', ')}</div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

@@ -3,7 +3,9 @@ import type { Prisma, PrismaClient } from '../../generated/prisma/client.ts';
 import { recordAuditEvent } from '../authorize.ts';
 import {
   cleanErpNextAddress,
+  createErpNextClientFromEnv,
   ErpNextClient,
+  ErpNextHttpError,
   type ErpNextContactRecord,
   type ErpNextCustomerRecord,
   type ErpNextEmployeeRecord,
@@ -11,6 +13,11 @@ import {
   type ErpNextItemRecord,
 } from '../integrations/erpnextClient.ts';
 import { ConflictError } from '../errors.ts';
+import {
+  finishSyncLogRun,
+  startSyncLogRun,
+  type SyncTrigger,
+} from './erpnextSyncLogService.ts';
 
 const activeSyncLocks = new Set<string>();
 
@@ -42,9 +49,53 @@ export type StreamSyncResult = {
   status: 'succeeded' | 'failed';
   recordsFetched: number;
   upserted: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
   pagesFetched: number;
+  syncLogId?: string;
   error?: string;
 };
+
+export async function testErpNextConnection(client?: ErpNextClient): Promise<{
+  ok: boolean;
+  mode: 'simulated' | 'live-readonly';
+  sampleCount?: number;
+  statusCode?: number;
+  category?: string;
+  message: string;
+}> {
+  const c = client ?? createErpNextClientFromEnv();
+  try {
+    const res = await c.verifyConnection();
+    return {
+      ok: res.ok,
+      mode: res.mode,
+      sampleCount: res.sampleCount,
+      message:
+        res.mode === 'live-readonly'
+          ? `Connected to live ERPNext (read-only). Sample check returned ${res.sampleCount} record(s).`
+          : `Simulated ERPNext connection healthy (${res.sampleCount} sample record).`,
+    };
+  } catch (err) {
+    if (err instanceof ErpNextHttpError) {
+      return {
+        ok: false,
+        mode: c.transport.mode,
+        statusCode: err.status,
+        category: err.category,
+        message: err.message,
+      };
+    }
+    return {
+      ok: false,
+      mode: c.transport.mode,
+      category: 'unknown',
+      message: err instanceof Error ? err.message : 'ERPNext connection test failed',
+    };
+  }
+}
 
 export function normalizeIndianMobile(raw: string | null | undefined): string {
   const digits = (raw ?? '').replace(/\D/g, '');
@@ -134,11 +185,14 @@ export async function syncErpNextStream(
     actorRef: string;
     actorId: bigint | null;
     incremental?: boolean;
+    trigger?: SyncTrigger;
+    retryOfId?: bigint | null;
   },
 ): Promise<StreamSyncResult> {
   const { branchId, stream, client, actorRef, actorId } = input;
   const releaseLock = acquireErpNextSyncLock(branchId, stream);
   const now = new Date();
+  let logRow: { id: bigint } | null = null;
 
   let modifiedSince: string | undefined;
   if (input.incremental) {
@@ -151,22 +205,49 @@ export async function syncErpNextStream(
   }
 
   try {
+    logRow = await startSyncLogRun(prisma, {
+      branchId,
+      entity: stream,
+      mode: modifiedSince ? 'incremental' : 'full',
+      trigger: input.trigger ?? 'manual',
+      triggeredBy: actorId,
+      retryOfId: input.retryOfId ?? null,
+    });
+
     let recordsFetched = 0;
     let pagesFetched = 0;
-    let upserted = 0;
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    const notes: string[] = [];
+    const addNote = (msg: string) => {
+      if (notes.length < 30) notes.push(msg);
+    };
 
     if (stream === 'erpnext_customers') {
       const res = await client.fetchAll<ErpNextCustomerRecord>('Customer', modifiedSince);
       recordsFetched = res.records.length;
       pagesFetched = res.pagesFetched;
-      const activeOnly = res.records.filter(r => r.disabled === 0);
+      const syncedPayload: ErpNextCustomerRecord[] = [];
 
       await prisma.$transaction(async tx => {
-        for (const rec of activeOnly) {
+        for (const rec of res.records) {
           if (!rec.name?.trim() || !rec.customer_name?.trim()) {
-            throw new Error('ERPNext Customer missing required name/customer_name');
+            skippedCount += 1;
+            addNote('Skipped customer row missing name/customer_name.');
+            continue;
           }
-          const status = rec.is_frozen === 1 ? 'Blocked' : 'Active';
+          const existing = await tx.customer.findUnique({
+            where: { branchId_erpnextId: { branchId, erpnextId: rec.name } },
+            select: { id: true },
+          });
+          if (rec.disabled === 1 && !existing) {
+            skippedCount += 1;
+            continue;
+          }
+          const status = rec.disabled === 1 || rec.is_frozen === 1 ? 'Blocked' : 'Active';
+          const normalizedAddress = cleanErpNextAddress(rec.primary_address) || null;
           const cust = await tx.customer.upsert({
             where: { branchId_erpnextId: { branchId, erpnextId: rec.name } },
             create: {
@@ -176,7 +257,7 @@ export async function syncErpNextStream(
               customerGroup: rec.customer_group ?? null,
               gstin: rec.tax_id ?? null,
               status,
-              defaultAddressText: rec.primary_address ?? null,
+              defaultAddressText: normalizedAddress,
               lastSyncedAt: now,
               createdBy: actorId,
               updatedBy: actorId,
@@ -187,7 +268,7 @@ export async function syncErpNextStream(
               customerGroup: rec.customer_group ?? null,
               gstin: rec.tax_id ?? null,
               status,
-              defaultAddressText: rec.primary_address ?? null,
+              ...(normalizedAddress !== null ? { defaultAddressText: normalizedAddress } : {}),
               lastSyncedAt: now,
               updatedBy: actorId,
               isDeleted: false,
@@ -211,28 +292,54 @@ export async function syncErpNextStream(
             },
             update: { customerId: cust.id },
           });
-          upserted += 1;
+          if (existing) updatedCount += 1;
+          else createdCount += 1;
+          syncedPayload.push(rec);
         }
-        await publishStreamSuccess(tx, branchId, stream, activeOnly, now);
+        await publishStreamSuccess(tx, branchId, stream, syncedPayload, now);
       });
     } else if (stream === 'erpnext_contacts') {
       const res = await client.fetchAll<ErpNextContactRecord>('Contact', modifiedSince);
       recordsFetched = res.records.length;
       pagesFetched = res.pagesFetched;
+      const syncedPayload: ErpNextContactRecord[] = [];
 
       await prisma.$transaction(async tx => {
         for (const rec of res.records) {
+          if (!rec.name?.trim() || !rec.customer_id?.trim()) {
+            skippedCount += 1;
+            addNote(`Skipped contact '${rec.name ?? 'unknown'}' with no customer link.`);
+            continue;
+          }
           const customer = await tx.customer.findUnique({
             where: { branchId_erpnextId: { branchId, erpnextId: rec.customer_id } },
             select: { id: true },
           });
           if (!customer) {
-            throw new Error(`ERPNext Contact '${rec.name}' references unknown Customer '${rec.customer_id}'`);
+            skippedCount += 1;
+            addNote(`Skipped contact '${rec.name}': customer '${rec.customer_id}' not found locally.`);
+            continue;
           }
-          const mobile = normalizeIndianMobile(rec.mobile_no);
-          const whatsapp = rec.whatsapp_no?.trim()
-            ? normalizeIndianMobile(rec.whatsapp_no)
-            : mobile;
+          let mobile: string;
+          try {
+            mobile = normalizeIndianMobile(rec.mobile_no);
+          } catch {
+            skippedCount += 1;
+            addNote(`Skipped contact '${rec.name}': invalid 10-digit mobile.`);
+            continue;
+          }
+          let whatsapp = mobile;
+          if (rec.whatsapp_no?.trim()) {
+            try {
+              whatsapp = normalizeIndianMobile(rec.whatsapp_no);
+            } catch {
+              whatsapp = mobile;
+            }
+          }
+          const existing = await tx.contact.findUnique({
+            where: { branchId_erpnextId: { branchId, erpnextId: rec.name } },
+            select: { id: true },
+          });
           const isPrimary = rec.is_primary_contact === 1;
           if (isPrimary) {
             await tx.contact.updateMany({
@@ -247,7 +354,7 @@ export async function syncErpNextStream(
               customerId: customer.id,
               erpnextId: rec.name,
               isErpnextSynced: true,
-              name: rec.full_name.trim(),
+              name: (rec.full_name || rec.name).trim(),
               firstName: rec.first_name ?? null,
               lastName: rec.last_name ?? null,
               phone: mobile,
@@ -262,7 +369,7 @@ export async function syncErpNextStream(
             update: {
               customerId: customer.id,
               isErpnextSynced: true,
-              name: rec.full_name.trim(),
+              name: (rec.full_name || rec.name).trim(),
               firstName: rec.first_name ?? null,
               lastName: rec.last_name ?? null,
               phone: mobile,
@@ -292,9 +399,11 @@ export async function syncErpNextStream(
             },
             update: { contactId: contact.id },
           });
-          upserted += 1;
+          if (existing) updatedCount += 1;
+          else createdCount += 1;
+          syncedPayload.push(rec);
         }
-        await publishStreamSuccess(tx, branchId, stream, res.records, now);
+        await publishStreamSuccess(tx, branchId, stream, syncedPayload, now);
       });
     } else if (stream === 'erpnext_items') {
       const res = await client.fetchAll<ErpNextItemRecord>('Item', modifiedSince);
@@ -303,12 +412,20 @@ export async function syncErpNextStream(
 
       await prisma.$transaction(async tx => {
         for (const rec of res.records) {
+          if (!rec.item_code?.trim()) {
+            skippedCount += 1;
+            continue;
+          }
+          const existing = await tx.erpnextItem.findUnique({
+            where: { branchId_itemCode: { branchId, itemCode: rec.item_code } },
+            select: { id: true },
+          });
           await tx.erpnextItem.upsert({
             where: { branchId_itemCode: { branchId, itemCode: rec.item_code } },
             create: {
               branchId,
               itemCode: rec.item_code,
-              itemName: rec.item_name,
+              itemName: rec.item_name || rec.item_code,
               itemGroup: rec.item_group ?? null,
               brand: rec.brand ?? null,
               disabled: rec.disabled === 1,
@@ -318,7 +435,7 @@ export async function syncErpNextStream(
               isDeleted: false,
             },
             update: {
-              itemName: rec.item_name,
+              itemName: rec.item_name || rec.item_code,
               itemGroup: rec.item_group ?? null,
               brand: rec.brand ?? null,
               disabled: rec.disabled === 1,
@@ -327,7 +444,8 @@ export async function syncErpNextStream(
               isDeleted: false,
             },
           });
-          upserted += 1;
+          if (existing) updatedCount += 1;
+          else createdCount += 1;
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
       });
@@ -338,13 +456,28 @@ export async function syncErpNextStream(
 
       await prisma.$transaction(async tx => {
         for (const rec of res.records) {
-          const phone = rec.cell_number ? normalizeIndianMobile(rec.cell_number) : null;
+          if (!rec.name?.trim() || !rec.employee_name?.trim()) {
+            skippedCount += 1;
+            continue;
+          }
+          let phone: string | null = null;
+          if (rec.cell_number) {
+            try {
+              phone = normalizeIndianMobile(rec.cell_number);
+            } catch {
+              phone = null;
+            }
+          }
+          const existing = await tx.engineer.findUnique({
+            where: { branchId_erpnextEmployeeId: { branchId, erpnextEmployeeId: rec.name } },
+            select: { id: true },
+          });
           const eng = await tx.engineer.upsert({
             where: { branchId_erpnextEmployeeId: { branchId, erpnextEmployeeId: rec.name } },
             create: {
               branchId,
               erpnextEmployeeId: rec.name,
-              displayName: rec.employee_name,
+              displayName: rec.employee_name.trim(),
               phone,
               whatsapp: phone,
               email: rec.company_email ?? null,
@@ -355,8 +488,8 @@ export async function syncErpNextStream(
               isDeleted: false,
             },
             update: {
-              displayName: rec.employee_name,
-              phone,
+              displayName: rec.employee_name.trim(),
+              ...(phone !== null ? { phone } : {}),
               email: rec.company_email ?? null,
               designation: rec.designation ?? null,
               status: rec.status === 'Active' ? 'Active' : 'Inactive',
@@ -382,7 +515,8 @@ export async function syncErpNextStream(
             },
             update: { engineerId: eng.id },
           });
-          upserted += 1;
+          if (existing) updatedCount += 1;
+          else createdCount += 1;
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
       });
@@ -393,7 +527,25 @@ export async function syncErpNextStream(
 
       await prisma.$transaction(async tx => {
         for (const rec of res.records) {
+          if (!rec.holiday_list?.trim() || !rec.holiday_date?.trim()) {
+            skippedCount += 1;
+            continue;
+          }
           const holidayDate = new Date(`${rec.holiday_date}T00:00:00.000Z`);
+          if (Number.isNaN(holidayDate.getTime())) {
+            skippedCount += 1;
+            continue;
+          }
+          const existing = await tx.erpnextHoliday.findUnique({
+            where: {
+              branchId_holidayList_holidayDate: {
+                branchId,
+                holidayList: rec.holiday_list,
+                holidayDate,
+              },
+            },
+            select: { id: true },
+          });
           await tx.erpnextHoliday.upsert({
             where: {
               branchId_holidayList_holidayDate: {
@@ -406,22 +558,35 @@ export async function syncErpNextStream(
               branchId,
               holidayList: rec.holiday_list,
               holidayDate,
-              description: rec.description,
+              description: rec.description || 'Holiday',
               createdBy: actorId,
               updatedBy: actorId,
               isDeleted: false,
             },
             update: {
-              description: rec.description,
+              description: rec.description || 'Holiday',
               updatedBy: actorId,
               isDeleted: false,
             },
           });
-          upserted += 1;
+          if (existing) updatedCount += 1;
+          else createdCount += 1;
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
       });
     }
+
+    const upserted = createdCount + updatedCount;
+    await finishSyncLogRun(prisma, {
+      logId: logRow.id,
+      status: 'success',
+      recordsFetched,
+      createdCount,
+      updatedCount,
+      skippedCount,
+      failedCount,
+      message: notes.join('\n'),
+    });
 
     await prisma.integrationEvent.create({
       data: {
@@ -441,12 +606,43 @@ export async function syncErpNextStream(
       actorRef,
       subjectRef: stream,
       outcome: 'succeeded',
-      metadata: { mode: client.transport.mode, recordsFetched, upserted, pagesFetched },
+      metadata: {
+        mode: client.transport.mode,
+        recordsFetched,
+        upserted,
+        createdCount,
+        updatedCount,
+        skippedCount,
+        pagesFetched,
+      },
     });
 
-    return { stream, status: 'succeeded', recordsFetched, upserted, pagesFetched };
+    return {
+      stream,
+      status: 'succeeded',
+      recordsFetched,
+      upserted,
+      createdCount,
+      updatedCount,
+      skippedCount,
+      failedCount,
+      pagesFetched,
+      syncLogId: logRow.id.toString(),
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'ERPNext sync failed';
+    if (logRow) {
+      await finishSyncLogRun(prisma, {
+        logId: logRow.id,
+        status: 'failed',
+        recordsFetched: 0,
+        createdCount: 0,
+        updatedCount: 0,
+        skippedCount: 0,
+        failedCount: 1,
+        message,
+      });
+    }
     await recordSyncFailure(prisma, branchId, stream, message);
     await prisma.integrationEvent.create({
       data: {
@@ -468,7 +664,19 @@ export async function syncErpNextStream(
       outcome: 'failed',
       metadata: { mode: client.transport.mode, error: message },
     });
-    return { stream, status: 'failed', recordsFetched: 0, upserted: 0, pagesFetched: 0, error: message };
+    return {
+      stream,
+      status: 'failed',
+      recordsFetched: 0,
+      upserted: 0,
+      createdCount: 0,
+      updatedCount: 0,
+      skippedCount: 0,
+      failedCount: 1,
+      pagesFetched: 0,
+      syncLogId: logRow?.id.toString(),
+      error: message,
+    };
   } finally {
     releaseLock();
   }
@@ -482,9 +690,10 @@ export async function syncAllErpNextMasters(
     actorRef: string;
     actorId: bigint | null;
     incremental?: boolean;
+    trigger?: SyncTrigger;
   },
 ): Promise<StreamSyncResult[]> {
-  const client = input.client ?? new ErpNextClient();
+  const client = input.client ?? createErpNextClientFromEnv();
   const order: ErpNextStreamName[] = [
     'erpnext_customers',
     'erpnext_contacts',

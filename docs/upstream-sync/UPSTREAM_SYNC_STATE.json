@@ -3,9 +3,9 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "a5079c7",
-  "lastReviewedCommit": "a5079c7",
-  "lastFullyReconciledCommit": "4feae4e",
+  "lastFetchedCommit": "1af53a5",
+  "lastReviewedCommit": "1af53a5",
+  "lastFullyReconciledCommit": "1af53a5",
   "reviewedCommits": [
     "2b0eb5a",
     "1d8013e",
@@ -13,9 +13,12 @@
     "e3a6420",
     "bae0cc6",
     "4feae4e",
-    "a5079c7"
+    "a5079c7",
+    "1605bdc",
+    "521badc",
+    "1af53a5"
   ],
-  "targetCheckpoint": "c5b4652",
+  "targetCheckpoint": "bba2cf2",
   "lastSyncDate": "2026-12-10",
-  "verificationSummary": "23/23 tests passed across 17 suites; 24/24 cross-browser; 0 npm audit vulns"
+  "verificationSummary": "21/21 automated test suites passed (including test:erpnextSync); 24/24 cross-browser; 0 npm audit vulns"
 }

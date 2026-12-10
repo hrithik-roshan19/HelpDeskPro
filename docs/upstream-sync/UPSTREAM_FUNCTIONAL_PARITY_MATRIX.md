@@ -2,7 +2,7 @@
 
 **Target Repository**: `C:\helpdesk-pro-pern` (`prototype/independent-fsm-postgresql`)  
 **Upstream Repository**: `https://github.com/atulssng-07/Zoho-Desk-and-FSM-architecture.git` (`C:\helpdesk-reference-upstream`)  
-**Last Reviewed Upstream Commit**: `a5079c7` | **Last Fully Reconciled Phase 1 Commit**: `4feae4e`
+**Last Reviewed Upstream Commit**: `1af53a5` | **Last Fully Reconciled Commit**: `1af53a5`
 
 | Module / Feature | Upstream Commit | Upstream Source | Target Source | Adoption & Behavior | Status | Test Evidence |
 |---|---|---|---|---|---|---|
@@ -19,5 +19,8 @@
 | **Attachments (25 MB)** | `e3a6420` | `attachments.service.ts` | `nativeTickets.ts` | Magic-byte checks, Ticket/Asset/AMC/Site, `Closed`/`Cancelled` upload block, `100` files/record cap | **ADOPTED** | `test:stageE`, `test:refIntegration` |
 | **6-Role RBAC & Users** | `bae0cc6` | `auth/permissions.ts`, `users.service.ts` | `stageDAdminAndReports.ts`, `authorize.ts` | 6 fixed roles, last-Admin protection, branch isolation, JWT auth, audit history | **ALREADY ALIGNED** | `test:stageD`, `test:stageE` |
 | **Custom Roles, Profiles & Permission Manager** | `4feae4e` | `roles.service.ts`, `0013_roles_permissions.sql` | `rolePermissionService.ts`, `stageDAdminAndReports.ts`, `AdminReportsAuditViews.tsx`, `202612100002` | Full Prisma CRUD + UI + `onlyIfOwner` + audit trail; runtime override gated behind `DYNAMIC_ROLES_ENABLED=false`, `Director` read-only & `reopen` blocked | **ADOPTED (Flag-Gated)** | `test:customRoles` |
-| **Phase 2 Call Planner, Dispatch, Rate Card, Billing** | `a5079c7` | `calls.service.ts`, `0015_call_planner.sql` | `PlannerView.tsx` (Phase 1 preserved) | New upstream Phase 2 module; deferred until Phase 2 approval | **APPROVAL REQUIRED** | — |
+| **Phase 2 Call Planner, Dispatch, Rate Card, Billing** | `a5079c7` | `calls.service.ts`, `0015_call_planner.sql` | `serviceCallService.ts`, `phase2Calls.ts`, `Phase2CallsViews.tsx` | Native PostgreSQL Service Calls, Dispatch Board, Calendar, Kanban, Rate Card & GST, Billing & Approvals | **ADOPTED** | `test:phase2`, `test:phase2:browser` |
+| **Engineer Notifications & Web Push** | `1605bdc` | `notifications.service.ts`, `Bell.tsx`, `MyJobs.tsx` | `phase2Calls.ts`, `AppShell.tsx`, `Phase2CallsViews.tsx`, `erpnextSyncLogService.ts` | In-app bell (`AppNotification`), `PushSubscription`, `My Jobs` view, and sync failure/recovery watcher alerts | **ADOPTED** | `test:phase2`, `test:erpnextSync` |
+| **ERPNext Sync Log, Alerts & Retry** | `521badc` | `erpnext/sync-log.ts`, `erpnext/client.ts`, `SyncLog.tsx` | `erpnextSyncLogService.ts`, `erpnextSyncService.ts`, `erpnextClient.ts`, `masters.ts`, `ConfigAndWorkforceViews.tsx`, `202612100004` | `ErpnextSyncLog` (`created`/`updated`/`skipped`/`failed`), 30m stale cleanup, `LiveErpNextHttpTransport`, `Test Connection`, `Retry Failed Sync`, failure/recovery alerts | **ADOPTED** | `test:erpnextSync`, `test:refIntegration` |
+| **Dropdown Options & Setup** | `1af53a5` | `options.service.ts`, `registry.ts`, `DropdownOptions.tsx` | `selectOptionsService.ts`, `configMasters.ts`, `ConfigAndWorkforceViews.tsx`, `202612100004` | `SelectOption` seeded table, Admin add/rename (propagates to DB records)/hide/reorder/delete-unused, locked value protection, read-only workflow lists | **ADOPTED** | `test:erpnextSync` |
 | **Global Search, Reports, CSV, Hindi Diagnostics** | Target-only | — | `stageDAdminAndReports.ts`, `diagnostics.ts` | Preserved target-only capabilities | **TARGET EXTENSION PRESERVED** | `test:stageD`, `test:diagnostics` |

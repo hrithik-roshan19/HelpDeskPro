@@ -33,7 +33,8 @@ export type NavViewId =
   | 'native-reports'
   | 'audit-history'
   | 'rate-card'
-  | 'my-jobs';
+  | 'my-jobs'
+  | 'dropdown-options';
 
 export type SidebarBadges = {
   openTickets?: number;
@@ -88,6 +89,7 @@ const NAV_GROUPS: Array<{
       { id: 'diagnostic-questions', label: 'Diagnostic Questions', perm: 'masters:read' },
       { id: 'sla-policies', label: 'SLA & Business Hours', perm: 'masters:read' },
       { id: 'rate-card', label: 'Rate Card & GST', perm: 'masters:read' },
+      { id: 'dropdown-options', label: 'Dropdown Options', perm: 'admin:write' },
     ],
   },
   {
@@ -133,6 +135,7 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'audit-history': 'Audit History',
   'rate-card': 'Rate Card & Default GST',
   'my-jobs': 'My Jobs & Notifications',
+  'dropdown-options': 'Dropdown Options',
 };
 
 const ROLE_LABELS: Record<string, string> = {

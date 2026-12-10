@@ -8,4 +8,7 @@
 | `e3a6420` | Module 1.12 Attachments (Ticket/Asset/AMC/Site) | **ADOPTED** | **Complete** (`c5b4652`) | Magic-byte checks, `Closed`/`Cancelled` upload block, `100` files/record cap |
 | `bae0cc6` | Module 1.13 Users & 6 Roles | **ALREADY ALIGNED** | **Complete** (`6f1fc74`) | 6-role RBAC, Users admin UI, last-Admin protection, privilege escalation guard |
 | `4feae4e` | Custom Roles, Role Profiles & Role Permission Manager | **ADOPTED (Flag-Gated)** | **Complete** (Stage G Sync) | Prisma schema (`202612100002`), API, `#0f6e56` UI, `test:customRoles`; gated behind `DYNAMIC_ROLES_ENABLED=false` |
-| `a5079c7` | Phase 2 Call Planner, Dispatch Board, Rate Card, Billing | **APPROVAL REQUIRED** | **Deferred to Phase 2** | Future-phase scope; Phase 1 `PlannerView.tsx` preserved |
+| `a5079c7` | Phase 2 Call Planner, Dispatch Board, Rate Card, Billing | **ADOPTED** | **Complete** (`8e3ad3f`) | Native PostgreSQL Service Calls, Dispatch, Calendar, Kanban, Rate Card, Billing (`test:phase2`, `test:phase2:browser`) |
+| `1605bdc` | Engineer Notifications & Web Push | **ADOPTED** | **Complete** (`8e3ad3f` + sync alerts) | `AppNotification`, `PushSubscription`, `My Jobs`, and sync failure/recovery watcher alerts |
+| `521badc` | ERPNext Sync Log, Alerts & Retry | **ADOPTED** | **Complete** (`202612100004`) | `ErpnextSyncLog`, `LiveErpNextHttpTransport`, `Test Connection`, `Retry Failed Sync`, 30m stale cleanup |
+| `1af53a5` | Dropdown Options & Setup | **ADOPTED** | **Complete** (`202612100004`) | `SelectOption` CRUD + rename propagation + reorder + lock guards + `#0f6e56` UI (`test:erpnextSync`) |

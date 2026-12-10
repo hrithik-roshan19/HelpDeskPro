@@ -59,16 +59,37 @@ export type ErpNextPageRequest = {
 
 export type ErpNextPageResponse<T> = {
   data: T[];
+  hasMore?: boolean;
 };
 
 export class ErpNextHttpError extends Error {
   readonly status: number;
   readonly retryable: boolean;
+  readonly category: 'auth' | 'permission' | 'not_found' | 'rate_limit' | 'server' | 'network' | 'config' | 'parse';
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    category?: 'auth' | 'permission' | 'not_found' | 'rate_limit' | 'server' | 'network' | 'config' | 'parse',
+  ) {
     super(message);
     this.status = status;
-    this.retryable = status === 429 || status >= 500;
+    this.retryable = status === 429 || status >= 500 || status === 0;
+    this.category =
+      category
+      ?? (status === 401
+        ? 'auth'
+        : status === 403
+          ? 'permission'
+          : status === 404
+            ? 'not_found'
+            : status === 429
+              ? 'rate_limit'
+              : status >= 500
+                ? 'server'
+                : status === 0
+                  ? 'network'
+                  : 'config');
   }
 }
 
@@ -291,6 +312,197 @@ export class SimulatedErpNextTransport implements ErpNextTransport {
   }
 }
 
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+const DOCTYPE_FIELDS: Record<Exclude<ErpNextDocType, 'Holiday List'>, string[]> = {
+  Customer: ['name', 'customer_name', 'customer_group', 'tax_id', 'primary_address', 'disabled', 'is_frozen', 'modified'],
+  Contact: [
+    'name',
+    'full_name',
+    'first_name',
+    'last_name',
+    'mobile_no',
+    'phone',
+    'whatsapp_no',
+    'email_id',
+    'designation',
+    'is_primary_contact',
+    'modified',
+    '`tabDynamic Link`.link_name',
+  ],
+  Item: ['item_code', 'item_name', 'item_group', 'brand', 'disabled', 'modified'],
+  Employee: ['name', 'employee_name', 'cell_number', 'company_email', 'designation', 'status', 'modified'],
+};
+
+function formatErpNextModifiedSince(iso: string, timeZone = 'Asia/Kolkata'): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(d)
+      .map(p => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
+export class LiveErpNextHttpTransport implements ErpNextTransport {
+  readonly mode = 'live-readonly' as const;
+  private readonly baseUrl: string;
+  private readonly apiKey: string;
+  private readonly apiSecret: string;
+  private readonly timeoutMs: number;
+  private readonly timeZone: string;
+  private readonly fetchFn: FetchLike;
+
+  constructor(options?: {
+    baseUrl?: string;
+    apiKey?: string;
+    apiSecret?: string;
+    timeoutMs?: number;
+    timeZone?: string;
+    fetchFn?: FetchLike;
+  }) {
+    this.baseUrl = (options?.baseUrl ?? process.env.ERPNEXT_URL ?? process.env.ERPNEXT_BASE_URL ?? '').trim().replace(/\/+$/, '');
+    this.apiKey = (options?.apiKey ?? process.env.ERPNEXT_API_KEY ?? '').trim();
+    this.apiSecret = (options?.apiSecret ?? process.env.ERPNEXT_API_SECRET ?? '').trim();
+    this.timeoutMs = Math.max(1000, options?.timeoutMs ?? Number(process.env.ERPNEXT_TIMEOUT_MS ?? 15000));
+    this.timeZone = (options?.timeZone ?? process.env.ERPNEXT_TIMEZONE ?? 'Asia/Kolkata').trim();
+    this.fetchFn = options?.fetchFn ?? ((u, init) => globalThis.fetch(u, init));
+  }
+
+  isConfigured(): boolean {
+    return Boolean(this.baseUrl && this.apiKey && this.apiSecret);
+  }
+
+  private async requestJson(pathWithQuery: string, docType: string): Promise<unknown> {
+    if (!this.isConfigured()) {
+      throw new ErpNextHttpError(400, 'ERPNext live-readonly mode requires ERPNEXT_URL, ERPNEXT_API_KEY, and ERPNEXT_API_SECRET.', 'config');
+    }
+    const url = `${this.baseUrl}${pathWithQuery}`;
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, {
+        method: 'GET',
+        headers: {
+          Authorization: `token ${this.apiKey}:${this.apiSecret}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Network error';
+      throw new ErpNextHttpError(0, `ERPNext unreachable (${docType}): ${msg}`, 'network');
+    }
+
+    if (res.status === 401) {
+      throw new ErpNextHttpError(401, `ERPNext authentication failed (HTTP 401) for ${docType}: check API key/secret.`, 'auth');
+    }
+    if (res.status === 403) {
+      throw new ErpNextHttpError(403, `ERPNext permission denied (HTTP 403) for ${docType}: API user lacks read access.`, 'permission');
+    }
+    if (res.status === 404) {
+      throw new ErpNextHttpError(404, `ERPNext resource not found (HTTP 404) for ${docType}.`, 'not_found');
+    }
+    if (res.status === 429) {
+      throw new ErpNextHttpError(429, `ERPNext rate limited (HTTP 429) for ${docType}.`, 'rate_limit');
+    }
+    if (res.status >= 500) {
+      throw new ErpNextHttpError(res.status, `ERPNext server error (HTTP ${res.status}) for ${docType}.`, 'server');
+    }
+    if (!res.ok) {
+      throw new ErpNextHttpError(res.status, `ERPNext returned HTTP ${res.status} for ${docType}.`, 'config');
+    }
+
+    try {
+      return await res.json();
+    } catch {
+      throw new ErpNextHttpError(502, `ERPNext returned invalid JSON for ${docType}.`, 'parse');
+    }
+  }
+
+  async fetchPage<T>(req: ErpNextPageRequest): Promise<ErpNextPageResponse<T>> {
+    if (req.docType === 'Holiday List') {
+      const params = new URLSearchParams({
+        fields: JSON.stringify(['name', 'enabled']),
+        filters: JSON.stringify([['Holiday List', 'enabled', '=', 1]]),
+        order_by: 'name asc',
+        limit_start: String(req.limitStart),
+        limit_page_length: String(req.limitPageLength),
+      });
+      const listBody = (await this.requestJson(`/api/resource/Holiday%20List?${params}`, 'Holiday List')) as {
+        data?: Array<{ name?: string }>;
+      };
+      const lists = Array.isArray(listBody?.data) ? listBody.data : [];
+      const out: ErpNextHolidayRecord[] = [];
+      for (const hl of lists) {
+        if (!hl.name) continue;
+        const docBody = (await this.requestJson(
+          `/api/resource/Holiday%20List/${encodeURIComponent(hl.name)}`,
+          'Holiday List',
+        )) as { data?: { holidays?: Array<{ holiday_date?: string; description?: string }> } };
+        const rows = Array.isArray(docBody?.data?.holidays) ? docBody.data.holidays : [];
+        for (const h of rows) {
+          if (!h.holiday_date) continue;
+          out.push({
+            holiday_list: hl.name,
+            holiday_date: String(h.holiday_date).slice(0, 10),
+            description: String(h.description ?? '').trim() || 'Holiday',
+          });
+        }
+      }
+      return { data: out as unknown as T[], hasMore: lists.length >= req.limitPageLength };
+    }
+
+    const fields = DOCTYPE_FIELDS[req.docType];
+    const filters: unknown[] = req.modifiedSince
+      ? [[req.docType, 'modified', '>=', formatErpNextModifiedSince(req.modifiedSince, this.timeZone)]]
+      : [];
+    const params = new URLSearchParams({
+      fields: JSON.stringify(fields),
+      filters: JSON.stringify(filters),
+      order_by: 'modified asc',
+      limit_start: String(req.limitStart),
+      limit_page_length: String(req.limitPageLength),
+    });
+    const body = (await this.requestJson(
+      `/api/resource/${encodeURIComponent(req.docType)}?${params}`,
+      req.docType,
+    )) as { data?: Array<Record<string, unknown>> };
+
+    const rows = Array.isArray(body?.data) ? body.data : [];
+    if (req.docType === 'Contact') {
+      const normalized = rows.map(r => ({
+        ...r,
+        customer_id: String(r.link_name ?? r['`tabDynamic Link`.link_name'] ?? r.customer_id ?? '').trim(),
+        mobile_no: String(r.mobile_no ?? r.phone ?? '').trim(),
+        full_name:
+          String(r.full_name ?? '').trim()
+          || [r.first_name, r.last_name].filter(Boolean).map(String).join(' ').trim()
+          || String(r.name ?? ''),
+      }));
+      return { data: normalized as unknown as T[] };
+    }
+    return { data: rows as unknown as T[] };
+  }
+}
+
+export function createErpNextClientFromEnv(modeOverride?: string): ErpNextClient {
+  const mode = (modeOverride ?? process.env.ERPNEXT_MODE ?? 'simulated').trim().toLowerCase();
+  if (mode === 'live-readonly') {
+    return new ErpNextClient({ transport: new LiveErpNextHttpTransport() });
+  }
+  return new ErpNextClient({ transport: new SimulatedErpNextTransport() });
+}
+
 export class ErpNextClient {
   readonly transport: ErpNextTransport;
   readonly pageSize: number;
@@ -336,7 +548,8 @@ export class ErpNextClient {
       pagesFetched += 1;
       if (!page.data.length) break;
       records.push(...page.data);
-      if (page.data.length < this.pageSize) break;
+      if (page.hasMore === false) break;
+      if (page.hasMore === undefined && page.data.length < this.pageSize) break;
       limitStart += this.pageSize;
       if (pagesFetched > 500) {
         throw new Error(`ERPNext pagination safety guard triggered for ${docType}`);

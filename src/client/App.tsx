@@ -33,6 +33,7 @@ const TicketCategoriesView = lazy(() => import('./views/ConfigAndWorkforceViews.
 const SlaAndBusinessHoursView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.SlaAndBusinessHoursView })));
 const DiagnosticQuestionsView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.DiagnosticQuestionsView })));
 const IntegrationsStatusView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.IntegrationsStatusView })));
+const DropdownOptionsView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.DropdownOptionsView })));
 
 const NativeDashboardView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeDashboardView })));
 const NativeTicketsWorkspaceView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeTicketsWorkspaceView })));
@@ -162,6 +163,7 @@ function AuthenticatedHelpDesk() {
         {activeView === 'sla-policies' && <SlaAndBusinessHoursView />}
         {activeView === 'diagnostic-questions' && <DiagnosticQuestionsView />}
         {activeView === 'integrations' && <IntegrationsStatusView />}
+        {activeView === 'dropdown-options' && <DropdownOptionsView />}
         {activeView === 'native-dashboard' && (
           <NativeDashboardView
             onOpenTicket={id => {

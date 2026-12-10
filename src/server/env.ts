@@ -33,7 +33,7 @@ const envSchema = z.object({
   HELPDESK_ALLOWED_DBS: z.string().optional(),
   HELPDESK_APPROVED_TEST_DB: z.string().optional(),
   HELPDESK_SESSION_SECRET: z.string().optional(),
-  ERPNEXT_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
+  ERPNEXT_MODE: z.enum(['simulated', 'live-readonly', 'disabled']).default('simulated'),
   LYSTLOC_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
   TELEGRAM_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
   TRUST_PROXY: booleanString,

@@ -5,6 +5,14 @@ import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../a
 import { BadRequestError, ConflictError, NotFoundError } from '../errors.ts';
 import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
 import { createAuditFields, updateAuditFields } from '../utils/softDelete.ts';
+import {
+  addSelectOption,
+  deleteSelectOption,
+  getOptionsSnapshot,
+  listAdminOptions,
+  reorderSelectOptions,
+  updateSelectOption,
+} from '../services/selectOptionsService.ts';
 
 export function createConfigMastersRouter(deps: {
   prisma: PrismaClient;
@@ -445,6 +453,96 @@ export function createConfigMastersRouter(deps: {
         data: { isDeleted: true, isActive: false, ...updateAuditFields(actor.userId) },
       });
       res.json({ deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── Dropdown Options (1af53a5) ──
+  router.get('/api/options', authenticate, async (_req, res, next) => {
+    try {
+      const snapshot = await getOptionsSnapshot(prisma);
+      res.json(serializeJson(snapshot));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/admin/options', authenticate, requireBranchAccess('admin:write'), async (_req, res, next) => {
+    try {
+      const data = await listAdminOptions(prisma);
+      res.json(serializeJson(data));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/options/:listKey', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = z.object({ value: z.string().trim().min(1).max(80) }).parse(req.body);
+      const option = await addSelectOption(prisma, req.params.listKey, body.value);
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'dropdown_option.create',
+        actorRef: actor.actorRef,
+        subjectRef: `${req.params.listKey}:${option.value}`,
+        outcome: 'succeeded',
+      });
+      res.status(201).json(serializeJson({ option }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/admin/options/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const id = parseBigIntId(req.params.id, 'optionId');
+      const body = z.object({
+        value: z.string().trim().min(1).max(80).optional(),
+        isHidden: z.boolean().optional(),
+      }).parse(req.body);
+      const option = await updateSelectOption(prisma, id, body);
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'dropdown_option.update',
+        actorRef: actor.actorRef,
+        subjectRef: `${option.listKey}:${option.id.toString()}`,
+        outcome: 'succeeded',
+      });
+      res.json(serializeJson({ option }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/options/:listKey/reorder', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const body = z.object({ ids: z.array(z.coerce.bigint()).min(1) }).parse(req.body);
+      const items = await reorderSelectOptions(prisma, req.params.listKey, body.ids);
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/api/admin/options/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const id = parseBigIntId(req.params.id, 'optionId');
+      const out = await deleteSelectOption(prisma, id);
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'dropdown_option.delete',
+        actorRef: actor.actorRef,
+        subjectRef: id.toString(),
+        outcome: 'succeeded',
+      });
+      res.json(out);
     } catch (err) {
       next(err);
     }
