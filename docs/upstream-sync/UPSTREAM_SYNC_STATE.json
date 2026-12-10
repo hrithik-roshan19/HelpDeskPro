@@ -1,0 +1,19 @@
+{
+  "upstreamUrl": "https://github.com/atulssng-07/Zoho-Desk-and-FSM-architecture.git",
+  "upstreamClonePath": "C:\\helpdesk-reference-upstream",
+  "defaultBranch": "main",
+  "zipBaselineCommit": "2b0eb5a",
+  "lastFetchedCommit": "4feae4e",
+  "lastReviewedCommit": "4feae4e",
+  "reviewedCommits": [
+    "2b0eb5a",
+    "1d8013e",
+    "e825dd7",
+    "e3a6420",
+    "bae0cc6",
+    "4feae4e"
+  ],
+  "targetCheckpoint": "fc77498",
+  "lastSyncDate": "2026-12-10",
+  "verificationSummary": "22/22 tests passed across 16 suites; 24/24 cross-browser; 0 npm audit vulns"
+}

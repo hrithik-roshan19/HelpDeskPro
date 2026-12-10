@@ -1,0 +1,9 @@
+# HelpDesk Pro — Upstream Architecture & Policy Conflicts
+
+| Conflict Area | Upstream Behavior | Target / Company Rule | Resolution |
+|---|---|---|---|
+| **ORM** | Drizzle ORM (`drizzle-orm`) | Prisma ORM (`prisma@7.10.1`) | Translate business logic only; never introduce Drizzle |
+| **Ticket Reopening** | `Closed -> In Progress` within 7 days (`e825dd7`) | Revised Q12: Closed tickets permanently immutable (`trg_prevent_closed_ticket_reopen`) | **REJECT** reopening |
+| **Business Hours Default** | Mon–Fri default | Finalized Q2: Mon–Sat 09:30–18:00 IST | **KEEP** Mon–Sat IST |
+| **Custom Roles / Role Manager** | Arbitrary custom roles & Role Permission Manager (`4feae4e`) | Fixed 6-role Phase 1 spec (`Admin`, `Service Coordinator`, `Support Agent`, `Engineer`, `Manager`, `Director` read-only) | **REJECT / DEFER** |
+| **UI & Auth** | Upstream Tailwind CSS + `X-Requested-With` session | Target `#0f6e56` design system + Bearer JWT + 6-role RBAC + branch isolation | **KEEP** target UI & security |

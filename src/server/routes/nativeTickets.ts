@@ -575,6 +575,9 @@ export function createNativeTicketsRouter(deps: {
       if (body.entityType === 'Ticket') {
         const t = await prisma.ticket.findFirst({ where: { id: body.entityId, branchId, isDeleted: false } });
         if (!t) throw new NotFoundError('Ticket not found in branch');
+        if (t.localStatus === 'Closed' || t.localStatus === 'Cancelled' || t.isClosed === 1n) {
+          throw new ConflictError(`Cannot upload attachments to a ${t.localStatus ?? 'Closed'} ticket`);
+        }
       } else if (body.entityType === 'Asset') {
         const a = await prisma.asset.findFirst({ where: { id: body.entityId, branchId, isDeleted: false } });
         if (!a) throw new NotFoundError('Asset not found in branch');
@@ -584,6 +587,13 @@ export function createNativeTicketsRouter(deps: {
       } else if (body.entityType === 'Site') {
         const s = await prisma.site.findFirst({ where: { id: body.entityId, branchId, isDeleted: false } });
         if (!s) throw new NotFoundError('Site not found in branch');
+      }
+
+      const existingAttCount = await prisma.attachment.count({
+        where: { branchId, entityType: body.entityType, entityId: body.entityId, isDeleted: false },
+      });
+      if (existingAttCount >= 100) {
+        throw new ConflictError('Maximum 100 attachments per record reached');
       }
 
       const branchDir = resolve(attachmentsDir, `branch-${branchId.toString()}`);

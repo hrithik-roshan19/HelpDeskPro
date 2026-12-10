@@ -299,6 +299,28 @@ test('Reference Integration: Phone/GPS, Contacts, Sites, Assets, AMC lifecycle/r
     assert.equal(incSync.status, 200);
     assert.equal(incSync.body.results.length, 5);
 
+    // 6c. Closed ticket attachment upload block (from upstream e3a6420)
+    const closedTicket = await prisma.ticket.create({
+      data: {
+        branchId,
+        localId: 'LOCAL-REF-CLOSED-1',
+        ticketNumber: 'TKT-2612-9991',
+        localStatus: 'Closed',
+        isClosed: 1n,
+        companyName: cust.name,
+        customerId: cust.id,
+        createdAtUtc: new Date(),
+      },
+    });
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const attBlocked = await request(app).post('/api/native/attachments').set(hdr).send({
+      entityType: 'Ticket',
+      entityId: closedTicket.id.toString(),
+      filename: 'blocked.png',
+      contentBase64: pngBytes.toString('base64'),
+    });
+    assert.equal(attBlocked.status, 409);
+
     // 7. Capture After-Screenshots in Chromium to prove UI Preservation
     if (chromePath && existsSync(resolve('dist/client/index.html'))) {
       const afterDir = resolve('reports/reference-integration/after');
