@@ -160,6 +160,20 @@ export function NativeNewTicketView(props: {
     enabled: Boolean(customerId && siteId && categoryId),
   });
 
+  const slaPreviewQ = useQuery({
+    queryKey: [branchId, 'native-sla-preview', priority],
+    queryFn: () =>
+      apiFetch<{ slaPreview: { policyName: string; responseHrs: number; resolutionHrs: number; responseDueAt: string; resolutionDueAt: string; businessHoursOnly: boolean } }>(
+        reqCtx,
+        '/api/native/sla-preview',
+        {
+          method: 'POST',
+          body: JSON.stringify({ priority }),
+        },
+      ),
+    enabled: Boolean(branchId && priority),
+  });
+
   useEffect(() => {
     if (!subject.trim()) return;
     const hint = detectDiagnosticIssue(subject);
@@ -335,6 +349,15 @@ export function NativeNewTicketView(props: {
         <label className="block text-xs font-medium">Description</label>
         <textarea className="hd-textarea" rows={3} placeholder="Detailed problem notes…" value={description} onChange={e => setDescription(e.target.value)} />
       </div>
+
+      {slaPreviewQ.data?.slaPreview && (
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-xs">
+          <span className="font-semibold">SLA Preview ({slaPreviewQ.data.slaPreview.policyName}):</span>{' '}
+          Response due <span className="mono">{new Date(slaPreviewQ.data.slaPreview.responseDueAt).toLocaleString()}</span> ({slaPreviewQ.data.slaPreview.responseHrs}h) |{' '}
+          Resolution due <span className="mono">{new Date(slaPreviewQ.data.slaPreview.resolutionDueAt).toLocaleString()}</span> ({slaPreviewQ.data.slaPreview.resolutionHrs}h){' '}
+          [{slaPreviewQ.data.slaPreview.businessHoursOnly ? 'Business Hours IST' : '24x7'}]
+        </div>
+      )}
 
       {coveragePreviewQ.data?.coverage?.chargeType === 'Chargeable' && (
         <div className="grid gap-3 md:grid-cols-2 rounded-lg bg-[var(--bg-warning)] p-3 text-xs">

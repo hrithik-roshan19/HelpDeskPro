@@ -42,7 +42,7 @@ const NativeReportsView = lazy(() => import('./views/AdminReportsAuditViews.tsx'
 const AuditHistoryView = lazy(() => import('./views/AdminReportsAuditViews.tsx').then(m => ({ default: m.AuditHistoryView })));
 
 function AuthenticatedHelpDesk() {
-  const { user, booting, branchId, reqCtx } = useAuth();
+  const { user, booting, bootError, retryAuth, logout, branchId, reqCtx } = useAuth();
   const [activeView, setActiveView] = useState<NavViewId>('new-call');
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [nativeTicketId, setNativeTicketId] = useState<string | null>(null);
@@ -85,6 +85,21 @@ function AuthenticatedHelpDesk() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-tertiary)] text-sm text-[var(--text-secondary)]">
         Loading workspace…
+      </div>
+    );
+  }
+
+  if (bootError && !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-tertiary)] p-4">
+        <div className="hd-card max-w-md p-5 space-y-3">
+          <h2 className="text-base font-semibold text-[var(--text-danger)]">Backend Unavailable</h2>
+          <p className="text-xs text-[var(--text-secondary)]">{bootError}</p>
+          <div className="flex gap-2">
+            <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={retryAuth}>Retry Connection</button>
+            <button type="button" className="hd-btn text-xs" onClick={logout}>Back to Login</button>
+          </div>
+        </div>
       </div>
     );
   }

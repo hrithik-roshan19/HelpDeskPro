@@ -69,6 +69,14 @@ export function createMastersRouter(deps: {
           email: process.env.EMAIL_MODE ?? 'simulated',
           sms: process.env.SMS_MODE ?? 'simulated',
         },
+        erpnextConfig: {
+          urlConfigured: Boolean(process.env.ERPNEXT_URL?.trim()),
+          urlHost: process.env.ERPNEXT_URL?.trim() ? new URL(process.env.ERPNEXT_URL.trim()).host : null,
+          credentialsConfigured: Boolean(process.env.ERPNEXT_API_KEY?.trim() && process.env.ERPNEXT_API_SECRET?.trim()),
+          overlapMinutes: Number(process.env.ERPNEXT_SYNC_OVERLAP_MINUTES ?? 5),
+          pageSize: Number(process.env.ERPNEXT_PAGE_SIZE ?? 200),
+          liveAuthorized: (process.env.ERPNEXT_MODE ?? 'simulated') === 'live',
+        },
         simulatedLabel: 'Simulated Prototype Adapter â€” Zero Live External API Calls',
         cachedItemCount: itemCount,
         syncStates,
@@ -1186,8 +1194,30 @@ export function createMastersRouter(deps: {
   router.get('/api/engineers', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const search = typeof req.query.search === 'string' && req.query.search.trim() ? req.query.search.trim() : undefined;
+      const status = typeof req.query.status === 'string' && req.query.status.trim() ? req.query.status.trim() : undefined;
+      const baseZone = typeof req.query.baseZone === 'string' && req.query.baseZone.trim() ? req.query.baseZone.trim() : undefined;
+      const canLead = req.query.canLead === 'true' ? true : req.query.canLead === 'false' ? false : undefined;
+      const skillId = typeof req.query.skillId === 'string' && /^\d+$/.test(req.query.skillId) ? BigInt(req.query.skillId) : undefined;
+
       const items = await prisma.engineer.findMany({
-        where: { branchId, isDeleted: false },
+        where: {
+          branchId,
+          isDeleted: false,
+          ...(status ? { status } : {}),
+          ...(baseZone ? { baseZone } : {}),
+          ...(canLead !== undefined ? { canLead } : {}),
+          ...(skillId ? { engineerSkills: { some: { skillId } } } : {}),
+          ...(search
+            ? {
+                OR: [
+                  { displayName: { contains: search, mode: 'insensitive' } },
+                  { erpnextEmployeeId: { contains: search, mode: 'insensitive' } },
+                  { phone: { contains: search } },
+                ],
+              }
+            : {}),
+        },
         include: { engineerSkills: { include: { skill: true } } },
         orderBy: { id: 'asc' },
       });

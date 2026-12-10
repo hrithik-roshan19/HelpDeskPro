@@ -19,7 +19,7 @@ import {
   transitionNativeTicketStatus,
   type NativeTicketStatus,
 } from '../services/nativeTicketService.ts';
-import { computeSlaMetrics, loadBranchSlaCalendar, recalculateSlaForPriority } from '../services/slaEngine.ts';
+import { computeSlaMetrics, loadBranchSlaCalendar, previewSlaDeadlines, recalculateSlaForPriority } from '../services/slaEngine.ts';
 import { getActor, parseBigIntId, parsePagination, serializeJson } from '../utils/httpHelpers.ts';
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // 25 MB
@@ -113,6 +113,21 @@ export function createNativeTicketsRouter(deps: {
       }).parse(req.body);
       const coverage = await evaluateTicketCoverage(prisma, { branchId, ...body });
       res.json(serializeJson({ coverage }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── SLA Due-Time Preview ──────────────────────────────────────────────────
+  router.post('/api/native/sla-preview', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const body = z.object({
+        priority: z.enum(['P1', 'P2', 'P3', 'P4']),
+        amcContractId: z.coerce.bigint().nullable().optional(),
+      }).parse(req.body);
+      const slaPreview = await previewSlaDeadlines(prisma, { branchId, ...body });
+      res.json(serializeJson({ slaPreview }));
     } catch (err) {
       next(err);
     }

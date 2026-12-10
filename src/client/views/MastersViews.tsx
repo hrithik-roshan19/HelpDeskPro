@@ -28,6 +28,7 @@ export function CustomersView() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<'contacts' | 'sites' | 'assets' | 'amc' | 'tickets'>('contacts');
 
   const listQuery = useQuery({
     queryKey: [branchId, 'stageb-customers', search, statusFilter],
@@ -143,6 +144,35 @@ export function CustomersView() {
             </div>
             <button type="button" className="hd-btn text-xs" onClick={() => setSelectedId(null)}>Close Detail</button>
           </div>
+          <div className="mt-3 flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2">
+            {([
+              ['contacts', `Details & Contacts (${detail.contacts.length})`],
+              ['sites', `Sites (${detail.sites.length})`],
+              ['assets', `Assets (${detail.assets.length})`],
+              ['amc', `AMC Contracts (${detail.contracts.length})`],
+              ['tickets', `Tickets (${detail.tickets.length})`],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`hd-btn text-xs ${detailTab === key ? 'hd-btn-primary' : ''}`}
+                onClick={() => setDetailTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {detailTab === 'tickets' ? (
+            <div className="mt-3 space-y-1 text-xs">
+              {detail.tickets.length === 0 && <div className="text-[var(--text-secondary)]">No tickets recorded.</div>}
+              {detail.tickets.map(t => (
+                <div key={t.id} className="flex items-center justify-between rounded bg-[var(--bg-secondary)] px-3 py-1.5">
+                  <span><span className="mono font-medium">{t.ticketNumber ?? t.localId}</span> {t.summary ?? '-'}</span>
+                  <span className="text-[var(--text-secondary)]">{t.priority ?? 'P3'} | {t.localStatus ?? 'New'}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
           <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4 text-xs">
             <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
               <div className="font-semibold mb-1">Contacts ({detail.contacts.length})</div>
@@ -171,6 +201,7 @@ export function CustomersView() {
               ))}
             </div>
           </div>
+          )}
         </div>
       )}
     </div>

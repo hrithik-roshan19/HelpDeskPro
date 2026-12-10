@@ -5,14 +5,45 @@ import { useAuth } from '../lib/authContext.tsx';
 
 export function EngineersSkillsView() {
   const { branchId, reqCtx } = useAuth();
+  const [search, setSearch] = React.useState('');
+  const [statusFilter, setStatusFilter] = React.useState('');
+  const [canLeadOnly, setCanLeadOnly] = React.useState(false);
+
   const engQuery = useQuery({
-    queryKey: [branchId, 'stageb-engineers'],
-    queryFn: () => apiFetch<{ items: Array<{ id: string; displayName: string; erpnextEmployeeId: string | null; baseZone: string | null; maxJobsPerDay: number; canLead: boolean; status: string; engineerSkills: Array<{ level: number; skill: { skillName: string } }> }> }>(reqCtx, '/api/engineers'),
+    queryKey: [branchId, 'stageb-engineers', search, statusFilter, canLeadOnly],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (search.trim()) qs.set('search', search.trim());
+      if (statusFilter) qs.set('status', statusFilter);
+      if (canLeadOnly) qs.set('canLead', 'true');
+      return apiFetch<{ items: Array<{ id: string; displayName: string; erpnextEmployeeId: string | null; baseZone: string | null; maxJobsPerDay: number; canLead: boolean; status: string; engineerSkills: Array<{ level: number; skill: { skillName: string } }> }> }>(reqCtx, `/api/engineers?${qs.toString()}`);
+    },
   });
 
   return (
-    <div className="hd-card p-4 overflow-x-auto">
-      <h2 className="text-base font-semibold mb-3">Engineers & Skill Matrix (Levels 1â€“3)</h2>
+    <div className="hd-card p-4 overflow-x-auto space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Engineers & Skill Matrix (Levels 1-3)</h2>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <input
+            type="search"
+            className="hd-input w-48"
+            placeholder="Search name, ID, mobile..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+          <select className="hd-select w-32" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+            <option value="">All statuses</option>
+            <option value="Active">Active</option>
+            <option value="On Leave">On Leave</option>
+            <option value="Left">Left</option>
+          </select>
+          <label className="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" checked={canLeadOnly} onChange={e => setCanLeadOnly(e.target.checked)} />
+            Lead Only
+          </label>
+        </div>
+      </div>
       <table className="w-full text-left text-xs">
         <thead>
           <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
@@ -217,15 +248,28 @@ export function IntegrationsStatusView() {
     queryFn: () => apiFetch<{
       simulatedLabel: string;
       mode: Record<string, string | boolean>;
+      erpnextConfig?: {
+        urlConfigured: boolean;
+        urlHost: string | null;
+        credentialsConfigured: boolean;
+        overlapMinutes: number;
+        pageSize: number;
+        liveAuthorized: boolean;
+      };
       cachedItemCount: number;
       syncStates: Array<{ stream: string; lastSuccessUtc: string | null; lastAttemptUtc: string | null; lastError: string | null; snapshotRefreshed: boolean | null }>;
+      recentEvents?: Array<{ id: string; eventType: string; status: string; attempts: number; lastErrorCode: string | null; createdAt: string }>;
     }>(reqCtx, '/api/integrations/status'),
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => apiFetch(reqCtx, '/api/integrations/erpnext/sync', { method: 'POST', body: JSON.stringify({ stream: 'all' }) }),
+    mutationFn: (args: { stream?: string; incremental?: boolean }) =>
+      apiFetch(reqCtx, '/api/integrations/erpnext/sync', {
+        method: 'POST',
+        body: JSON.stringify({ stream: args.stream ?? 'all', incremental: Boolean(args.incremental) }),
+      }),
     onSuccess: () => {
-      notify('Simulated ERPNext master sync completed', 'ok');
+      notify('ERPNext synchronization run completed', 'ok');
       qc.invalidateQueries({ queryKey: [branchId, 'stageb-integrations'] });
     },
     onError: (e: Error) => notify(e.message, 'err'),
@@ -241,10 +285,22 @@ export function IntegrationsStatusView() {
               {statusQuery.data?.simulatedLabel ?? 'Simulated Prototype Adapter â€” Zero Live External API Calls'}
             </p>
           </div>
-          <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending}>
-            {syncMutation.isPending ? 'Syncingâ€¦' : 'Run Simulated ERPNext Sync'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="hd-btn text-xs" onClick={() => syncMutation.mutate({ stream: 'all', incremental: true })} disabled={syncMutation.isPending}>
+              {syncMutation.isPending ? 'Syncing...' : 'Incremental Sync'}
+            </button>
+            <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => syncMutation.mutate({ stream: 'all', incremental: false })} disabled={syncMutation.isPending}>
+              {syncMutation.isPending ? 'Syncing...' : 'Run Full Simulated Sync'}
+            </button>
+          </div>
         </div>
+        {statusQuery.data?.erpnextConfig && (
+          <p className="mt-2 text-[11px] text-[var(--text-secondary)]">
+            ERPNext Host: <span className="mono">{statusQuery.data.erpnextConfig.urlHost ?? 'Not configured'}</span> | Credentials:{' '}
+            {statusQuery.data.erpnextConfig.credentialsConfigured ? 'Configured (redacted)' : 'Missing'} | Live Mode:{' '}
+            {statusQuery.data.erpnextConfig.liveAuthorized ? 'Enabled' : 'Disabled (Simulated)'}
+          </p>
+        )}
 
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -262,7 +318,12 @@ export function IntegrationsStatusView() {
                   <td className="py-2 pr-3 mono font-medium">{s.stream}</td>
                   <td className="py-2 pr-3 mono">{s.lastSuccessUtc ?? 'Never'}</td>
                   <td className="py-2 pr-3">{s.snapshotRefreshed ? 'Refreshed' : 'Preserved'}</td>
-                  <td className="py-2 text-[var(--text-danger)]">{s.lastError ?? 'â€”'}</td>
+                  <td className="py-2 pr-3 text-[var(--text-danger)]">{s.lastError ?? '-'}</td>
+                  <td className="py-2">
+                    <button type="button" className="hd-btn text-[11px]" onClick={() => syncMutation.mutate({ stream: s.stream, incremental: false })} disabled={syncMutation.isPending}>
+                      {s.lastError ? 'Retry' : 'Sync'}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -280,3 +280,59 @@ export async function recalculateSlaForPriority(
     return updated;
   });
 }
+
+export async function previewSlaDeadlines(
+  prisma: PrismaClient,
+  input: {
+    branchId: bigint;
+    priority: 'P1' | 'P2' | 'P3' | 'P4';
+    amcContractId?: bigint | null;
+    now?: Date;
+  },
+) {
+  const origin = input.now ?? new Date();
+  let policy: {
+    id: bigint;
+    policyName: string;
+    priority: string;
+    responseHrs: unknown;
+    resolutionHrs: unknown;
+    businessHoursOnly: boolean;
+  } | null = null;
+
+  if (input.amcContractId) {
+    const contract = await prisma.contract.findFirst({
+      where: { id: input.amcContractId, branchId: input.branchId, isDeleted: false },
+      include: { slaPolicy: true },
+    });
+    if (contract?.slaPolicy && !contract.slaPolicy.isDeleted && contract.slaPolicy.isActive && contract.slaPolicy.priority === input.priority) {
+      policy = contract.slaPolicy;
+    }
+  }
+
+  if (!policy) {
+    policy = await prisma.slaPolicy.findFirst({
+      where: { branchId: input.branchId, priority: input.priority, isDeleted: false, isActive: true },
+      orderBy: [{ isDefault: 'desc' }, { id: 'asc' }],
+    });
+  }
+
+  if (!policy) {
+    throw new NotFoundError(`No active SLA policy found for priority ${input.priority}`);
+  }
+
+  const calendar = await loadBranchSlaCalendar(prisma, input.branchId, policy.businessHoursOnly);
+  const responseDueAt = addBusinessMilliseconds(origin, Math.round(Number(policy.responseHrs) * 3600_000), calendar);
+  const resolutionDueAt = addBusinessMilliseconds(origin, Math.round(Number(policy.resolutionHrs) * 3600_000), calendar);
+
+  return {
+    policyId: policy.id.toString(),
+    policyName: policy.policyName,
+    priority: policy.priority,
+    businessHoursOnly: policy.businessHoursOnly,
+    responseHrs: Number(policy.responseHrs),
+    resolutionHrs: Number(policy.resolutionHrs),
+    responseDueAt: responseDueAt.toISOString(),
+    resolutionDueAt: resolutionDueAt.toISOString(),
+  };
+}

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { apiFetch, type RequestContext } from './api.ts';
+import { ApiError, apiFetch, type RequestContext } from './api.ts';
 import type { AuthUser, BranchSummary } from './types.ts';
 
 const TOKEN_STORAGE_KEY = 'helpdesk_auth_token';
@@ -18,6 +18,8 @@ type AuthContextValue = {
   branchId: string | null;
   activeBranch: BranchSummary | null;
   booting: boolean;
+  bootError: string | null;
+  retryAuth: () => void;
   reqCtx: RequestContext;
   loginWithCredentials: (login: string, password: string) => Promise<void>;
   logout: () => void;
@@ -44,7 +46,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [branchId, setBranchIdState] = useState<string | null>(() => localStorage.getItem(BRANCH_STORAGE_KEY));
   const [user, setUser] = useState<AuthUser | null>(null);
   const [booting, setBooting] = useState<boolean>(Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)));
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [authAttempt, setAuthAttempt] = useState<number>(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const retryAuth = useCallback(() => {
+    setBootError(null);
+    setAuthAttempt(n => n + 1);
+  }, []);
 
   const notify = useCallback((message: string, tone: 'ok' | 'warn' | 'err' = 'ok') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -95,9 +104,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     let cancelled = false;
     setBooting(true);
+    setBootError(null);
     syncUserFromMe(token)
-      .catch(() => {
-        if (!cancelled) logout();
+      .catch(err => {
+        if (cancelled) return;
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          logout();
+        } else {
+          setBootError(err instanceof Error ? err.message : 'Unable to reach HelpDesk Pro backend');
+        }
       })
       .finally(() => {
         if (!cancelled) setBooting(false);
@@ -105,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [token, user, syncUserFromMe, logout]);
+  }, [token, user, authAttempt, syncUserFromMe, logout]);
 
   const loginWithCredentials = useCallback(
     async (login: string, password: string) => {
@@ -161,6 +176,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           branchId: activeBranch?.branchId ?? branchId,
           activeBranch,
           booting,
+          bootError,
+          retryAuth,
           reqCtx,
           loginWithCredentials,
           logout,

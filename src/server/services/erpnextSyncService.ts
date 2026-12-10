@@ -137,6 +137,7 @@ export async function syncErpNextStream(
   },
 ): Promise<StreamSyncResult> {
   const { branchId, stream, client, actorRef, actorId } = input;
+  const releaseLock = acquireErpNextSyncLock(branchId, stream);
   const now = new Date();
 
   let modifiedSince: string | undefined;
@@ -145,9 +146,8 @@ export async function syncErpNextStream(
       where: { branchId_stream: { branchId, stream } },
       select: { lastSuccessUtc: true },
     });
-    if (state?.lastSuccessUtc) {
-      modifiedSince = state.lastSuccessUtc.toISOString();
-    }
+    const overlapMin = Math.max(0, Number(process.env.ERPNEXT_SYNC_OVERLAP_MINUTES ?? 5));
+    modifiedSince = computeOverlapModifiedSince(state?.lastSuccessUtc, overlapMin);
   }
 
   try {
@@ -469,6 +469,8 @@ export async function syncErpNextStream(
       metadata: { mode: client.transport.mode, error: message },
     });
     return { stream, status: 'failed', recordsFetched: 0, upserted: 0, pagesFetched: 0, error: message };
+  } finally {
+    releaseLock();
   }
 }
 

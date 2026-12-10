@@ -278,6 +278,27 @@ test('Reference Integration: Phone/GPS, Contacts, Sites, Assets, AMC lifecycle/r
     const subRow = await prisma.ticketCategory.findFirstOrThrow({ where: { id: BigInt(subCat.body.category.id) } });
     assert.equal(subRow.isActive, false);
 
+    // 6b. Engineer filters, SLA due-time preview, & Integrations Status + Incremental Sync
+    const engFiltered = await request(app).get('/api/engineers?status=Active&canLead=true').set(hdr);
+    assert.equal(engFiltered.status, 200);
+    assert.equal(Array.isArray(engFiltered.body.items), true);
+    assert.equal(engFiltered.body.items.every((e: { canLead: boolean; status: string }) => e.canLead && e.status === 'Active'), true);
+
+    const slaPrev = await request(app).post('/api/native/sla-preview').set(hdr).send({ priority: 'P2', amcContractId: draftId });
+    assert.equal(slaPrev.status, 200);
+    assert.equal(slaPrev.body.slaPreview.priority, 'P2');
+    assert.equal(typeof slaPrev.body.slaPreview.responseDueAt, 'string');
+    assert.equal(typeof slaPrev.body.slaPreview.resolutionDueAt, 'string');
+
+    const intStatus = await request(app).get('/api/integrations/status').set(hdr);
+    assert.equal(intStatus.status, 200);
+    assert.equal(intStatus.body.mode.zohoEnabled, false);
+    assert.equal(intStatus.body.erpnextConfig.liveAuthorized, false);
+
+    const incSync = await request(app).post('/api/integrations/erpnext/sync').set(hdr).send({ stream: 'all', incremental: true });
+    assert.equal(incSync.status, 200);
+    assert.equal(incSync.body.results.length, 5);
+
     // 7. Capture After-Screenshots in Chromium to prove UI Preservation
     if (chromePath && existsSync(resolve('dist/client/index.html'))) {
       const afterDir = resolve('reports/reference-integration/after');
