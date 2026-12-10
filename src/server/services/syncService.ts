@@ -164,11 +164,23 @@ export async function readMasterDataCache(prisma: PrismaClient, branchId: bigint
   };
 }
 
+import { isErpNextLiveAuthorized } from '../integrations/erpnextClient.ts';
+import { syncAllErpNextMasters } from './erpnextSyncService.ts';
+
 export async function refreshMasterDataForBranch(
   prisma: PrismaClient,
   branchId: bigint,
 ): Promise<MasterDataPayload> {
   try {
+    if (isErpNextLiveAuthorized()) {
+      await syncAllErpNextMasters(prisma, {
+        branchId,
+        actorRef: 'system:refresh_master_data',
+        actorId: null,
+        incremental: true,
+        trigger: 'schedule',
+      }).catch(() => {});
+    }
     const [rawCustomers, rawContacts, rawRates, rawZones] = await Promise.all([
       prisma.customer.findMany({
         where: { branchId, isDeleted: false },

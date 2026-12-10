@@ -16,6 +16,8 @@ import { acquireErpNextSyncLock, computeOverlapModifiedSince } from '../src/serv
 import { isValidIndiaCoordinates, isValidIndianPin, isValidMobile, normalizePhone, parseGpsCoordinates } from '../src/server/utils/phone.ts';
 
 loadLocalEnvFile();
+process.env.ERPNEXT_MODE = 'simulated';
+process.env.ERPNEXT_LIVE_AUTHORIZED = 'false';
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
 const canRun = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);

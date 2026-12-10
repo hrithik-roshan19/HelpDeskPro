@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
-import { createErpNextClientFromEnv, ErpNextClient } from '../integrations/erpnextClient.ts';
+import { createErpNextClientFromEnv, ErpNextClient, isErpNextLiveAuthorized } from '../integrations/erpnextClient.ts';
 import {
   activateAmcContract,
   assertLinkedAssetsStayCovered,
@@ -72,7 +72,8 @@ export function createMastersRouter(deps: {
       if (erpnextUrlRaw) {
         try { urlHost = new URL(erpnextUrlRaw).host; } catch { urlHost = null; }
       }
-      const modeName = process.env.ERPNEXT_MODE ?? 'simulated';
+      const liveAuthorized = isErpNextLiveAuthorized();
+      const modeName = liveAuthorized ? 'live-readonly' : (process.env.ERPNEXT_MODE === 'disabled' ? 'disabled' : 'simulated');
       res.json(serializeJson({
         mode: {
           nativeFsm: true,
@@ -89,10 +90,11 @@ export function createMastersRouter(deps: {
           credentialsConfigured: Boolean(process.env.ERPNEXT_API_KEY?.trim() && process.env.ERPNEXT_API_SECRET?.trim()),
           overlapMinutes: Number(process.env.ERPNEXT_SYNC_OVERLAP_MINUTES ?? 5),
           pageSize: Number(process.env.ERPNEXT_PAGE_SIZE ?? 200),
-          liveAuthorized: modeName === 'live-readonly',
+          syncIntervalMinutes: Math.max(5, Number(process.env.ERPNEXT_SYNC_INTERVAL_MINUTES ?? 60)),
+          liveAuthorized,
         },
         simulatedLabel:
-          modeName === 'live-readonly'
+          liveAuthorized
             ? 'Live Read-Only ERPNext Adapter (GET Only)'
             : 'Simulated Prototype Adapter - Zero Live External API Calls',
         cachedItemCount: itemCount,

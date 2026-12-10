@@ -12,6 +12,7 @@ import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server
 import {
   ErpNextClient,
   ErpNextHttpError,
+  isErpNextLiveAuthorized,
   LiveErpNextHttpTransport,
   SimulatedErpNextTransport,
   DEFAULT_SIMULATED_ERPNEXT_DATA,
@@ -150,6 +151,11 @@ test('LiveErpNextHttpTransport: auth headers, pagination, Holiday List expansion
   assert.equal(retry429.ok, true);
   assert.equal(attempt429, 2);
   assert.ok(seenUrls.length >= 6);
+
+  // Verify live authorization guard
+  assert.equal(isErpNextLiveAuthorized({ ERPNEXT_MODE: 'simulated', ERPNEXT_LIVE_AUTHORIZED: 'true' }), false);
+  assert.equal(isErpNextLiveAuthorized({ ERPNEXT_MODE: 'live-readonly', ERPNEXT_LIVE_AUTHORIZED: 'false' }), false);
+  assert.equal(isErpNextLiveAuthorized({ ERPNEXT_MODE: 'live-readonly', ERPNEXT_LIVE_AUTHORIZED: 'true' }), true);
 });
 
 test(

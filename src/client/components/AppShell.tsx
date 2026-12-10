@@ -126,7 +126,7 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'ticket-categories': 'Ticket Categories',
   'sla-policies': 'SLA Policies & Business Hours',
   'diagnostic-questions': 'Diagnostic Questions',
-  integrations: 'Integration Status (Simulated)',
+  integrations: 'Integration Status',
   'native-dashboard': 'Independent FSM Dashboard',
   'native-tickets': 'Native Ticket Workspace',
   'native-new-ticket': 'Create Native Ticket',

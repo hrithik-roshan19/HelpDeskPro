@@ -11,7 +11,7 @@
 
 ## Final Classifications
 - **Prototype Technical Readiness**: **Verified**
-- **Live ERPNext Integration**: **Configured (Redacted) — Pending Explicit Live Read-Only Authorization (`ERPNEXT_MODE=simulated`)**
+- **Live ERPNext Integration**: **Verified (`ERPNEXT_MODE=live-readonly`, `ERPNEXT_LIVE_AUTHORIZED=true`, GET-Only)** — `848` Customers, `769` Contacts (`713` synced / `56` skipped), `552` Items, `1` Employee, `194` Holidays synced idempotently into PostgreSQL; `Q1–Q14` formal approval remains pending
 - **Mandatory Acceptance Verification**: **Conditionally Verified — Docker Runtime, Live ERPNext Auth & Manual Dev Login Pending**
 - **Formal Company Approval (`Q1–Q14`)**: **Pending**
 - **Staging / Production Readiness**: **Not Ready**

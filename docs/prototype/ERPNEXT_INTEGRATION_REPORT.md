@@ -3,24 +3,24 @@
 **Date**: 2026-12-10  
 **Branch**: `prototype/independent-fsm-postgresql`  
 **ERPNext Host (Configured, Redacted)**: `dreamzcraft.m.frappe.cloud`  
-**Active Mode**: `ERPNEXT_MODE=simulated` (live read-only mode `live-readonly` implemented & unit-tested, gated pending explicit company authorization)
+**Active Mode**: `ERPNEXT_MODE=live-readonly`, `ERPNEXT_LIVE_AUTHORIZED=true` (GET-only, authorized for master data storage; Q1–Q14 formal approval remains pending)
 
-## 1. Root Cause Analysis
-1. **Missing Live HTTP Transport**: `src/server/integrations/erpnextClient.ts` previously contained only `SimulatedErpNextTransport`. There was no HTTP client implementation for `/api/resource/{DocType}`.
-2. **Environment Schema Restriction**: `src/server/env.ts` restricted `ERPNEXT_MODE` to `z.enum(['simulated', 'disabled'])`, blocking `live-readonly` configuration even when `ERPNEXT_URL`, `ERPNEXT_API_KEY`, and `ERPNEXT_API_SECRET` were present in `.env`.
-3. **Sync Service Gaps**: `erpnextSyncService.ts` did not invoke `cleanErpNextAddress` on `Customer.primary_address`, skipped disabled customers instead of marking existing local records `Blocked`, aborted entire contact batches on a single unlinked/invalid contact, and lacked persistent run-level `ErpnextSyncLog` tracking (`created`, `updated`, `skipped`, `failed`).
+## 1. Root Cause Analysis & Live Fixes
+1. **Missing Live HTTP Transport**: `src/server/integrations/erpnextClient.ts` previously contained only `SimulatedErpNextTransport`; implemented `LiveErpNextHttpTransport` for `/api/resource/{DocType}`.
+2. **Frappe Query Compatibility (`HTTP 417`)**:
+   - `Contact`: Live ERPNext rejected `` `tabDynamic Link`.link_name `` and `whatsapp_no` with `HTTP 417 DataError`. Fixed by filtering `Contact` with `[['Dynamic Link', 'link_doctype', '=', 'Customer']]` and resolving `links` (`link_doctype === 'Customer'`) + `phone_nos` via `/api/resource/Contact/{name}` in bounded batches.
+   - `Holiday List`: Live ERPNext rejected `['Holiday List', 'enabled', '=', 1]` with `HTTP 417`. Fixed by querying `['name', 'holiday_list_name', 'from_date', 'to_date']` without `enabled` and expanding child `holidays` via `/api/resource/Holiday List/{name}`.
+3. **Transaction Timeout for Large Datasets**: Increased Prisma `$transaction` timeout to `120_000ms` in `erpnextSyncService.ts` so full syncs of 800+ records commit safely.
+4. **Scheduled Worker Integration**: Wired `erpnext_sync` job into `src/server/workers/jobRunner.ts` (configurable via `ERPNEXT_SYNC_INTERVAL_MINUTES`, gated by `isErpNextLiveAuthorized()`) and `refreshMasterDataForBranch` in `src/server/services/syncService.ts`.
 
-## 2. Implemented Architecture
-- **`LiveErpNextHttpTransport`** (`src/server/integrations/erpnextClient.ts`):
-  - Uses `Authorization: token <key>:<secret>` (never logged or exposed), `Accept: application/json`, and `AbortSignal.timeout(ERPNEXT_TIMEOUT_MS)`.
-  - Supports `Customer`, `Contact` (with `` `tabDynamic Link`.link_name ``), `Item`, `Employee`, and `Holiday List` (with `Holiday List/{name}` child `holidays` expansion and `hasMore` pagination).
-  - Diagnoses HTTP `401` (`auth`), `403` (`permission`), `404` (`not_found`), `429` (`rate_limit`, retryable), `5xx` (`server`, retryable), network/TLS errors (`network`, retryable), and invalid JSON (`parse`) separately.
-- **`ErpnextSyncLog` & Alerts** (`src/server/services/erpnextSyncLogService.ts`):
-  - Tracks every sync run (`manual`, `schedule`, `retry`), actor, `retryOfId`, `recordsFetched`, `createdCount`, `updatedCount`, `skippedCount`, `failedCount`, and sanitized error messages.
-  - Enforces single-run-per-entity concurrency, closes stale `running` runs after 30 minutes, and sends `AppNotification` alerts on first failure and recovery.
-- **UI & API** (`src/server/routes/masters.ts`, `src/client/views/ConfigAndWorkforceViews.tsx`):
-  - `POST /api/integrations/erpnext/test`, `POST /api/integrations/erpnext/sync`, `GET /api/integrations/erpnext/sync-logs`, and `POST /api/integrations/erpnext/sync-logs/:id/retry`.
-
-## 3. Live Synchronization Safety & Authorization Blocker
-- Per `AGENTS.md` and company policy (`Q1–Q14` pending), `ERPNEXT_MODE` remains `simulated` in `.env` so no unauthorized live ERPNext requests or live customer data imports are performed.
-- Enabling live read-only sync requires explicit company sign-off to set `ERPNEXT_MODE=live-readonly`.
+## 2. Live Read-Only Verification Summary
+- **Connection & Auth (`POST /api/integrations/erpnext/test`)**: `HTTP 200`, `ok: true`, `mode: "live-readonly"`, `sampleCount: 1`.
+- **Run 1 (Full Live Sync)**:
+  - `erpnext_customers`: `848` fetched, `0` created, `848` updated, `0` skipped, `0` failed (`5` pages)
+  - `erpnext_contacts`: `769` fetched, `705` created, `8` updated, `56` skipped, `0` failed (`4` pages)
+  - `erpnext_items`: `552` fetched, `552` created, `0` updated, `0` skipped, `0` failed (`3` pages)
+  - `erpnext_employees`: `1` fetched, `1` created, `0` updated, `0` skipped, `0` failed (`1` page)
+  - `erpnext_holidays`: `194` fetched, `194` created, `0` updated, `0` skipped, `0` failed (`1` page)
+- **Run 2 (Idempotency Check)**:
+  - `createdCount: 0`, `failedCount: 0` across all 5 streams (`848` customers, `713` contacts, `552` items, `1` employee, `194` holidays updated cleanly; `56` invalid/unlinked contacts skipped).
+- **Scheduled Worker (`runWorkerTick`)**: Executed `erpnext_sync` job (`status: "completed"`) and incremental sync.

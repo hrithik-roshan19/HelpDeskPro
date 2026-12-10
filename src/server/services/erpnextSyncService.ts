@@ -297,7 +297,7 @@ export async function syncErpNextStream(
           syncedPayload.push(rec);
         }
         await publishStreamSuccess(tx, branchId, stream, syncedPayload, now);
-      });
+      }, { timeout: 120_000, maxWait: 10_000 });
     } else if (stream === 'erpnext_contacts') {
       const res = await client.fetchAll<ErpNextContactRecord>('Contact', modifiedSince);
       recordsFetched = res.records.length;
@@ -404,7 +404,7 @@ export async function syncErpNextStream(
           syncedPayload.push(rec);
         }
         await publishStreamSuccess(tx, branchId, stream, syncedPayload, now);
-      });
+      }, { timeout: 120_000, maxWait: 10_000 });
     } else if (stream === 'erpnext_items') {
       const res = await client.fetchAll<ErpNextItemRecord>('Item', modifiedSince);
       recordsFetched = res.records.length;
@@ -448,7 +448,7 @@ export async function syncErpNextStream(
           else createdCount += 1;
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
-      });
+      }, { timeout: 120_000, maxWait: 10_000 });
     } else if (stream === 'erpnext_employees') {
       const res = await client.fetchAll<ErpNextEmployeeRecord>('Employee', modifiedSince);
       recordsFetched = res.records.length;
@@ -519,7 +519,7 @@ export async function syncErpNextStream(
           else createdCount += 1;
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
-      });
+      }, { timeout: 120_000, maxWait: 10_000 });
     } else if (stream === 'erpnext_holidays') {
       const res = await client.fetchAll<ErpNextHolidayRecord>('Holiday List');
       recordsFetched = res.records.length;
@@ -573,7 +573,7 @@ export async function syncErpNextStream(
           else createdCount += 1;
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
-      });
+      }, { timeout: 120_000, maxWait: 10_000 });
     }
 
     const upserted = createdCount + updatedCount;

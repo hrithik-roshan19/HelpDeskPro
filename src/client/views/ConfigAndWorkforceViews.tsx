@@ -489,9 +489,11 @@ export function IntegrationsStatusView() {
                   <td className="py-2 pr-3">{s.snapshotRefreshed ? 'Refreshed' : 'Preserved'}</td>
                   <td className="py-2 pr-3 text-[var(--text-danger)]">{s.lastError ?? '-'}</td>
                   <td className="py-2">
-                    <button type="button" className="hd-btn text-[11px]" onClick={() => syncMutation.mutate({ stream: s.stream, incremental: false })} disabled={isAnySyncRunning}>
-                      {s.lastError ? 'Retry' : 'Sync'}
-                    </button>
+                    {s.stream.startsWith('erpnext_') && (
+                      <button type="button" className="hd-btn text-[11px]" onClick={() => syncMutation.mutate({ stream: s.stream, incremental: false })} disabled={isAnySyncRunning}>
+                        {s.lastError ? 'Retry' : 'Sync'}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

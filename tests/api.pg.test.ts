@@ -14,6 +14,8 @@ import { runWorkerTick } from '../src/server/worker.ts';
 import { enqueueJob, ensureScheduledBranchJobs, processJob } from '../src/server/workers/jobRunner.ts';
 
 loadLocalEnvFile();
+process.env.ERPNEXT_MODE = 'simulated';
+process.env.ERPNEXT_LIVE_AUTHORIZED = 'false';
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
 const canRunMySql = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);

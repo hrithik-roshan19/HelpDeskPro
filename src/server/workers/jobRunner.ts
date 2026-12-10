@@ -1,8 +1,10 @@
 import type { PrismaClient, Prisma } from '../../generated/prisma/client.ts';
 import { istDateString } from '../utils/calendar.ts';
+import { isErpNextLiveAuthorized } from '../integrations/erpnextClient.ts';
+import { syncAllErpNextMasters } from '../services/erpnextSyncService.ts';
 import { refreshMasterDataForBranch, rolloverPlannerForBranch, syncStatusesForBranch } from '../services/syncService.ts';
 
-export type JobKind = 'sync_status' | 'refresh_master_data' | 'planner_rollover';
+export type JobKind = 'sync_status' | 'refresh_master_data' | 'planner_rollover' | 'erpnext_sync';
 
 export async function enqueueJob(
   prisma: PrismaClient,
@@ -102,6 +104,25 @@ export async function processJob(
       result = { success: !md.error, companies: md.companies.length, contacts: md.contacts.length };
     } else if (job.kind === 'planner_rollover') {
       result = await rolloverPlannerForBranch(prisma, job.branchId, { now, forceRetry: true });
+    } else if (job.kind === 'erpnext_sync') {
+      if (!isErpNextLiveAuthorized()) {
+        result = { skipped: true, reason: 'ERPNEXT_LIVE_AUTHORIZED is not enabled' };
+      } else {
+        const results = await syncAllErpNextMasters(prisma, {
+          branchId: job.branchId,
+          actorRef: 'worker:schedule',
+          actorId: null,
+          incremental: true,
+          trigger: 'schedule',
+        });
+        const failed = results.filter(r => r.status === 'failed');
+        result = {
+          success: failed.length === 0,
+          streams: results.length,
+          failed: failed.length,
+          ...(failed.length > 0 ? { error: failed.map(f => `${f.stream}: ${f.error ?? 'failed'}`).join('; ') } : {}),
+        };
+      }
     } else {
       throw new Error(`Unsupported job kind: ${job.kind}`);
     }
@@ -170,4 +191,15 @@ export async function ensureScheduledBranchJobs(
     idempotencyKey: `planner_rollover:${istToday}`,
     scheduledAtUtc: now,
   });
+
+  if (isErpNextLiveAuthorized()) {
+    const intervalMin = Math.max(5, Number(process.env.ERPNEXT_SYNC_INTERVAL_MINUTES ?? 60));
+    const erpBucket = Math.floor(now.getTime() / (intervalMin * 60_000));
+    await enqueueJob(prisma, {
+      branchId,
+      kind: 'erpnext_sync',
+      idempotencyKey: `erpnext_sync:${erpBucket}`,
+      scheduledAtUtc: now,
+    });
+  }
 }

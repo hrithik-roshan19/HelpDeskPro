@@ -323,12 +323,10 @@ const DOCTYPE_FIELDS: Record<Exclude<ErpNextDocType, 'Holiday List'>, string[]> 
     'last_name',
     'mobile_no',
     'phone',
-    'whatsapp_no',
     'email_id',
     'designation',
     'is_primary_contact',
     'modified',
-    '`tabDynamic Link`.link_name',
   ],
   Item: ['item_code', 'item_name', 'item_group', 'brand', 'disabled', 'modified'],
   Employee: ['name', 'employee_name', 'cell_number', 'company_email', 'designation', 'status', 'modified'],
@@ -432,8 +430,8 @@ export class LiveErpNextHttpTransport implements ErpNextTransport {
   async fetchPage<T>(req: ErpNextPageRequest): Promise<ErpNextPageResponse<T>> {
     if (req.docType === 'Holiday List') {
       const params = new URLSearchParams({
-        fields: JSON.stringify(['name', 'enabled']),
-        filters: JSON.stringify([['Holiday List', 'enabled', '=', 1]]),
+        fields: JSON.stringify(['name', 'holiday_list_name', 'from_date', 'to_date']),
+        filters: JSON.stringify([]),
         order_by: 'name asc',
         limit_start: String(req.limitStart),
         limit_page_length: String(req.limitPageLength),
@@ -463,9 +461,13 @@ export class LiveErpNextHttpTransport implements ErpNextTransport {
     }
 
     const fields = DOCTYPE_FIELDS[req.docType];
-    const filters: unknown[] = req.modifiedSince
-      ? [[req.docType, 'modified', '>=', formatErpNextModifiedSince(req.modifiedSince, this.timeZone)]]
-      : [];
+    const filters: unknown[] = [];
+    if (req.docType === 'Contact') {
+      filters.push(['Dynamic Link', 'link_doctype', '=', 'Customer']);
+    }
+    if (req.modifiedSince) {
+      filters.push([req.docType, 'modified', '>=', formatErpNextModifiedSince(req.modifiedSince, this.timeZone)]);
+    }
     const params = new URLSearchParams({
       fields: JSON.stringify(fields),
       filters: JSON.stringify(filters),
@@ -480,24 +482,65 @@ export class LiveErpNextHttpTransport implements ErpNextTransport {
 
     const rows = Array.isArray(body?.data) ? body.data : [];
     if (req.docType === 'Contact') {
-      const normalized = rows.map(r => ({
-        ...r,
-        customer_id: String(r.link_name ?? r['`tabDynamic Link`.link_name'] ?? r.customer_id ?? '').trim(),
-        mobile_no: String(r.mobile_no ?? r.phone ?? '').trim(),
-        full_name:
-          String(r.full_name ?? '').trim()
-          || [r.first_name, r.last_name].filter(Boolean).map(String).join(' ').trim()
-          || String(r.name ?? ''),
-      }));
+      const normalized: Array<Record<string, unknown>> = [];
+      const batchSize = 20;
+      for (let i = 0; i < rows.length; i += batchSize) {
+        const batch = rows.slice(i, i + batchSize);
+        const enriched = await Promise.all(
+          batch.map(async r => {
+            let customerId = String(r.link_name ?? r['`tabDynamic Link`.link_name'] ?? r.customer_id ?? '').trim();
+            let mobileNo = String(r.mobile_no ?? r.phone ?? '').trim();
+            if (!customerId && r.name) {
+              try {
+                const docBody = (await this.requestJson(
+                  `/api/resource/Contact/${encodeURIComponent(String(r.name))}`,
+                  'Contact',
+                )) as {
+                  data?: {
+                    links?: Array<{ link_doctype?: string; link_name?: string }>;
+                    phone_nos?: Array<{ phone?: string }>;
+                  };
+                };
+                const custLink = (docBody?.data?.links ?? []).find(l => l.link_doctype === 'Customer' && l.link_name);
+                if (custLink?.link_name) customerId = String(custLink.link_name).trim();
+                if (!mobileNo && docBody?.data?.phone_nos?.[0]?.phone) {
+                  mobileNo = String(docBody.data.phone_nos[0].phone).trim();
+                }
+              } catch {
+                // Leave customerId empty so sync skips unlinked contact without aborting batch
+              }
+            }
+            return {
+              ...r,
+              customer_id: customerId,
+              mobile_no: mobileNo,
+              full_name:
+                String(r.full_name ?? '').trim()
+                || [r.first_name, r.last_name].filter(Boolean).map(String).join(' ').trim()
+                || String(r.name ?? ''),
+            };
+          }),
+        );
+        normalized.push(...enriched);
+      }
       return { data: normalized as unknown as T[] };
     }
     return { data: rows as unknown as T[] };
   }
 }
 
+export function isErpNextLiveAuthorized(envSource: Record<string, string | undefined> = process.env): boolean {
+  if ((envSource.NODE_ENV ?? '').trim().toLowerCase() === 'test' && envSource.ERPNEXT_ALLOW_LIVE_IN_TEST !== 'true') {
+    return false;
+  }
+  const mode = (envSource.ERPNEXT_MODE ?? 'simulated').trim().toLowerCase();
+  const authFlag = (envSource.ERPNEXT_LIVE_AUTHORIZED ?? '').trim().toLowerCase();
+  return mode === 'live-readonly' && (authFlag === 'true' || authFlag === '1');
+}
+
 export function createErpNextClientFromEnv(modeOverride?: string): ErpNextClient {
   const mode = (modeOverride ?? process.env.ERPNEXT_MODE ?? 'simulated').trim().toLowerCase();
-  if (mode === 'live-readonly') {
+  if (mode === 'live-readonly' && isErpNextLiveAuthorized()) {
     return new ErpNextClient({ transport: new LiveErpNextHttpTransport() });
   }
   return new ErpNextClient({ transport: new SimulatedErpNextTransport() });
