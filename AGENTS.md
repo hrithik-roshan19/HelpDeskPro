@@ -11,5 +11,6 @@ Work only in `C:\helpdesk-pro-pern`. Treat `C:\helpdesk-pro-sern`, the enclosing
 ## Incremental Upstream Feature Synchronization
 - Reference upstream Git clone: `C:\helpdesk-reference-upstream` (`https://github.com/atulssng-07/Zoho-Desk-and-FSM-architecture.git`).
 - Always run `.\scripts\check-upstream.ps1` first and inspect ONLY new commits since `lastReviewedCommit` in `docs/upstream-sync/UPSTREAM_SYNC_STATE.json`. Never repeat full-repository comparisons.
-- Translate compatible Drizzle/Express improvements into our Prisma + PostgreSQL + `#0f6e56` UI architecture; reject ticket reopening (Q12) and custom permissions conflicting with the 6-role spec.
+- Senior-developer repository functionality and business logic are the primary reference: align overlapping Phase 1 features, implement missing Phase 1 features, preserve target-only features, and translate Drizzle logic into Prisma + PostgreSQL + our `#0f6e56` UI.
+- Never silently override security, 6-role RBAC, branch isolation, Mon–Sat IST SLA, or Q12 permanent ticket closure; gate unapproved dynamic/Phase-2 behavior behind disabled flags and track it in `docs/upstream-sync/UPSTREAM_FUNCTIONAL_PARITY_MATRIX.md`.
 - Update `docs/upstream-sync/*` and advance `lastReviewedCommit` only after regression tests pass.

@@ -3,17 +3,19 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "4feae4e",
-  "lastReviewedCommit": "4feae4e",
+  "lastFetchedCommit": "a5079c7",
+  "lastReviewedCommit": "a5079c7",
+  "lastFullyReconciledCommit": "4feae4e",
   "reviewedCommits": [
     "2b0eb5a",
     "1d8013e",
     "e825dd7",
     "e3a6420",
     "bae0cc6",
-    "4feae4e"
+    "4feae4e",
+    "a5079c7"
   ],
-  "targetCheckpoint": "fc77498",
+  "targetCheckpoint": "c5b4652",
   "lastSyncDate": "2026-12-10",
-  "verificationSummary": "22/22 tests passed across 16 suites; 24/24 cross-browser; 0 npm audit vulns"
+  "verificationSummary": "23/23 tests passed across 17 suites; 24/24 cross-browser; 0 npm audit vulns"
 }

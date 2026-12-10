@@ -746,6 +746,8 @@ model User {
   mobile              String?       @db.VarChar(32)
   telegramChatId      String?       @map("telegram_chat_id") @db.VarChar(64)
   engineerId          BigInt?       @map("engineer_id")
+  roleProfileId       BigInt?       @map("role_profile_id")
+  roleProfile         RoleProfile?  @relation(fields: [roleProfileId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   isActive            Boolean       @default(true) @map("is_active")
   createdBy           BigInt?       @map("created_by")
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -758,10 +760,55 @@ model User {
 }
 
 model Role {
-  id          BigInt           @id @default(autoincrement())
-  code        String           @unique @db.VarChar(64)
-  grants      BranchGrant[]
-  permissions RolePermission[]
+  id               BigInt            @id @default(autoincrement())
+  code             String            @unique @db.VarChar(64)
+  description      String            @default("") @db.VarChar(300)
+  isSystem         Boolean           @default(false) @map("is_system")
+  isActive         Boolean           @default(true) @map("is_active")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  grants           BranchGrant[]
+  permissions      RolePermission[]
+  docPermissions   DocPermission[]
+  roleProfileRoles RoleProfileRole[]
+}
+
+model RoleProfile {
+  id          BigInt            @id @default(autoincrement())
+  branchId    BigInt            @map("branch_id")
+  name        String            @db.VarChar(64)
+  description String            @default("") @db.VarChar(300)
+  isActive    Boolean           @default(true) @map("is_active")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  roles       RoleProfileRole[]
+  users       User[]
+
+  @@unique([branchId, name])
+}
+
+model RoleProfileRole {
+  profileId BigInt      @map("profile_id")
+  roleId    BigInt      @map("role_id")
+  profile   RoleProfile @relation(fields: [profileId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  role      Role        @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([profileId, roleId])
+}
+
+model DocPermission {
+  id          BigInt   @id @default(autoincrement())
+  branchId    BigInt   @map("branch_id")
+  roleId      BigInt   @map("role_id")
+  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  doctype     String   @db.VarChar(64)
+  actions     String[] @default([])
+  onlyIfOwner Boolean  @default(false) @map("only_if_owner")
+  updatedBy   BigInt?  @map("updated_by")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([branchId, roleId, doctype])
+  @@index([branchId, doctype])
 }
 
 model Permission {

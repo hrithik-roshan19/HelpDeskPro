@@ -5,6 +5,18 @@ import { hashPassword } from '../auth.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { PHASE1_ROLE_PERMISSIONS } from '../seed/stageBSeed.ts';
+import {
+  computeEffectivePermissionsForUser,
+  deleteCustomRole,
+  deleteRoleProfile,
+  isDynamicRolesEnabled,
+  listCustomRoles,
+  listDoctypeDefinitions,
+  listRoleProfiles,
+  saveCustomRole,
+  saveDocPermission,
+  saveRoleProfile,
+} from '../services/rolePermissionService.ts';
 import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
 
 function sanitizeCsvCell(raw: unknown): string {
@@ -158,7 +170,171 @@ export function createStageDAdminAndReportsRouter(deps: {
       permissions,
       readOnly: role === 'Director',
     }));
-    res.json({ roles });
+    res.json({ roles, dynamicRolesEnabled: isDynamicRolesEnabled() });
+  });
+
+  // ── Custom Roles, Role Profiles & Role Permission Manager (4feae4e) ────────
+  router.get('/api/admin/custom-roles', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await listCustomRoles(prisma, branchId);
+      res.json(serializeJson({ items, dynamicRolesEnabled: isDynamicRolesEnabled() }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/custom-roles', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = z.object({
+        code: z.string().trim().min(2).max(60),
+        description: z.string().trim().max(300).default(''),
+        isActive: z.boolean().default(true),
+      }).parse(req.body);
+      const role = await saveCustomRole(prisma, { branchId, ...body, actorRef: actor.actorRef });
+      res.status(201).json(serializeJson({ role }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/admin/custom-roles/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const roleId = parseBigIntId(req.params.id, 'roleId');
+      const actor = getActor(req);
+      const body = z.object({
+        code: z.string().trim().min(2).max(60),
+        description: z.string().trim().max(300).default(''),
+        isActive: z.boolean().default(true),
+      }).parse(req.body);
+      const role = await saveCustomRole(prisma, { branchId, roleId, ...body, actorRef: actor.actorRef });
+      res.json(serializeJson({ role }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/api/admin/custom-roles/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const roleId = parseBigIntId(req.params.id, 'roleId');
+      const actor = getActor(req);
+      await deleteCustomRole(prisma, { branchId, roleId, actorRef: actor.actorRef });
+      res.json({ deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/admin/role-profiles', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await listRoleProfiles(prisma, branchId);
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/role-profiles', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = z.object({
+        name: z.string().trim().min(2).max(60),
+        description: z.string().trim().max(300).default(''),
+        roleIds: z.array(z.coerce.bigint()).min(1),
+      }).parse(req.body);
+      const profile = await saveRoleProfile(prisma, { branchId, ...body, actorRef: actor.actorRef });
+      res.status(201).json(serializeJson({ profile }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/admin/role-profiles/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const profileId = parseBigIntId(req.params.id, 'profileId');
+      const actor = getActor(req);
+      const body = z.object({
+        name: z.string().trim().min(2).max(60),
+        description: z.string().trim().max(300).default(''),
+        roleIds: z.array(z.coerce.bigint()).min(1),
+      }).parse(req.body);
+      const profile = await saveRoleProfile(prisma, { branchId, profileId, ...body, actorRef: actor.actorRef });
+      res.json(serializeJson({ profile }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/api/admin/role-profiles/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const profileId = parseBigIntId(req.params.id, 'profileId');
+      const actor = getActor(req);
+      await deleteRoleProfile(prisma, { branchId, profileId, actorRef: actor.actorRef });
+      res.json({ deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/admin/doctypes', authenticate, requireBranchAccess('admin:write'), async (_req, res) => {
+    res.json({ doctypes: listDoctypeDefinitions(), dynamicRolesEnabled: isDynamicRolesEnabled() });
+  });
+
+  router.get('/api/admin/doc-permissions', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const roleId = typeof req.query.roleId === 'string' && /^\d+$/.test(req.query.roleId) ? BigInt(req.query.roleId) : undefined;
+      const doctype = typeof req.query.doctype === 'string' && req.query.doctype.trim() ? req.query.doctype.trim() : undefined;
+      const items = await prisma.docPermission.findMany({
+        where: { branchId, ...(roleId ? { roleId } : {}), ...(doctype ? { doctype } : {}) },
+        include: { role: { select: { id: true, code: true } } },
+        orderBy: [{ roleId: 'asc' }, { doctype: 'asc' }],
+      });
+      res.json(serializeJson({ items, dynamicRolesEnabled: isDynamicRolesEnabled() }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/admin/doc-permissions', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = z.object({
+        roleId: z.coerce.bigint(),
+        doctype: z.string().trim().min(1).max(64),
+        actions: z.array(z.string()).max(20).default([]),
+        onlyIfOwner: z.boolean().default(false),
+      }).parse(req.body);
+      const permission = await saveDocPermission(prisma, {
+        branchId,
+        ...body,
+        actorId: actor.userId,
+        actorRef: actor.actorRef,
+      });
+      res.json(serializeJson({ permission }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/admin/effective-permissions/:userId', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const userId = parseBigIntId(req.params.userId, 'userId');
+      const effective = await computeEffectivePermissionsForUser(prisma, branchId, userId);
+      res.json(serializeJson(effective));
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get('/api/admin/users', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
@@ -185,6 +361,7 @@ export function createStageDAdminAndReportsRouter(deps: {
           mobile: true,
           telegramChatId: true,
           engineerId: true,
+          roleProfileId: true,
           isActive: true,
           disabled: true,
           createdAt: true,
@@ -209,6 +386,7 @@ export function createStageDAdminAndReportsRouter(deps: {
     mobile: z.string().trim().regex(/^[6-9]\d{9}$/).nullable().optional(),
     telegramChatId: z.string().trim().max(64).nullable().optional(),
     engineerId: z.coerce.bigint().nullable().optional(),
+    roleProfileId: z.coerce.bigint().nullable().optional(),
     isActive: z.boolean().default(true),
   });
 
@@ -243,6 +421,7 @@ export function createStageDAdminAndReportsRouter(deps: {
             mobile: body.mobile ?? null,
             telegramChatId: body.telegramChatId ?? null,
             engineerId: body.engineerId ?? null,
+            roleProfileId: body.roleProfileId ?? null,
             isActive: body.isActive,
             disabled: !body.isActive,
             isDeleted: false,

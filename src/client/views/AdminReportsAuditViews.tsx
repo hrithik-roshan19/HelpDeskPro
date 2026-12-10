@@ -14,6 +14,17 @@ export function AdminUsersRolesView() {
   const [roleCode, setRoleCode] = useState('Support Agent');
   const [mobile, setMobile] = useState('');
 
+  const [adminTab, setAdminTab] = useState<'users' | 'roles-profiles' | 'permission-manager'>('users');
+  const [newRoleCode, setNewRoleCode] = useState('');
+  const [newRoleDesc, setNewRoleDesc] = useState('');
+  const [profileName, setProfileName] = useState('');
+  const [profileDesc, setProfileDesc] = useState('');
+  const [profileRoleIds, setProfileRoleIds] = useState<string[]>([]);
+  const [permRoleId, setPermRoleId] = useState('');
+  const [permDoctype, setPermDoctype] = useState('Ticket');
+  const [permActions, setPermActions] = useState<string[]>(['read']);
+  const [permOnlyOwner, setPermOnlyOwner] = useState(false);
+
   const usersQ = useQuery({
     queryKey: [branchId, 'admin-users', search],
     queryFn: () => apiFetch<{ users: Array<{ id: string; login: string; fullName: string | null; mobile: string | null; isActive: boolean; grants: Array<{ role: { code: string } }> }> }>(
@@ -24,7 +35,56 @@ export function AdminUsersRolesView() {
 
   const rolesQ = useQuery({
     queryKey: [branchId, 'admin-roles'],
-    queryFn: () => apiFetch<{ roles: Array<{ role: string; permissions: string[]; readOnly: boolean }> }>(reqCtx, '/api/admin/roles'),
+    queryFn: () => apiFetch<{ roles: Array<{ role: string; permissions: string[]; readOnly: boolean }>; dynamicRolesEnabled?: boolean }>(reqCtx, '/api/admin/roles'),
+  });
+
+  const customRolesQ = useQuery({
+    queryKey: [branchId, 'admin-custom-roles'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; code: string; description: string; isSystem: boolean; isFixedDefault: boolean; isActive: boolean; usersCount: number; profilesCount: number }>; dynamicRolesEnabled: boolean }>(reqCtx, '/api/admin/custom-roles'),
+  });
+
+  const profilesQ = useQuery({
+    queryKey: [branchId, 'admin-role-profiles'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; name: string; description: string; roleIds: string[]; roleNames: string[]; usersCount: number }> }>(reqCtx, '/api/admin/role-profiles'),
+  });
+
+  const doctypesQ = useQuery({
+    queryKey: [branchId, 'admin-doctypes'],
+    queryFn: () => apiFetch<{ doctypes: Array<{ name: string; actions: Array<{ key: string; label: string }>; owner: boolean; note: string }> }>(reqCtx, '/api/admin/doctypes'),
+  });
+
+  const docPermsQ = useQuery({
+    queryKey: [branchId, 'admin-doc-perms'],
+    queryFn: () => apiFetch<{ items: Array<{ roleId: string; doctype: string; actions: string[]; onlyIfOwner: boolean; role: { code: string } }> }>(reqCtx, '/api/admin/doc-permissions'),
+  });
+
+  const createCustomRoleMut = useMutation({
+    mutationFn: () => apiFetch(reqCtx, '/api/admin/custom-roles', { method: 'POST', body: JSON.stringify({ code: newRoleCode, description: newRoleDesc, isActive: true }) }),
+    onSuccess: () => {
+      notify('Custom role created', 'ok');
+      setNewRoleCode(''); setNewRoleDesc('');
+      qc.invalidateQueries({ queryKey: [branchId, 'admin-custom-roles'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const createProfileMut = useMutation({
+    mutationFn: () => apiFetch(reqCtx, '/api/admin/role-profiles', { method: 'POST', body: JSON.stringify({ name: profileName, description: profileDesc, roleIds: profileRoleIds }) }),
+    onSuccess: () => {
+      notify('Role profile saved', 'ok');
+      setProfileName(''); setProfileDesc(''); setProfileRoleIds([]);
+      qc.invalidateQueries({ queryKey: [branchId, 'admin-role-profiles'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const saveDocPermMut = useMutation({
+    mutationFn: () => apiFetch(reqCtx, '/api/admin/doc-permissions', { method: 'PUT', body: JSON.stringify({ roleId: permRoleId, doctype: permDoctype, actions: permActions, onlyIfOwner: permOnlyOwner }) }),
+    onSuccess: () => {
+      notify('Role permissions updated (audited)', 'ok');
+      qc.invalidateQueries({ queryKey: [branchId, 'admin-doc-perms'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
   });
 
   const createMut = useMutation({
@@ -59,8 +119,127 @@ export function AdminUsersRolesView() {
       <PageHeader
         title="Users & Six-Role Permissions"
         breadcrumbs={['Management', 'Users & Roles']}
-        subtitle="Manage branch-scoped accounts and review the 6 company-defined RBAC roles."
+        subtitle="Manage branch-scoped accounts, custom roles, role profiles, and the Role Permission Manager."
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {([
+            ['users', 'Users & 6-Role Matrix'],
+            ['roles-profiles', 'Custom Roles & Profiles'],
+            ['permission-manager', 'Role Permission Manager'],
+          ] as const).map(([key, label]) => (
+            <button key={key} type="button" className={`hd-btn text-xs ${adminTab === key ? 'hd-btn-primary' : ''}`} onClick={() => setAdminTab(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <Badge tone={rolesQ.data?.dynamicRolesEnabled ? 'success' : 'warning'}>
+          {rolesQ.data?.dynamicRolesEnabled ? 'Dynamic Enforcement: Enabled' : 'Dynamic Enforcement: Disabled (Approval Required)'}
+        </Badge>
+      </div>
+
+      {adminTab === 'roles-profiles' && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="hd-card p-4 space-y-3">
+            <h3 className="text-sm font-semibold">Roles ({customRolesQ.data?.items.length ?? 0})</h3>
+            <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); createCustomRoleMut.mutate(); }}>
+              <input className="hd-input flex-1 min-w-[140px]" required placeholder="New custom role name" value={newRoleCode} onChange={e => setNewRoleCode(e.target.value)} />
+              <input className="hd-input flex-1 min-w-[140px]" placeholder="Description" value={newRoleDesc} onChange={e => setNewRoleDesc(e.target.value)} />
+              <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={createCustomRoleMut.isPending}>Add Role</button>
+            </form>
+            <div className="space-y-1 text-xs">
+              {(customRolesQ.data?.items ?? []).map(r => (
+                <div key={r.id} className="flex items-center justify-between rounded bg-[var(--bg-secondary)] px-3 py-1.5">
+                  <span><span className="font-medium">{r.code}</span> {r.description ? `— ${r.description}` : ''}</span>
+                  <span className="flex gap-1.5">
+                    {r.isSystem && <Badge tone="info">System</Badge>}
+                    {r.isFixedDefault && !r.isSystem && <Badge tone="neutral">Default</Badge>}
+                    <Badge tone={r.isActive ? 'success' : 'danger'}>{r.isActive ? 'Active' : 'Inactive'}</Badge>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="hd-card p-4 space-y-3">
+            <h3 className="text-sm font-semibold">Role Profiles ({profilesQ.data?.items.length ?? 0})</h3>
+            <form className="space-y-2" onSubmit={e => { e.preventDefault(); createProfileMut.mutate(); }}>
+              <input className="hd-input" required placeholder="Profile name (e.g. Senior Field Lead)" value={profileName} onChange={e => setProfileName(e.target.value)} />
+              <input className="hd-input" placeholder="Description" value={profileDesc} onChange={e => setProfileDesc(e.target.value)} />
+              <div className="flex flex-wrap gap-2 text-xs">
+                {(customRolesQ.data?.items ?? []).filter(r => r.isActive).map(r => (
+                  <label key={r.id} className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={profileRoleIds.includes(r.id)}
+                      onChange={e => setProfileRoleIds(prev => e.target.checked ? [...prev, r.id] : prev.filter(x => x !== r.id))}
+                    />
+                    {r.code}
+                  </label>
+                ))}
+              </div>
+              <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={createProfileMut.isPending || profileRoleIds.length === 0}>Save Profile</button>
+            </form>
+            <div className="space-y-1 text-xs">
+              {(profilesQ.data?.items ?? []).map(p => (
+                <div key={p.id} className="rounded bg-[var(--bg-secondary)] px-3 py-1.5">
+                  <div className="font-medium">{p.name} ({p.usersCount} users)</div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">{p.roleNames.join(', ')}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {adminTab === 'permission-manager' && (
+        <div className="hd-card p-4 space-y-3 text-xs">
+          <h3 className="text-sm font-semibold">Role Permission Manager</h3>
+          <div className="grid gap-3 md:grid-cols-3">
+            <select className="hd-select" value={permRoleId} onChange={e => setPermRoleId(e.target.value)} aria-label="Permission Role">
+              <option value="">Select Role…</option>
+              {(customRolesQ.data?.items ?? []).filter(r => !r.isSystem).map(r => (
+                <option key={r.id} value={r.id}>{r.code}</option>
+              ))}
+            </select>
+            <select className="hd-select" value={permDoctype} onChange={e => setPermDoctype(e.target.value)} aria-label="Permission Doctype">
+              {(doctypesQ.data?.doctypes ?? []).map(d => (
+                <option key={d.name} value={d.name}>{d.name}</option>
+              ))}
+            </select>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={permOnlyOwner} onChange={e => setPermOnlyOwner(e.target.checked)} />
+              Only If Creator / Assigned
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {(doctypesQ.data?.doctypes.find(d => d.name === permDoctype)?.actions ?? []).map(a => (
+              <label key={a.key} className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={permActions.includes(a.key)}
+                  onChange={e => setPermActions(prev => e.target.checked ? [...prev, a.key] : prev.filter(x => x !== a.key))}
+                />
+                {a.label}
+              </label>
+            ))}
+          </div>
+          <button type="button" className="hd-btn hd-btn-primary text-xs" disabled={!permRoleId || saveDocPermMut.isPending} onClick={() => saveDocPermMut.mutate()}>
+            {saveDocPermMut.isPending ? 'Saving…' : 'Save Doctype Permissions'}
+          </button>
+          <div className="border-t border-[var(--border)] pt-2 space-y-1">
+            {(docPermsQ.data?.items ?? []).map(dp => (
+              <div key={`${dp.roleId}-${dp.doctype}`} className="flex items-center justify-between rounded bg-[var(--bg-secondary)] px-3 py-1">
+                <span><span className="font-medium">{dp.role.code}</span> / {dp.doctype}</span>
+                <span className="mono">{dp.actions.join(', ')}{dp.onlyIfOwner ? ' [Own Only]' : ''}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {adminTab === 'users' && (
+      <>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="hd-card p-4 overflow-x-auto space-y-3">
@@ -131,6 +310,8 @@ export function AdminUsersRolesView() {
           </tbody>
         </table>
       </div>
+      </>
+      )}
     </div>
   );
 }

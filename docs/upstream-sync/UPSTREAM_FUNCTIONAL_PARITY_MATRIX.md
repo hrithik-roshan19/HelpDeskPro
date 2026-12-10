@@ -1,0 +1,23 @@
+# HelpDesk Pro — Upstream Functional Parity Matrix
+
+**Target Repository**: `C:\helpdesk-pro-pern` (`prototype/independent-fsm-postgresql`)  
+**Upstream Repository**: `https://github.com/atulssng-07/Zoho-Desk-and-FSM-architecture.git` (`C:\helpdesk-reference-upstream`)  
+**Last Reviewed Upstream Commit**: `a5079c7` | **Last Fully Reconciled Phase 1 Commit**: `4feae4e`
+
+| Module / Feature | Upstream Commit | Upstream Source | Target Source | Adoption & Behavior | Status | Test Evidence |
+|---|---|---|---|---|---|---|
+| **Customers & ERPNext Sync** | `27f7dc9` | `customers.service.ts`, `erpnext/sync.ts` | `masters.ts`, `erpnextSyncService.ts` | Read-only ERPNext customers, search by name/ID/GSTIN/mobile, 5-tab workspace, pagination, overlap watermark, retry/backoff | **ADOPTED** | `test:stageB`, `test:refIntegration` |
+| **Contacts & Mobile Norm** | `27f7dc9` | `contacts.service.ts`, `lib/phone.ts` | `masters.ts`, `phone.ts`, `202612100001` | `+91`/`0` normalization, single-primary DB partial unique index, primary removal guard, ERPNext read-only | **ADOPTED** | `test:refIntegration` |
+| **Sites & Service Zones** | `f225f0a`, `205c5fa` | `sites.service.ts`, `zones.service.ts` | `masters.ts`, `configMasters.ts` | GPS paste, India bounds, PIN `^[1-9]\d{5}$`, geofence `50–2000m`, case-insensitive uniqueness, dependent delete block | **ADOPTED** | `test:refIntegration` |
+| **Assets & QR Codes** | `45ad263` | `assets.service.ts` | `masters.ts`, `MastersViews.tsx` | IPv4/IPv6 (`isIP`), case-insensitive `(brand, serialNumber)` unique, child protection, IST warranty + QR codes | **ADOPTED** | `test:stageB`, `test:refIntegration` |
+| **AMC Lifecycle & Renewal** | `e3192dd` | `amc.service.ts` | `amcLifecycleService.ts`, `masters.ts`, `202612100001` | Derived 6-state status, overlap check, `Labour Only` parts block, concurrent renew + asset transfer, bulk linking | **ADOPTED** | `test:refIntegration` |
+| **Engineers & Skills** | `e0b528e` | `engineers.service.ts`, `skills.service.ts` | `masters.ts`, `ConfigAndWorkforceViews.tsx` | Skill levels 1–3, search/status/baseZone/canLead filters | **ADOPTED** | `test:stageB`, `test:refIntegration` |
+| **Ticket Categories** | `2b0eb5a` | `ticket-categories.service.ts` | `configMasters.ts` | 2-level hierarchy, quarter-hour `estHours`, parent inheritance, cascade deactivation | **ADOPTED** | `test:refIntegration` |
+| **SLA Policies, Hours & Clock** | `1d8013e` | `sla.service.ts`, `clock.ts` | `slaEngine.ts`, `nativeTickets.ts` | P1–P4 targets, Mon–Sat 09:30–18:00 IST (`Q2` preserved over Mon–Fri), holidays, `POST /api/native/sla-preview` | **ALREADY ALIGNED** | `test:stageC`, `test:refIntegration` |
+| **Tickets, Coverage & Timeline** | `e825dd7` | `tickets.service.ts` | `nativeTicketService.ts`, `coverageService.ts` | 9-status workflow, warranty-first coverage, 48h dup check, timeline, feedback before closure | **ALREADY ALIGNED** | `test:stageC`, `test:stageE` |
+| **Ticket Reopening (7-day)** | `e825dd7` | `tickets.service.ts` (`allowedMoves`) | `trg_prevent_closed_ticket_reopen`, `nativeTickets.ts` | **Conflict with Q12**: Permanent closure preserved; reopening prohibited pending explicit company override | **APPROVAL REQUIRED** | `test:stageE` |
+| **Attachments (25 MB)** | `e3a6420` | `attachments.service.ts` | `nativeTickets.ts` | Magic-byte checks, Ticket/Asset/AMC/Site, `Closed`/`Cancelled` upload block, `100` files/record cap | **ADOPTED** | `test:stageE`, `test:refIntegration` |
+| **6-Role RBAC & Users** | `bae0cc6` | `auth/permissions.ts`, `users.service.ts` | `stageDAdminAndReports.ts`, `authorize.ts` | 6 fixed roles, last-Admin protection, branch isolation, JWT auth, audit history | **ALREADY ALIGNED** | `test:stageD`, `test:stageE` |
+| **Custom Roles, Profiles & Permission Manager** | `4feae4e` | `roles.service.ts`, `0013_roles_permissions.sql` | `rolePermissionService.ts`, `stageDAdminAndReports.ts`, `AdminReportsAuditViews.tsx`, `202612100002` | Full Prisma CRUD + UI + `onlyIfOwner` + audit trail; runtime override gated behind `DYNAMIC_ROLES_ENABLED=false`, `Director` read-only & `reopen` blocked | **ADOPTED (Flag-Gated)** | `test:customRoles` |
+| **Phase 2 Call Planner, Dispatch, Rate Card, Billing** | `a5079c7` | `calls.service.ts`, `0015_call_planner.sql` | `PlannerView.tsx` (Phase 1 preserved) | New upstream Phase 2 module; deferred until Phase 2 approval | **APPROVAL REQUIRED** | — |
+| **Global Search, Reports, CSV, Hindi Diagnostics** | Target-only | — | `stageDAdminAndReports.ts`, `diagnostics.ts` | Preserved target-only capabilities | **TARGET EXTENSION PRESERVED** | `test:stageD`, `test:diagnostics` |

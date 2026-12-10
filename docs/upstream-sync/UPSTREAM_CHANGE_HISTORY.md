@@ -1,9 +1,9 @@
 # HelpDesk Pro — Upstream Change History
 
+## 2026-12-10 — Complete Senior-Dev Functional Alignment (`4feae4e` -> `a5079c7`)
+- **Fetched Upstream**: `a5079c7` (`Phase 2 Call Planner: service calls, dispatch board, calendar, kanban, charges, approval, billing, rate card`).
+- **Adopted (`4feae4e`)**: Implemented Custom Roles, Role Profiles, and Role Permission Manager in Prisma (`202612100002_custom_roles_profiles_permissions`), `src/server/services/rolePermissionService.ts`, `src/server/routes/stageDAdminAndReports.ts`, and `src/client/views/AdminReportsAuditViews.tsx` behind `DYNAMIC_ROLES_ENABLED=false` (with `Director` read-only and `Q12` `reopen` exclusion preserved).
+- **Deferred (`a5079c7`)**: Phase 2 Call Planner, Dispatch Board, Rate Card, and Billing marked `APPROVAL REQUIRED` in `UPSTREAM_FUNCTIONAL_PARITY_MATRIX.md`.
+
 ## 2026-12-10 — Initial Baseline Reconciliation & Incremental Sync (`2b0eb5a` -> `4feae4e`)
-- **ZIP Snapshot Reconciliation**: Mapped `C:\Users\ritik\Downloads\Zoho-Desk-and-FSM-architecture-main` to upstream commit `2b0eb5a` (`Module 1.7 Ticket Category`).
-- **New Commits Reviewed (`5`)**: `1d8013e`, `e825dd7`, `e3a6420`, `bae0cc6`, `4feae4e`.
-- **Integrated**: `Closed`/`Cancelled` ticket attachment upload guard and `100` attachments per-record cap from `e3a6420` in `src/server/routes/nativeTickets.ts`.
-- **Rejected / Deferred**:
-  - `e825dd7` 7-day ticket reopening (`Closed -> In Progress`): **Rejected** per Revised Q12.
-  - `4feae4e` Custom Roles & Role Permission Manager: **Rejected/Deferred** for Phase 1 per fixed 6-role specification.
+- Mapped `C:\Users\ritik\Downloads\Zoho-Desk-and-FSM-architecture-main` to `2b0eb5a`; integrated `e3a6420` attachment guards (`c5b4652`).
