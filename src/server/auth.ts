@@ -6,6 +6,7 @@ import { UnauthorizedError } from './errors.ts';
 export type BranchGrantContext = {
   branchId: string;
   tenantId: string;
+  branchCode?: string;
   roleCode: string;
   permissions: string[];
 };
@@ -122,6 +123,7 @@ export function createPrismaUserResolver(prisma: PrismaClient): AuthUserResolver
       grants: user.grants.map(g => ({
         branchId: g.branchId.toString(),
         tenantId: g.branch.tenantId.toString(),
+        branchCode: g.branch.code,
         roleCode: g.role.code,
         permissions: g.role.permissions.map(rp => rp.permission.code),
       })),

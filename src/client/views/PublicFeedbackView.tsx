@@ -1,3 +1,4 @@
+import { RequiredIndicator } from '../components/ui/Primitives.tsx';
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../lib/api.ts';
 
@@ -139,7 +140,7 @@ export function PublicFeedbackView({ token }: { token: string }) {
 
             <div className="hd-card p-4 space-y-5">
               <div>
-                <label className="block text-sm font-medium mb-2">Overall service experience *</label>
+                <label className="block text-sm font-medium mb-2">Overall service experience <RequiredIndicator /></label>
                 <div className="flex gap-2">
                   {[1, 2, 3, 4, 5].map(n => (
                     <button

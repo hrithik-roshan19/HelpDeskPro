@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
-import { FormLabel, formatInr } from '../components/ui/Primitives.tsx';
+import { Field, FormLabel, formatInr } from '../components/ui/Primitives.tsx';
 
 type CustomerRow = {
   id: string;
@@ -276,19 +276,19 @@ export function ContactsView() {
       >
         <h3 className="text-sm font-semibold">Add Local Site Contact</h3>
         <div>
-          <FormLabel required>Customer</FormLabel>
-          <select className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)}>
+          <FormLabel required htmlFor="contact-customer">Customer</FormLabel>
+          <select id="contact-customer" className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)}>
             <option value="">Select Customer...</option>
             {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
         <div>
-          <FormLabel required>Full Name</FormLabel>
-          <input className="hd-input" required value={name} onChange={e => setName(e.target.value)} />
+          <FormLabel required htmlFor="contact-full">Full Name</FormLabel>
+          <input id="contact-full" className="hd-input" required value={name} onChange={e => setName(e.target.value)} />
         </div>
         <div>
-          <FormLabel required>10-Digit Mobile</FormLabel>
-          <input className="hd-input" required pattern="[6-9][0-9]{9}" placeholder="9876543210" value={phone} onChange={e => setPhone(e.target.value)} />
+          <FormLabel required htmlFor="contact-10-digit">10-Digit Mobile</FormLabel>
+          <input id="contact-10-digit" className="hd-input" required pattern="[6-9][0-9]{9}" placeholder="9876543210" value={phone} onChange={e => setPhone(e.target.value)} />
         </div>
         <div>
           <label className="block text-xs font-medium mb-1">WhatsApp (defaults to mobile)</label>
@@ -389,21 +389,35 @@ export function SitesView() {
 
       <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
         <h3 className="text-sm font-semibold">New Site (Auto SITE-####)</h3>
-        <select className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)} aria-label="Site Customer">
-          <option value="">Select Customer...</option>
-          {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <input className="hd-input" required placeholder="Site Name *" value={siteName} onChange={e => setSiteName(e.target.value)} />
-        <input className="hd-input" required placeholder="Street Address *" value={address} onChange={e => setAddress(e.target.value)} />
+        <Field label="Customer" required>
+          <select className="hd-select" value={customerId} onChange={e => setCustomerId(e.target.value)} aria-label="Site Customer">
+            <option value="">Select Customer...</option>
+            {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Site Name" required>
+          <input className="hd-input" placeholder="Site Name" value={siteName} onChange={e => setSiteName(e.target.value)} />
+        </Field>
+        <Field label="Street Address" required>
+          <input className="hd-input" placeholder="Street Address" value={address} onChange={e => setAddress(e.target.value)} />
+        </Field>
         <div className="grid grid-cols-2 gap-2">
-          <input className="hd-input" required placeholder="City *" value={city} onChange={e => setCity(e.target.value)} />
-          <input className="hd-input" required placeholder="State *" value={state} onChange={e => setState(e.target.value)} />
+          <Field label="City" required>
+            <input className="hd-input" placeholder="City" value={city} onChange={e => setCity(e.target.value)} />
+          </Field>
+          <Field label="State" required>
+            <input className="hd-input" placeholder="State" value={state} onChange={e => setState(e.target.value)} />
+          </Field>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <input className="hd-input" required pattern="\d{6}" placeholder="6-digit PIN *" value={zipCode} onChange={e => setZipCode(e.target.value)} />
-          <select className="hd-select" value={zone} onChange={e => setZone(e.target.value)} aria-label="Service Zone">
-            {(zonesQuery.data?.items ?? []).filter(z => z.isActive).map(z => <option key={z.id} value={z.zoneName}>{z.zoneName}</option>)}
-          </select>
+          <Field label="6-digit PIN" required>
+            <input className="hd-input" pattern="\d{6}" placeholder="6-digit PIN" value={zipCode} onChange={e => setZipCode(e.target.value)} />
+          </Field>
+          <Field label="Service zone" required>
+            <select className="hd-select" value={zone} onChange={e => setZone(e.target.value)} aria-label="Service Zone">
+              {(zonesQuery.data?.items ?? []).filter(z => z.isActive).map(z => <option key={z.id} value={z.zoneName}>{z.zoneName}</option>)}
+            </select>
+          </Field>
         </div>
         <div className="grid grid-cols-3 gap-2">
           <input className="hd-input mono" placeholder="Lat" value={latitude} onChange={e => setLatitude(e.target.value)} />
@@ -510,18 +524,26 @@ export function AssetsView() {
 
         <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
           <h3 className="text-sm font-semibold">Register Asset (Auto AST-#####)</h3>
-          <select className="hd-select" required value={customerId} onChange={e => { setCustomerId(e.target.value); setSiteId(''); }}>
-            <option value="">Select Customer...</option>
-            {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select className="hd-select" required value={siteId} onChange={e => setSiteId(e.target.value)} disabled={!customerId}>
-            <option value="">Select Site...</option>
-            {(sitesQuery.data?.items ?? []).map(s => <option key={s.id} value={s.id}>{s.siteCode} - {s.siteName}</option>)}
-          </select>
-          <input className="hd-input" required placeholder="Asset Label *" value={label} onChange={e => setLabel(e.target.value)} />
-          <select className="hd-select" value={category} onChange={e => setCategory(e.target.value)}>
-            {['CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other'].map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
+          <Field label="Customer" required>
+            <select className="hd-select" value={customerId} onChange={e => { setCustomerId(e.target.value); setSiteId(''); }}>
+              <option value="">Select Customer...</option>
+              {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Site" required>
+            <select className="hd-select" value={siteId} onChange={e => setSiteId(e.target.value)} disabled={!customerId}>
+              <option value="">Select Site...</option>
+              {(sitesQuery.data?.items ?? []).map(s => <option key={s.id} value={s.id}>{s.siteCode} - {s.siteName}</option>)}
+            </select>
+          </Field>
+          <Field label="Asset Label" required>
+            <input className="hd-input" placeholder="Asset Label" value={label} onChange={e => setLabel(e.target.value)} />
+          </Field>
+          <Field label="Asset category" required>
+            <select className="hd-select" value={category} onChange={e => setCategory(e.target.value)}>
+              {['CCTV', 'Fire Alarm', 'Network', 'Access Control', 'PA', 'AV', 'Server/IT', 'Other'].map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </Field>
           <div className="grid grid-cols-2 gap-2">
             <input className="hd-input" placeholder="Brand" value={brand} onChange={e => setBrand(e.target.value)} />
             <input className="hd-input" placeholder="Serial No" value={serialNumber} onChange={e => setSerialNumber(e.target.value)} />

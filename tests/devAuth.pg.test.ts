@@ -132,6 +132,7 @@ test('Dev Auth & Vite Proxy: admin@helpdesk.local login, session persistence, lo
       await page.waitForSelector('#app-sidebar');
 
       // 5. Logout works cleanly
+      await page.getByLabel('Account menu').click();
       const logoutBtn = page.locator('button:has-text("Sign out"), button:has-text("Logout")').first();
       await logoutBtn.click();
       await page.waitForSelector('#login-username');

@@ -1,3 +1,4 @@
+import { FormLabel, formatInr, Field } from '../components/ui/Primitives.tsx';
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../lib/api.ts';
@@ -265,21 +266,21 @@ export function NativeNewTicketView(props: {
 
       <div className="grid gap-3 md:grid-cols-3">
         <div>
-          <label className="block text-xs font-medium mb-1">Source *</label>
-          <select aria-label="Ticket Source" className="hd-select" value={source} onChange={e => setSource(e.target.value)}>
+          <FormLabel required htmlFor="ticket-source" className="block text-xs font-medium mb-1">Source</FormLabel>
+          <select id="ticket-source" required aria-label="Ticket Source" className="hd-select" value={source} onChange={e => setSource(e.target.value)}>
             {['Phone', 'WhatsApp', 'Email', 'Walk-in', 'Portal', 'Internal'].map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">Customer *</label>
-          <select aria-label="Ticket Customer" className="hd-select" required value={customerId} onChange={e => { setCustomerId(e.target.value); setSiteId(''); setContactId(''); setAssetIds([]); }}>
+          <FormLabel required htmlFor="ticket-customer" className="block text-xs font-medium mb-1">Customer</FormLabel>
+          <select id="ticket-customer" aria-label="Ticket Customer" className="hd-select" required value={customerId} onChange={e => { setCustomerId(e.target.value); setSiteId(''); setContactId(''); setAssetIds([]); }}>
             <option value="">Select Customer…</option>
             {(customersQ.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name} ({c.status})</option>)}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">Site *</label>
-          <select aria-label="Ticket Site" className="hd-select" required value={siteId} onChange={e => { setSiteId(e.target.value); setAssetIds([]); }} disabled={!customerId}>
+          <FormLabel required htmlFor="ticket-site" className="block text-xs font-medium mb-1">Site</FormLabel>
+          <select id="ticket-site" aria-label="Ticket Site" className="hd-select" required value={siteId} onChange={e => { setSiteId(e.target.value); setAssetIds([]); }} disabled={!customerId}>
             <option value="">Select Site…</option>
             {(sitesQ.data?.items ?? []).map(s => <option key={s.id} value={s.id}>{s.siteCode} — {s.siteName}</option>)}
           </select>
@@ -295,15 +296,15 @@ export function NativeNewTicketView(props: {
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">Category *</label>
-          <select aria-label="Ticket Category" className="hd-select" required value={categoryId} onChange={e => { setCategoryId(e.target.value); setSubcategoryId(''); }}>
+          <FormLabel required htmlFor="ticket-category" className="block text-xs font-medium mb-1">Category</FormLabel>
+          <select id="ticket-category" aria-label="Ticket Category" className="hd-select" required value={categoryId} onChange={e => { setCategoryId(e.target.value); setSubcategoryId(''); }}>
             <option value="">Select Category…</option>
             {topCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">Priority *</label>
-          <select aria-label="Ticket Priority" className="hd-select" value={priority} onChange={e => setPriority(e.target.value)}>
+          <FormLabel required htmlFor="ticket-priority" className="block text-xs font-medium mb-1">Priority</FormLabel>
+          <select id="ticket-priority" required aria-label="Ticket Priority" className="hd-select" value={priority} onChange={e => setPriority(e.target.value)}>
             <option value="P1">P1 (Critical — 1h/8h)</option>
             <option value="P2">P2 (High — 2h/24h)</option>
             <option value="P3">P3 (Medium — 4h/48h)</option>
@@ -344,8 +345,8 @@ export function NativeNewTicketView(props: {
       )}
 
       <div className="space-y-2">
-        <label className="block text-xs font-medium">Subject (max 120 chars) *</label>
-        <input className="hd-input" required maxLength={120} placeholder="Brief issue summary…" value={subject} onChange={e => setSubject(e.target.value)} />
+        <FormLabel required htmlFor="ticket-subject" className="block text-xs font-medium">Subject (max 120 chars)</FormLabel>
+        <input id="ticket-subject" className="hd-input" required maxLength={120} placeholder="Brief issue summary…" value={subject} onChange={e => setSubject(e.target.value)} />
         <label className="block text-xs font-medium">Description</label>
         <textarea className="hd-textarea" rows={3} placeholder="Detailed problem notes…" value={description} onChange={e => setDescription(e.target.value)} />
       </div>
@@ -377,13 +378,12 @@ export function NativeNewTicketView(props: {
           <div className="text-xs font-semibold">Mandatory & Category Diagnostics</div>
           {applicableQuestions.map(q => (
             <div key={q.id} className="space-y-1 text-xs">
-              <label className="block font-medium">
-                {q.questionText} {q.isMandatory && <span className="text-[var(--text-danger)]">*</span>}
-              </label>
+              <FormLabel htmlFor={`diagnostic-${q.id}`} required={q.isMandatory}>{q.questionText}</FormLabel>
               {q.answerType === 'Yes-No' && (
                 <select
                   className="hd-select max-w-xs"
-                  required={q.isMandatory}
+                  id={`diagnostic-${q.id}`}
+                  required={q.isMandatory} aria-required={q.isMandatory}
                   value={answers[q.id] ?? ''}
                   onChange={e => setAnswers(p => ({ ...p, [q.id]: e.target.value }))}
                 >
@@ -395,7 +395,8 @@ export function NativeNewTicketView(props: {
               {q.answerType === 'Select' && (
                 <select
                   className="hd-select max-w-xs"
-                  required={q.isMandatory}
+                  id={`diagnostic-${q.id}`}
+                  required={q.isMandatory} aria-required={q.isMandatory}
                   value={answers[q.id] ?? ''}
                   onChange={e => setAnswers(p => ({ ...p, [q.id]: e.target.value }))}
                 >
@@ -406,7 +407,8 @@ export function NativeNewTicketView(props: {
               {q.answerType === 'Text' && (
                 <input
                   className="hd-input"
-                  required={q.isMandatory}
+                  id={`diagnostic-${q.id}`}
+                  required={q.isMandatory} aria-required={q.isMandatory}
                   value={answers[q.id] ?? ''}
                   onChange={e => setAnswers(p => ({ ...p, [q.id]: e.target.value }))}
                 />
@@ -577,7 +579,7 @@ export function NativeTicketsWorkspaceView(props: {
                 <div className="mono text-xs text-[var(--text-secondary)]">{t.ticketNumber ?? t.localId}</div>
                 <h3 className="text-base font-semibold">{t.subject}</h3>
                 <div className="text-xs text-[var(--text-secondary)]">
-                  {t.customer?.name} • {t.serviceSite?.siteCode} {t.serviceSite?.siteName} • Coverage: <strong>{t.coverageType}</strong> (₹{t.serviceCharge ?? '0.00'})
+                  {t.customer?.name} • {t.serviceSite?.siteCode} {t.serviceSite?.siteName} • Coverage: <strong>{t.coverageType}</strong> ({formatInr(t.serviceCharge)})
                 </div>
               </div>
               <span className="rounded-full bg-[var(--bg-info)] px-3 py-1 text-xs font-semibold text-[var(--text-info)]">
@@ -604,8 +606,12 @@ export function NativeTicketsWorkspaceView(props: {
                   ))}
                   {allowed.includes('Resolved') && (
                     <div className="flex flex-wrap items-center gap-2 w-full pt-2 border-t border-[var(--border)]">
-                      <input className="hd-input max-w-[150px]" value={resType} onChange={e => setResType(e.target.value)} placeholder="Resolution type" />
-                      <input className="hd-input max-w-xs" value={resNotes} onChange={e => setResNotes(e.target.value)} placeholder="Resolution notes *" />
+                      <Field label="Resolution type" required>
+                        <input className="hd-input max-w-[150px]" value={resType} onChange={e => setResType(e.target.value)} placeholder="Resolution type" />
+                      </Field>
+                      <Field label="Resolution notes" required>
+                        <input className="hd-input max-w-xs" value={resNotes} onChange={e => setResNotes(e.target.value)} placeholder="Resolution notes" />
+                      </Field>
                       <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => transitionMut.mutate({ toStatus: 'Resolved', resolutionType: resType, resolutionNotes: resNotes })}>
                         Resolve Ticket
                       </button>
@@ -652,7 +658,9 @@ export function NativeTicketsWorkspaceView(props: {
                 <option value="WhatsApp">WhatsApp</option>
                 <option value="Email">Email</option>
               </select>
-              <input className="hd-input" placeholder="Add timeline entry…" value={noteText} onChange={e => setNoteText(e.target.value)} />
+              <Field label="Timeline entry" required>
+                <input className="hd-input" placeholder="Add timeline entry…" value={noteText} onChange={e => setNoteText(e.target.value)} />
+              </Field>
               <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => activityMut.mutate()} disabled={!noteText.trim()}>Add</button>
             </div>
             <div className="space-y-2 max-h-80 overflow-y-auto text-xs">

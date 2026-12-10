@@ -2,9 +2,20 @@ import React, { useEffect } from 'react';
 
 export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'urgent';
 
+export function RequiredIndicator() {
+  return <span className="ml-1 font-semibold text-[#dc2626]" aria-hidden="true">*</span>;
+}
+
+export function Field(props: { label: string; required?: boolean; children: React.ReactElement<{ required?: boolean; "aria-required"?: boolean }> }) {
+  return <label className="block min-w-0">
+    <span className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">{props.label}{props.required && <RequiredIndicator />}</span>
+    {React.cloneElement(props.children, { required: props.required, 'aria-required': props.required })}
+  </label>;
+}
+
 export function FormLabel(props: { htmlFor?: string; children: React.ReactNode; required?: boolean; className?: string }) {
   return <label htmlFor={props.htmlFor} className={`block text-xs font-medium text-[var(--text-secondary)] mb-1 ${props.className ?? ''}`}>
-    {props.children}{props.required && <span className="ml-1 font-semibold text-[#dc2626]" aria-hidden="true">*</span>}
+    {props.children}{props.required && <RequiredIndicator />}
   </label>;
 }
 

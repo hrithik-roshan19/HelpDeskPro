@@ -46,7 +46,7 @@ export function createMastersRouter(deps: {
   const { prisma, authenticate } = deps;
   const erpnextClient = deps.erpnextClient ?? new ErpNextClient();
 
-  // â”€â”€ Integration Status & Simulated ERPNext Sync â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Integration Status & Simulated ERPNext Sync ──
   router.get('/api/integrations/status', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -120,7 +120,7 @@ export function createMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Customers (ERPNext-Owned, Read-Only in HelpDesk Pro) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Customers (ERPNext-Owned, Read-Only in HelpDesk Pro) ──
   router.get('/api/customers', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -218,7 +218,7 @@ export function createMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Contacts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Contacts ──
   router.get('/api/contacts', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -423,7 +423,7 @@ export function createMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Sites â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Sites ──
   const siteSchema = z.object({
     customerId: z.coerce.bigint(),
     siteName: z.string().trim().min(1).max(191),
@@ -606,7 +606,7 @@ export function createMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Assets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Assets ──
   const assetSchema = z.object({
     customerId: z.coerce.bigint(),
     siteId: z.coerce.bigint(),
@@ -855,7 +855,7 @@ export function createMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ AMC Contracts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── AMC Contracts ──
   const amcSchema = z.object({
     customerId: z.coerce.bigint(),
     title: z.string().trim().min(1).max(255),
@@ -1163,7 +1163,7 @@ export function createMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Engineers & Skills â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Engineers & Skills ──
   router.get('/api/skills', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);

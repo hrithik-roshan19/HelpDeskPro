@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch, todayIstDate } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
-import { Badge, formatInr, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
+import { Field, FormLabel, Badge, formatInr, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
 
 type Phase2Tab = 'dispatch' | 'calendar' | 'kanban' | 'calls' | 'rate-card' | 'my-jobs';
 
@@ -324,10 +324,11 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
     );
   }, [callsQuery.data, searchTerm]);
 
+  const selectedTicket = (nativeTicketsQuery.data?.rows ?? []).find(t => t.id === newTicketId);
+
   const handleCreateCall = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const selectedTicket = (nativeTicketsQuery.data?.rows ?? []).find(t => t.id === newTicketId);
       const res = await apiFetch<{ call: ServiceCallRow }>(reqCtx, '/api/calls', {
         method: 'POST',
         body: JSON.stringify({
@@ -747,7 +748,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                     <td className="py-2 pr-3">{c.subject}</td>
                     <td className="py-2 pr-3"><Badge tone={statusTone(c.status)}>{c.status}</Badge></td>
                     <td className="py-2 pr-3 mono">
-                      {c.coverage} • ₹{c.estimatedTotal ?? '0.00'} ({c.approvalStatus})
+                      {c.coverage} • {formatInr(c.estimatedTotal)} ({c.approvalStatus})
                     </td>
                     <td className="py-2 pr-3">
                       {c.invoiceStatus} {c.invoiceRef ? `(${c.invoiceRef})` : ''} • {c.paymentStatus}
@@ -813,41 +814,46 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               Add Rate Card Item
             </h3>
             <div className="space-y-2">
-              <input
-                type="text"
-                required
-                placeholder="Item name (e.g. Standard Visit)"
-                value={rateName}
-                onChange={e => setRateName(e.target.value)}
-                className="hd-input w-full text-xs"
-              />
-              <select value={rateLineType} onChange={e => setRateLineType(e.target.value)} className="hd-select w-full text-xs">
-                <option value="Visit charge">Visit charge</option>
-                <option value="Special service">Special service</option>
-                <option value="Labour">Labour</option>
-                <option value="Travel">Travel</option>
-                <option value="Transportation">Transportation</option>
-                <option value="Material">Material</option>
-                <option value="Additional visit">Additional visit</option>
-                <option value="Discount">Discount</option>
-              </select>
-              <input
-                type="number"
-                step="0.01"
-                required
-                placeholder="Rate ₹"
-                value={rateUnitPrice}
-                onChange={e => setRateUnitPrice(e.target.value)}
-                className="hd-input w-full text-xs"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Unit (per visit / per hour)"
-                value={rateUnit}
-                onChange={e => setRateUnit(e.target.value)}
-                className="hd-input w-full text-xs"
-              />
+              <Field label="Item name (e.g. Standard Visit)" required>
+                <input
+                  type="text"
+                  placeholder="Item name (e.g. Standard Visit)"
+                  value={rateName}
+                  onChange={e => setRateName(e.target.value)}
+                  className="hd-input w-full text-xs"
+                />
+              </Field>
+              <Field label="Line type" required>
+                <select value={rateLineType} onChange={e => setRateLineType(e.target.value)} className="hd-select w-full text-xs">
+                  <option value="Visit charge">Visit charge</option>
+                  <option value="Special service">Special service</option>
+                  <option value="Labour">Labour</option>
+                  <option value="Travel">Travel</option>
+                  <option value="Transportation">Transportation</option>
+                  <option value="Material">Material</option>
+                  <option value="Additional visit">Additional visit</option>
+                  <option value="Discount">Discount</option>
+                </select>
+              </Field>
+              <Field label="Rate ₹" required>
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="Rate ₹"
+                  value={rateUnitPrice}
+                  onChange={e => setRateUnitPrice(e.target.value)}
+                  className="hd-input w-full text-xs"
+                />
+              </Field>
+              <Field label="Unit (per visit / per hour)" required>
+                <input
+                  type="text"
+                  placeholder="Unit (per visit / per hour)"
+                  value={rateUnit}
+                  onChange={e => setRateUnit(e.target.value)}
+                  className="hd-input w-full text-xs"
+                />
+              </Field>
               <button type="submit" className="hd-btn hd-btn-primary w-full text-xs">Add Rate Item</button>
             </div>
           </form>
@@ -923,14 +929,16 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               <button type="button" className="text-xs text-[var(--text-secondary)]" onClick={() => setCreateOpen(false)}>Close</button>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              <select value={newCallType} onChange={e => setNewCallType(e.target.value)} className="hd-select text-xs">
-                <option value="Complaint">Complaint (Ticket Required)</option>
-                <option value="AMC Visit">AMC Visit</option>
-                <option value="Warranty">Warranty</option>
-                <option value="Installation">Installation</option>
-                <option value="Inspection">Inspection</option>
-                <option value="Preventive Maintenance">Preventive Maintenance</option>
-              </select>
+              <Field label="Call type" required>
+                <select value={newCallType} onChange={e => setNewCallType(e.target.value)} className="hd-select text-xs">
+                  <option value="Complaint">Complaint (Ticket Required)</option>
+                  <option value="AMC Visit">AMC Visit</option>
+                  <option value="Warranty">Warranty</option>
+                  <option value="Installation">Installation</option>
+                  <option value="Inspection">Inspection</option>
+                  <option value="Preventive Maintenance">Preventive Maintenance</option>
+                </select>
+              </Field>
               <select value={newPriority} onChange={e => setNewPriority(e.target.value)} className="hd-select text-xs">
                 <option value="P1">P1</option>
                 <option value="P2">P2</option>
@@ -939,30 +947,36 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               </select>
             </div>
             {newCallType === 'Complaint' && (
-              <select value={newTicketId} onChange={e => setNewTicketId(e.target.value)} required className="hd-select w-full text-xs">
-                <option value="">Select Open Native Ticket...</option>
-                {(nativeTicketsQuery.data?.rows ?? [])
-                  .filter(t => t.localStatus !== 'Closed' && t.localStatus !== 'Cancelled')
-                  .map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.ticketNumber} — {t.summary} ({t.localStatus})
-                    </option>
-                  ))}
-              </select>
+              <Field label="Native ticket" required>
+                <select value={newTicketId} onChange={e => setNewTicketId(e.target.value)} className="hd-select w-full text-xs">
+                  <option value="">Select Open Native Ticket...</option>
+                  {(nativeTicketsQuery.data?.rows ?? [])
+                    .filter(t => t.localStatus !== 'Closed' && t.localStatus !== 'Cancelled')
+                    .map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.ticketNumber} — {t.summary} ({t.localStatus})
+                      </option>
+                    ))}
+                </select>
+              </Field>
             )}
             <div className="grid gap-2 sm:grid-cols-2">
-              <select value={newCustomerId} onChange={e => { setNewCustomerId(e.target.value); setNewSiteId(''); }} className="hd-select text-xs">
-                <option value="">Select Customer...</option>
-                {(customersQuery.data?.rows ?? []).map(c => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-              <select value={newSiteId} onChange={e => setNewSiteId(e.target.value)} className="hd-select text-xs">
-                <option value="">Select Site...</option>
-                {(sitesQuery.data?.rows ?? []).map(s => (
-                  <option key={s.id} value={s.id}>{s.siteCode} — {s.siteName}</option>
-                ))}
-              </select>
+              <Field label="Customer" required={!selectedTicket?.customerId}>
+                <select value={newCustomerId} onChange={e => { setNewCustomerId(e.target.value); setNewSiteId(''); }} className="hd-select text-xs">
+                  <option value="">Select Customer...</option>
+                  {(customersQuery.data?.rows ?? []).map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Site" required={!selectedTicket?.serviceSiteId}>
+                <select value={newSiteId} onChange={e => setNewSiteId(e.target.value)} className="hd-select text-xs">
+                  <option value="">Select Site...</option>
+                  {(sitesQuery.data?.rows ?? []).map(s => (
+                    <option key={s.id} value={s.id}>{s.siteCode} — {s.siteName}</option>
+                  ))}
+                </select>
+              </Field>
             </div>
             <div className="grid gap-2 sm:grid-cols-3">
               <select value={newCategoryId} onChange={e => setNewCategoryId(e.target.value)} className="hd-select text-xs">
@@ -971,26 +985,31 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
               </select>
-              <select value={newCoverage} onChange={e => setNewCoverage(e.target.value)} className="hd-select text-xs">
-                <option value="Warranty">Warranty</option>
-                <option value="AMC">AMC</option>
-                <option value="Chargeable">Chargeable</option>
-              </select>
-              <select value={newChargeType} onChange={e => setNewChargeType(e.target.value)} className="hd-select text-xs">
-                <option value="Free (Warranty)">Free (Warranty)</option>
-                <option value="Free (AMC)">Free (AMC)</option>
-                <option value="Visit charge">Visit charge</option>
-                <option value="Quoted">Quoted</option>
-              </select>
+              <Field label="Coverage" required>
+                <select value={newCoverage} onChange={e => setNewCoverage(e.target.value)} className="hd-select text-xs">
+                  <option value="Warranty">Warranty</option>
+                  <option value="AMC">AMC</option>
+                  <option value="Chargeable">Chargeable</option>
+                </select>
+              </Field>
+              <Field label="Charge type" required>
+                <select value={newChargeType} onChange={e => setNewChargeType(e.target.value)} className="hd-select text-xs">
+                  <option value="Free (Warranty)">Free (Warranty)</option>
+                  <option value="Free (AMC)">Free (AMC)</option>
+                  <option value="Visit charge">Visit charge</option>
+                  <option value="Quoted">Quoted</option>
+                </select>
+              </Field>
             </div>
-            <input
-              type="text"
-              required
-              placeholder="Subject"
-              value={newSubject}
-              onChange={e => setNewSubject(e.target.value)}
-              className="hd-input w-full text-xs"
-            />
+            <Field label="Subject" required>
+              <input
+                type="text"
+                placeholder="Subject"
+                value={newSubject}
+                onChange={e => setNewSubject(e.target.value)}
+                className="hd-input w-full text-xs"
+              />
+            </Field>
             <textarea
               placeholder="Work scope / notes"
               value={newDescription}
@@ -1057,16 +1076,18 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   <MetricCard label="Approval" value={activeCall.approvalStatus} />
                 </div>
                 <div className="space-y-2">
-                  <label className="block font-medium">Work Done Notes (required to complete)</label>
-                  <textarea value={workDoneInput} onChange={e => setWorkDoneInput(e.target.value)} className="hd-input w-full text-xs" rows={2} />
+                  <FormLabel htmlFor="call-work-done" required={(CALL_TRANSITIONS[activeCall.status] ?? []).includes('Completed')}>
+                    Work Done Notes (required to complete)
+                  </FormLabel>
+                  <textarea id="call-work-done" value={workDoneInput} onChange={e => setWorkDoneInput(e.target.value)} className="hd-input w-full text-xs" rows={2} />
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div>
-                      <label className="block font-medium">Actual Charge (₹)</label>
-                      <input type="number" step="0.01" value={actualChargeInput} onChange={e => setActualChargeInput(e.target.value)} className="hd-input w-full text-xs" />
+                      <FormLabel htmlFor="call-actual-charge">Actual Charge (₹)</FormLabel>
+                      <input id="call-actual-charge" type="number" step="0.01" value={actualChargeInput} onChange={e => setActualChargeInput(e.target.value)} className="hd-input w-full text-xs" />
                     </div>
                     <div>
-                      <label className="block font-medium">Cancel Reason</label>
-                      <input type="text" value={cancelReasonInput} onChange={e => setCancelReasonInput(e.target.value)} className="hd-input w-full text-xs" />
+                      <FormLabel htmlFor="call-cancel-reason">Cancel Reason</FormLabel>
+                      <input id="call-cancel-reason" type="text" value={cancelReasonInput} onChange={e => setCancelReasonInput(e.target.value)} className="hd-input w-full text-xs" />
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -1126,7 +1147,9 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   </div>
                 )}
                 <div className="grid gap-2 sm:grid-cols-3">
-                  <input type="date" value={assignDate} onChange={e => setAssignDate(e.target.value)} className="hd-input text-xs" />
+                  <Field label="Scheduled date" required>
+                    <input type="date" value={assignDate} onChange={e => setAssignDate(e.target.value)} className="hd-input text-xs" />
+                  </Field>
                   <input type="time" value={assignFrom} onChange={e => setAssignFrom(e.target.value)} className="hd-input text-xs" />
                   <input type="time" value={assignTo} onChange={e => setAssignTo(e.target.value)} className="hd-input text-xs" />
                 </div>
@@ -1135,7 +1158,9 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   <span>Allow Overbook (requires reason)</span>
                 </label>
                 {allowOverbook && (
-                  <input type="text" required placeholder="Overbook reason" value={overbookReason} onChange={e => setOverbookReason(e.target.value)} className="hd-input w-full text-xs" />
+                  <Field label="Overbook reason" required>
+                    <input type="text" placeholder="Overbook reason" value={overbookReason} onChange={e => setOverbookReason(e.target.value)} className="hd-input w-full text-xs" />
+                  </Field>
                 )}
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={confirmSlotClash} onChange={e => setConfirmSlotClash(e.target.checked)} />
@@ -1183,28 +1208,30 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                         }}
                         className="hd-input text-xs"
                       />
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={line.qty}
-                        onChange={e => {
-                          const next = [...chargeLinesEdit];
-                          next[idx] = { ...line, qty: e.target.value };
-                          setChargeLinesEdit(next);
-                        }}
-                        className="hd-input text-xs"
-                      />
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={line.rate}
-                        onChange={e => {
-                          const next = [...chargeLinesEdit];
-                          next[idx] = { ...line, rate: e.target.value };
-                          setChargeLinesEdit(next);
-                        }}
-                        className="hd-input text-xs"
-                      />
+                      <Field label="Quantity" required>
+                        <input type="number"
+                          step="0.01"
+                          value={line.qty}
+                          onChange={e => {
+                            const next = [...chargeLinesEdit];
+                            next[idx] = { ...line, qty: e.target.value };
+                            setChargeLinesEdit(next);
+                          }}
+                          className="hd-input text-xs"
+                        />
+                      </Field>
+                      <Field label="Rate" required>
+                        <input type="number"
+                          step="0.01"
+                          value={line.rate}
+                          onChange={e => {
+                            const next = [...chargeLinesEdit];
+                            next[idx] = { ...line, rate: e.target.value };
+                            setChargeLinesEdit(next);
+                          }}
+                          className="hd-input text-xs"
+                        />
+                      </Field>
                       <button
                         type="button"
                         className="hd-btn text-xs"
@@ -1230,14 +1257,18 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                 <div className="border-t border-[var(--border)] pt-3 space-y-2">
                   <div className="font-semibold">Customer / Manager Approval</div>
                   <div className="grid gap-2 sm:grid-cols-3">
-                    <input type="text" placeholder="Approved by name" value={approvedByInput} onChange={e => setApprovedByInput(e.target.value)} className="hd-input text-xs" />
-                    <select value={approvalMethodInput} onChange={e => setApprovalMethodInput(e.target.value)} className="hd-select text-xs">
-                      <option value="Phone">Phone</option>
-                      <option value="WhatsApp">WhatsApp</option>
-                      <option value="Email">Email</option>
-                      <option value="In Person">In Person</option>
-                      <option value="Portal">Portal</option>
-                    </select>
+                    <Field label="Approved by" required>
+                      <input type="text" placeholder="Approved by name" value={approvedByInput} onChange={e => setApprovedByInput(e.target.value)} className="hd-input text-xs" />
+                    </Field>
+                    <Field label="Approval method" required>
+                      <select value={approvalMethodInput} onChange={e => setApprovalMethodInput(e.target.value)} className="hd-select text-xs">
+                        <option value="Phone">Phone</option>
+                        <option value="WhatsApp">WhatsApp</option>
+                        <option value="Email">Email</option>
+                        <option value="In Person">In Person</option>
+                        <option value="Portal">Portal</option>
+                      </select>
+                    </Field>
                     <input type="text" placeholder="Approval note" value={approvalNoteInput} onChange={e => setApprovalNoteInput(e.target.value)} className="hd-input text-xs" />
                   </div>
                   <div className="flex gap-2">
@@ -1256,7 +1287,9 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                     <option value="Invoiced">Invoiced</option>
                     <option value="Not billable">Not billable</option>
                   </select>
-                  <input type="text" placeholder="Invoice Ref (e.g. INV-2026-001)" value={invoiceRefInput} onChange={e => setInvoiceRefInput(e.target.value)} className="hd-input text-xs" />
+                  <Field label="Invoice reference" required={invoiceStatusInput === 'Invoiced'}>
+                    <input type="text" placeholder="Invoice Ref (e.g. INV-2026-001)" value={invoiceRefInput} onChange={e => setInvoiceRefInput(e.target.value)} className="hd-input text-xs" />
+                  </Field>
                   <select value={paymentStatusInput} onChange={e => setPaymentStatusInput(e.target.value)} className="hd-select text-xs">
                     <option value="Unpaid">Unpaid</option>
                     <option value="Part paid">Part paid</option>

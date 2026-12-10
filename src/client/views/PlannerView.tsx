@@ -1,3 +1,4 @@
+import { Field } from '../components/ui/Primitives.tsx';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiDownloadBlob, apiFetch, todayIstDate } from '../lib/api.ts';
@@ -179,13 +180,14 @@ export function PlannerView() {
           <form onSubmit={handleAddPlan} className="hd-card p-4 space-y-3">
             <h2 className="text-xs font-semibold uppercase text-[var(--text-secondary)]">Add Planned Visit</h2>
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-4">
-              <input
-                type="text"
-                className="hd-input md:col-span-2"
-                placeholder="Visit summary *"
-                value={summary}
-                onChange={e => setSummary(e.target.value)}
-              />
+              <Field label="Visit summary" required>
+                <input type="text"
+                  className="hd-input md:col-span-2"
+                  placeholder="Visit summary"
+                  value={summary}
+                  onChange={e => setSummary(e.target.value)}
+                />
+              </Field>
               <select
                 aria-label="Plan company"
                 className="hd-select"

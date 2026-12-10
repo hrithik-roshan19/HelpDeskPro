@@ -1,3 +1,4 @@
+import { RequiredIndicator } from '../components/ui/Primitives.tsx';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiDownloadBlob, apiFetch, todayIstDate } from '../lib/api.ts';
@@ -443,10 +444,10 @@ export function NewCallView(props: {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="nc-company" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Company *
+                  Company <RequiredIndicator />
                 </label>
                 <select
-                  id="nc-company"
+                  id="nc-company" required aria-required="true"
                   className="hd-select"
                   value={companyId}
                   onChange={e => handleCompanySelect(e.target.value)}
@@ -483,10 +484,10 @@ export function NewCallView(props: {
 
               <div>
                 <label htmlFor="nc-contact" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Contact Person *
+                  Contact Person <RequiredIndicator />
                 </label>
                 <select
-                  id="nc-contact"
+                  id="nc-contact" required aria-required="true"
                   className="hd-select"
                   value={contactId}
                   onChange={e => handleContactSelect(e.target.value)}
@@ -550,10 +551,10 @@ export function NewCallView(props: {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label htmlFor="nc-service" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Service Type *
+                  Service Type <RequiredIndicator />
                 </label>
                 <select
-                  id="nc-service"
+                  id="nc-service" required aria-required="true"
                   className="hd-select"
                   value={serviceId}
                   onChange={e => handleServiceSelect(e.target.value)}
@@ -764,7 +765,7 @@ export function NewCallView(props: {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label htmlFor="nc-summary" className="text-[11px] font-medium text-[var(--text-secondary)]">
-                  Ticket Summary *
+                  Ticket Summary {!problemDesc.trim() && <RequiredIndicator />}
                 </label>
                 {manualSummary && (
                   <button
@@ -777,7 +778,7 @@ export function NewCallView(props: {
                 )}
               </div>
               <textarea
-                id="nc-summary"
+                id="nc-summary" required={!problemDesc.trim()} aria-required={!problemDesc.trim()}
                 className="hd-textarea min-h-[82px]"
                 value={summary}
                 onChange={e => {

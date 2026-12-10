@@ -1,3 +1,4 @@
+import { Field } from '../components/ui/Primitives.tsx';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '../lib/api.ts';
@@ -101,13 +102,14 @@ export function AmcView() {
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
-          <input
-            type="text"
-            className="hd-input"
-            placeholder="Company name *"
-            value={companyName}
-            onChange={e => setCompanyName(e.target.value)}
-          />
+          <Field label="Company name" required={!companyId}>
+            <input type="text"
+              className="hd-input"
+              placeholder="Company name"
+              value={companyName}
+              onChange={e => setCompanyName(e.target.value)}
+            />
+          </Field>
           <input
             type="text"
             className="hd-input"
@@ -117,8 +119,12 @@ export function AmcView() {
           />
         </div>
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-5">
-          <input type="date" aria-label="Start date" className="hd-input" value={startDate} onChange={e => setStartDate(e.target.value)} />
-          <input type="date" aria-label="End date" className="hd-input" value={endDate} onChange={e => setEndDate(e.target.value)} />
+          <Field label="Start date" required>
+            <input type="date" aria-label="Start date" className="hd-input" value={startDate} onChange={e => setStartDate(e.target.value)} />
+          </Field>
+          <Field label="End date" required>
+            <input type="date" aria-label="End date" className="hd-input" value={endDate} onChange={e => setEndDate(e.target.value)} />
+          </Field>
           <input
             type="text"
             className="hd-input md:col-span-2"

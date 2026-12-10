@@ -13,7 +13,7 @@ export function createConfigMastersRouter(deps: {
   const router = express.Router();
   const { prisma, authenticate } = deps;
 
-  // â”€â”€ Service Zones â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Service Zones ──
   router.get('/api/service-zones', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -92,7 +92,7 @@ export function createConfigMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Ticket Categories (Hierarchical, Circular-Protected) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Ticket Categories (Hierarchical, Circular-Protected) ──
   router.get('/api/ticket-categories', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -238,7 +238,7 @@ export function createConfigMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ SLA Policies â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── SLA Policies ──
   router.get('/api/sla-policies', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -328,7 +328,7 @@ export function createConfigMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Business Hours & Holidays â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Business Hours & Holidays ──
   router.get('/api/business-hours', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -377,7 +377,7 @@ export function createConfigMastersRouter(deps: {
     }
   });
 
-  // â”€â”€ Diagnostic Questions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Diagnostic Questions ──
   router.get('/api/diagnostic-questions', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);

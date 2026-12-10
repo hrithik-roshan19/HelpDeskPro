@@ -1,3 +1,4 @@
+import { Field, formatInr } from './ui/Primitives.tsx';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiDownloadBlob, apiFetch, todayIstDate } from '../lib/api.ts';
@@ -292,13 +293,15 @@ export function TicketDetailModal(props: {
                   <option value="cancelled">Cancelled</option>
                   <option value="closed">Closed</option>
                 </select>
-                <input
-                  type="text"
-                  className="hd-input text-xs"
-                  value={statusNote}
-                  onChange={e => setStatusNote(e.target.value)}
-                  placeholder="Note (required >= 10 chars when closing without feedback)"
-                />
+                <Field label="Status note" required={nextStatus === 'closed' && !detail.feedback?.submitted_at}>
+                  <input
+                    type="text"
+                    className="hd-input text-xs"
+                    value={statusNote}
+                    onChange={e => setStatusNote(e.target.value)}
+                    placeholder="Note (required >= 10 chars when closing without feedback)"
+                  />
+                </Field>
                 <button type="button" onClick={handleStatusChange} className="hd-btn hd-btn-primary w-full text-xs">
                   Save Status
                 </button>
@@ -306,19 +309,21 @@ export function TicketDetailModal(props: {
 
               <div className="hd-card p-3.5 space-y-2.5">
                 <h3 className="text-xs font-semibold uppercase text-[var(--text-secondary)]">Engineer Assignment</h3>
-                <select
-                  aria-label="Assign engineer"
-                  className="hd-select text-xs"
-                  value={assignEng}
-                  onChange={e => setAssignEng(e.target.value)}
-                >
-                  <option value="">Select engineer</option>
-                  {(agentsQuery.data ?? []).map(a => (
-                    <option key={a.name} value={a.name}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
+                <Field label="Engineer" required>
+                  <select
+                    aria-label="Assign engineer"
+                    className="hd-select text-xs"
+                    value={assignEng}
+                    onChange={e => setAssignEng(e.target.value)}
+                  >
+                    <option value="">Select engineer</option>
+                    {(agentsQuery.data ?? []).map(a => (
+                      <option key={a.name} value={a.name}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
                 <div className="grid grid-cols-3 gap-1.5">
                   <input type="date" className="hd-input text-xs" value={assignDate} onChange={e => setAssignDate(e.target.value)} />
                   <input type="time" className="hd-input text-xs" value={assignFrom} onChange={e => setAssignFrom(e.target.value)} />
@@ -339,33 +344,39 @@ export function TicketDetailModal(props: {
                 <h3 className="text-xs font-semibold uppercase text-[var(--text-secondary)]">
                   Log Visit ({detail.visits.length})
                 </h3>
-                <select
-                  aria-label="Visit outcome"
-                  className="hd-select text-xs"
-                  value={visitOutcome}
-                  onChange={e => setVisitOutcome(e.target.value as 'completed' | 'partial' | 'not_started' | 'cancelled')}
-                >
-                  <option value="completed">Completed</option>
-                  <option value="partial">Partial (Opens Blocker)</option>
-                  <option value="not_started">Could Not Start (Opens Blocker)</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-                {(visitOutcome === 'partial' || visitOutcome === 'not_started') && (
-                  <select className="hd-select text-xs" value={visitReason} onChange={e => setVisitReason(e.target.value)}>
-                    <option value="power_unavailable">Power unavailable</option>
-                    <option value="material_unavailable">Material / parts unavailable</option>
-                    <option value="contact_absent">Contact absent</option>
-                    <option value="access_denied">Access denied</option>
-                    <option value="customer_postponed">Customer postponed</option>
-                    <option value="other">Other</option>
+                <Field label="Visit outcome" required>
+                  <select
+                    aria-label="Visit outcome"
+                    className="hd-select text-xs"
+                    value={visitOutcome}
+                    onChange={e => setVisitOutcome(e.target.value as 'completed' | 'partial' | 'not_started' | 'cancelled')}
+                  >
+                    <option value="completed">Completed</option>
+                    <option value="partial">Partial (Opens Blocker)</option>
+                    <option value="not_started">Could Not Start (Opens Blocker)</option>
+                    <option value="cancelled">Cancelled</option>
                   </select>
+                </Field>
+                {(visitOutcome === 'partial' || visitOutcome === 'not_started') && (
+                  <Field label="Reason" required>
+                    <select className="hd-select text-xs" value={visitReason} onChange={e => setVisitReason(e.target.value)}>
+                      <option value="power_unavailable">Power unavailable</option>
+                      <option value="material_unavailable">Material / parts unavailable</option>
+                      <option value="contact_absent">Contact absent</option>
+                      <option value="access_denied">Access denied</option>
+                      <option value="customer_postponed">Customer postponed</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </Field>
                 )}
-                <textarea
-                  className="hd-textarea text-xs min-h-[54px]"
-                  value={visitNotes}
-                  onChange={e => setVisitNotes(e.target.value)}
-                  placeholder="Visit notes (>= 8 chars required for partial/blocked)..."
-                />
+                <Field label="Visit notes" required={visitOutcome === 'partial' || visitOutcome === 'not_started'}>
+                  <textarea
+                    className="hd-textarea text-xs min-h-[54px]"
+                    value={visitNotes}
+                    onChange={e => setVisitNotes(e.target.value)}
+                    placeholder="Visit notes (at least 5 characters for partial or blocked visits)"
+                  />
+                </Field>
                 <button type="button" onClick={handleVisitLog} className="hd-btn hd-btn-primary w-full text-xs">
                   Record Visit
                 </button>
@@ -464,15 +475,15 @@ export function TicketDetailModal(props: {
                   <div className="rounded-lg bg-[var(--bg-secondary)] p-2.5 text-xs space-y-1">
                     <div className="flex justify-between">
                       <span>Subtotal</span>
-                      <span className="mono">{chargesQuery.data.totals.sub_total}</span>
+                      <span className="mono">{formatInr(chargesQuery.data.totals.sub_total)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Tax</span>
-                      <span className="mono">{chargesQuery.data.totals.tax_amount}</span>
+                      <span className="mono">{formatInr(chargesQuery.data.totals.tax_amount)}</span>
                     </div>
                     <div className="flex justify-between font-semibold border-t border-[var(--border)] pt-1">
                       <span>Grand Total</span>
-                      <span className="mono">{chargesQuery.data.totals.grand_total}</span>
+                      <span className="mono">{formatInr(chargesQuery.data.totals.grand_total)}</span>
                     </div>
                   </div>
                 )}

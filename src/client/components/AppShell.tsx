@@ -135,6 +135,27 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'my-jobs': 'My Jobs & Notifications',
 };
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'Administrator',
+  administrator: 'Administrator',
+  branch_head: 'Branch Head',
+  service_coordinator: 'Service Coordinator',
+  back_office: 'Back Office',
+  engineer: 'Engineer',
+  viewer: 'Viewer',
+};
+
+function formatRoleLabel(role?: string | null): string {
+  if (!role) return 'User';
+  const normalized = role.trim().toLowerCase();
+  if (ROLE_LABELS[normalized]) return ROLE_LABELS[normalized];
+  return normalized
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map(w => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
 export function AppShell(props: {
   activeView: NavViewId;
   onSelectView: (view: NavViewId, ticketId?: string) => void;
@@ -267,26 +288,7 @@ export function AppShell(props: {
             </div>
           </div>
 
-          {user && user.grants.length > 0 && (
-            <div className="mt-2.5">
-              <label className="block text-[10px] uppercase tracking-wider text-[var(--text-secondary)] mb-1">
-                Active Branch
-              </label>
-              <select
-                aria-label="Active Branch"
-                className="hd-select text-xs"
-                value={activeBranch?.branchId ?? ''}
-                onChange={e => setBranchId(e.target.value)}
-              >
-                {user.grants.map(g => (
-                  <option key={g.branchId} value={g.branchId}>
-                    {g.branchCode}
-                    {g.branchName ? ` — ${g.branchName}` : ''} ({g.roleCode ?? g.role ?? 'user'})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+
         </div>
 
         <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2.5 space-y-2 hd-sidebar-scroll">
@@ -364,30 +366,57 @@ export function AppShell(props: {
         </nav>
 
         <div className="flex-shrink-0 border-t border-[var(--border)] bg-[var(--bg-primary)] px-3.5 py-3 text-[11px] space-y-1.5">
-          <div className="flex justify-between">
-            <span className="text-[var(--text-secondary)]">Open tickets</span>
-            <span className="font-semibold">{props.badges.openTickets ?? 0}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-[var(--text-secondary)]">Today&apos;s calls</span>
-            <span className="font-semibold">{props.badges.todayCalls ?? 0}</span>
-          </div>
-          <div className="flex items-center gap-2 pt-2 border-t border-[var(--border)]">
-            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-white" aria-hidden="true">
-              {(user?.fullName ?? user?.login ?? 'U').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium text-[var(--text-primary)]">{user?.fullName || user?.login}</div>
-              <div className="truncate text-[10px] text-[var(--text-secondary)]">{activeBranch?.roleCode ?? activeBranch?.role ?? 'User'}</div>
-            </div>
-            <button
-              type="button"
-              onClick={logout}
-              className="text-[11px] font-medium text-[var(--text-danger)] hover:underline"
+          {!collapsed && (
+            <>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-secondary)]">Open tickets</span>
+                <span className="font-semibold">{props.badges.openTickets ?? 0}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-secondary)]">Today&apos;s calls</span>
+                <span className="font-semibold">{props.badges.todayCalls ?? 0}</span>
+              </div>
+            </>
+          )}
+          <details className="relative">
+            <summary
+              aria-label="Account menu"
+              title={user?.fullName || user?.login || 'Account menu'}
+              className={`flex cursor-pointer list-none items-center gap-2 ${collapsed ? 'justify-center' : ''}`}
             >
-              Sign out
-            </button>
-          </div>
+              <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-white" aria-hidden="true">
+                {(user?.fullName ?? user?.login ?? 'U').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}
+              </div>
+              {!collapsed && (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-[var(--text-primary)]">{user?.fullName || user?.login}</div>
+                    <div className="truncate text-[10px] text-[var(--text-secondary)]">{formatRoleLabel(activeBranch?.roleCode ?? activeBranch?.role)}</div>
+                  </div>
+                  <svg className="h-3 w-3 shrink-0" aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="m2 8 4-4 4 4" /></svg>
+                </>
+              )}
+            </summary>
+            <div className="absolute bottom-full left-0 mb-2 min-w-[160px] rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-1.5 shadow-[var(--shadow-md)] space-y-1">
+              <button
+                type="button"
+                onClick={e => {
+                  (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+                  selectAndClose('settings');
+                }}
+                className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+              >
+                Account settings
+              </button>
+              <button
+                type="button"
+                onClick={logout}
+                className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-danger)] hover:bg-[var(--bg-danger)]"
+              >
+                Sign out
+              </button>
+            </div>
+          </details>
         </div>
       </aside>
 
@@ -414,6 +443,17 @@ export function AppShell(props: {
             )}
           </div>
 
+          {user && user.grants.length > 0 && (
+            <label className="flex items-center gap-1.5 text-xs">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M3 21h18M5 21V4h11v17M16 10h4v11M8 8h2m2 0h1m-5 4h2m2 0h1m-5 4h2" />
+              </svg>
+              <select aria-label="Active Branch" className="hd-select max-w-40 text-xs"
+                value={activeBranch?.branchId ?? ''} onChange={e => setBranchId(e.target.value)}>
+                {user.grants.map(g => <option key={g.branchId} value={g.branchId}>{g.branchName || g.branchCode}</option>)}
+              </select>
+            </label>
+          )}
           <div className="flex items-center gap-2 relative">
             <button
               type="button"

@@ -163,7 +163,7 @@ export function SlaAndBusinessHoursView() {
                 <td className="py-2 pr-3 mono font-semibold">{s.priority}</td>
                 <td className="py-2 pr-3 mono">{s.responseHrs}h</td>
                 <td className="py-2 pr-3 mono">{s.resolutionHrs}h</td>
-                <td className="py-2 pr-3">{s.businessHoursOnly ? 'Business Hours (IST)' : '24Ã—7 Configurable'}</td>
+                <td className="py-2 pr-3">{s.businessHoursOnly ? 'Business Hours (IST)' : '24×7 Configurable'}</td>
                 <td className="py-2 mono">{s.l1ThresholdPct}% / {s.l2ThresholdPct}%</td>
               </tr>
             ))}

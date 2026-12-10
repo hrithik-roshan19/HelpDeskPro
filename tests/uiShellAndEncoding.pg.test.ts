@@ -28,7 +28,7 @@ test(
   async () => {
     const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
     const attachDir = mkdtempSync(join(tmpdir(), 'hd-uishell-'));
-    const shotDir = resolve('reports/ui-polish/screenshots');
+    const shotDir = resolve('reports/ui-polish/screenshots', process.env.UI_CAPTURE_STAGE ?? 'after');
     mkdirSync(shotDir, { recursive: true });
     let server: import('node:http').Server | null = null;
     let browser: import('@playwright/test').Browser | null = null;
@@ -41,6 +41,7 @@ test(
         await tx.tenant.create({ data: { id: 1n, code: 't-ui' } });
         await tx.branch.create({ data: { id: 1n, tenantId: 1n, code: 'DHN' } });
 
+        await tx.branch.create({ data: { id: 2n, tenantId: 1n, code: 'BLR' } });
         const adminRole = await tx.role.create({ data: { code: 'administrator' } });
         const engRole = await tx.role.create({ data: { code: 'engineer' } });
         const wild = await tx.permission.create({ data: { code: '*' } });
@@ -61,6 +62,7 @@ test(
         await tx.branchGrant.createMany({
           data: [
             { branchId: 1n, userId: adminUser.id, roleId: adminRole.id },
+            { branchId: 2n, userId: adminUser.id, roleId: adminRole.id },
             { branchId: 1n, userId: engUser.id, roleId: engRole.id },
           ],
         });
@@ -76,6 +78,11 @@ test(
           status: 'Active',
         },
       });
+
+      await prisma.contract.create({ data: {
+        branchId: 1n, kind: 'AMC', companyName: 'Synthetic Co', title: 'Synthetic contract',
+        value: '48000.00', createdAtUtc: new Date(),
+      } });
 
       // Zoho-independent env: no ZOHO_* env vars required
       const env = loadEnv({
@@ -102,10 +109,21 @@ test(
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
       await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      assert.match((await page.request.get(baseUrl)).headers()['content-type'], /charset=utf-8/i);
+      assert.equal(await page.locator('label[for="login-password"] span').evaluate(el => getComputedStyle(el).color), 'rgb(220, 38, 38)');
+      await page.screenshot({ path: join(shotDir, 'login.png') });
       await page.fill('#login-username', 'admin.ui@example.com');
       await page.fill('#login-password', 'Pass#Ui123');
       await page.click('button[type="submit"]');
       await page.waitForSelector('[data-nav-group="Workspace"]');
+
+      const branches = page.getByRole('combobox', { name: 'Active Branch' });
+      assert.deepEqual((await branches.locator('option').allTextContents()).sort(), ['BLR', 'DHN']);
+      await branches.selectOption('2');
+      await branches.selectOption('1');
+      await page.reload();
+      await branches.waitFor();
+      assert.equal(await branches.locator('option:checked').textContent(), 'DHN');
 
       // Verify Customers page encoding & exact "0 sites | 0 assets | 0 AMCs" string
       await page.click('[data-nav="customers"]');
@@ -116,6 +134,10 @@ test(
       for (const navId of ['customers', 'contacts', 'sites', 'assets', 'amc-contracts', 'native-tickets', 'planner', 'native-reports']) {
         await page.click(`[data-nav="${navId}"]`);
         await page.waitForTimeout(150);
+        if (navId === 'amc-contracts') {
+          await page.getByText('₹48,000.00').waitFor();
+          await page.screenshot({ path: join(shotDir, 'amc-contracts.png') });
+        }
         const bodyText = await page.evaluate(() => document.body.innerText);
         assert.equal(MOJIBAKE_RE.test(bodyText), false, `Mojibake detected on ${navId}`);
       }
@@ -161,6 +183,8 @@ test(
       await page.screenshot({ path: join(shotDir, 'sidebar-mobile.png') });
 
       // Role-based section hiding for engineer
+      await page.getByLabel('Account menu').click();
+      await page.waitForSelector('button:has-text("Account settings")');
       await page.click('button:has-text("Sign out")');
       await page.waitForSelector('#login-username');
       await page.fill('#login-username', 'eng.ui@example.com');
@@ -170,6 +194,7 @@ test(
       assert.equal(await page.locator('[data-nav-group="Masters"]').count(), 0);
       assert.equal(await page.locator('[data-nav-group="Workforce"]').count(), 0);
       assert.equal(await page.locator('[data-nav-group="Configuration"]').count(), 0);
+      assert.deepEqual(await branches.locator('option').allTextContents(), ['DHN']);
       await context.close();
     } finally {
       if (browser) await browser.close();

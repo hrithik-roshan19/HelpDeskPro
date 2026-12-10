@@ -145,7 +145,7 @@ test(
 
     // 3. Call Planner + Show/Hide persistence + Convert to Call
     await page.click('[data-nav="planner"]');
-    await page.fill('input[placeholder="Visit summary *"]', 'Inspect core switch');
+    await page.fill('input[placeholder="Visit summary"]', 'Inspect core switch');
     await page.selectOption('select[aria-label="Plan engineer"]', 'Vikram Singh');
     await page.click('button:has-text("Add to Plan")');
     await page.waitForSelector('text=Inspect core switch');
@@ -162,7 +162,11 @@ test(
     await page.click('[data-nav="all-tickets"]');
     await page.click('button:has-text("Open") >> nth=0');
     await page.waitForSelector('h3:has-text("Log Visit")');
+    const visitNotes = page.getByLabel(/Visit notes/);
+    assert.equal(await visitNotes.evaluate(el => (el as HTMLTextAreaElement).required), false);
     await page.selectOption('select[aria-label="Visit outcome"]', 'partial');
+    assert.equal(await visitNotes.evaluate(el => (el as HTMLTextAreaElement).required), true);
+    assert.equal(await visitNotes.locator('..').locator('[aria-hidden="true"]').textContent(), '*');
     await page.fill('textarea[placeholder*="Visit notes"]', 'Power tripped at building wing');
     await page.click('button:has-text("Record Visit")');
     await page.waitForSelector('text=Power tripped at building wing');

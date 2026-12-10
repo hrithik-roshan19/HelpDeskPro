@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, EmptyState, ErrorState, formatInr, MetricCard, PageHeader, Skeleton } from '../components/ui/Primitives.tsx';
+import { Field, Badge, EmptyState, ErrorState, formatInr, MetricCard, PageHeader, Skeleton } from '../components/ui/Primitives.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 
@@ -144,7 +144,9 @@ export function AdminUsersRolesView() {
           <div className="hd-card p-4 space-y-3">
             <h3 className="text-sm font-semibold">Roles ({customRolesQ.data?.items.length ?? 0})</h3>
             <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); createCustomRoleMut.mutate(); }}>
-              <input className="hd-input flex-1 min-w-[140px]" required placeholder="New custom role name" value={newRoleCode} onChange={e => setNewRoleCode(e.target.value)} />
+              <Field label="New custom role name" required>
+                <input className="hd-input flex-1 min-w-[140px]" placeholder="New custom role name" value={newRoleCode} onChange={e => setNewRoleCode(e.target.value)} />
+              </Field>
               <input className="hd-input flex-1 min-w-[140px]" placeholder="Description" value={newRoleDesc} onChange={e => setNewRoleDesc(e.target.value)} />
               <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={createCustomRoleMut.isPending}>Add Role</button>
             </form>
@@ -164,7 +166,9 @@ export function AdminUsersRolesView() {
           <div className="hd-card p-4 space-y-3">
             <h3 className="text-sm font-semibold">Role Profiles ({profilesQ.data?.items.length ?? 0})</h3>
             <form className="space-y-2" onSubmit={e => { e.preventDefault(); createProfileMut.mutate(); }}>
-              <input className="hd-input" required placeholder="Profile name (e.g. Senior Field Lead)" value={profileName} onChange={e => setProfileName(e.target.value)} />
+              <Field label="Profile name (e.g. Senior Field Lead)" required>
+                <input className="hd-input" placeholder="Profile name (e.g. Senior Field Lead)" value={profileName} onChange={e => setProfileName(e.target.value)} />
+              </Field>
               <input className="hd-input" placeholder="Description" value={profileDesc} onChange={e => setProfileDesc(e.target.value)} />
               <div className="flex flex-wrap gap-2 text-xs">
                 {(customRolesQ.data?.items ?? []).filter(r => r.isActive).map(r => (
@@ -276,13 +280,21 @@ export function AdminUsersRolesView() {
 
         <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMut.mutate(); }}>
           <h3 className="text-sm font-semibold">Create User</h3>
-          <input className="hd-input" required placeholder="Full Name *" value={fullName} onChange={e => setFullName(e.target.value)} />
-          <input className="hd-input" type="email" required placeholder="Email Login *" value={login} onChange={e => setLogin(e.target.value)} />
-          <input className="hd-input" type="password" required minLength={8} placeholder="Password (min 8 chars) *" value={password} onChange={e => setPassword(e.target.value)} />
+          <Field label="Full Name" required>
+            <input className="hd-input" placeholder="Full Name" value={fullName} onChange={e => setFullName(e.target.value)} />
+          </Field>
+          <Field label="Email Login" required>
+            <input className="hd-input" type="email" placeholder="Email Login" value={login} onChange={e => setLogin(e.target.value)} />
+          </Field>
+          <Field label="Password (min 8 chars)" required>
+            <input className="hd-input" type="password" minLength={8} placeholder="Password (min 8 chars)" value={password} onChange={e => setPassword(e.target.value)} />
+          </Field>
           <input className="hd-input" pattern="[6-9][0-9]{9}" placeholder="10-digit Mobile" value={mobile} onChange={e => setMobile(e.target.value)} />
-          <select className="hd-select" value={roleCode} onChange={e => setRoleCode(e.target.value)} aria-label="User Role">
-            {['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director'].map(r => <option key={r} value={r}>{r}</option>)}
-          </select>
+          <Field label="Role" required>
+            <select className="hd-select" value={roleCode} onChange={e => setRoleCode(e.target.value)} aria-label="User Role">
+              {['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director'].map(r => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </Field>
           <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMut.isPending}>
             {createMut.isPending ? 'Creating…' : 'Create User'}
           </button>

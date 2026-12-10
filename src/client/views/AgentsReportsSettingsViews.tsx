@@ -1,3 +1,4 @@
+import { Field } from '../components/ui/Primitives.tsx';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiDownloadBlob, apiFetch } from '../lib/api.ts';
@@ -87,7 +88,9 @@ export function AgentsView() {
       </div>
 
       <form onSubmit={handleAdd} className="hd-card grid grid-cols-1 gap-2.5 p-4 md:grid-cols-5">
-        <input type="text" className="hd-input" placeholder="Name *" value={name} onChange={e => setName(e.target.value)} />
+        <Field label="Name" required>
+          <input type="text" className="hd-input" placeholder="Name" value={name} onChange={e => setName(e.target.value)} />
+        </Field>
         <input type="text" className="hd-input" placeholder="Role" value={role} onChange={e => setRole(e.target.value)} />
         <input type="tel" className="hd-input" placeholder="Phone" value={phone} onChange={e => setPhone(e.target.value)} />
         <input type="email" className="hd-input" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
