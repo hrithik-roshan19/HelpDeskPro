@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.ts';
 import { recordAuditEvent } from '../authorize.ts';
 import {
+  cleanErpNextAddress,
   ErpNextClient,
   type ErpNextContactRecord,
   type ErpNextCustomerRecord,
@@ -9,6 +10,25 @@ import {
   type ErpNextHolidayRecord,
   type ErpNextItemRecord,
 } from '../integrations/erpnextClient.ts';
+import { ConflictError } from '../errors.ts';
+
+const activeSyncLocks = new Set<string>();
+
+export function computeOverlapModifiedSince(lastSuccessUtc: Date | null | undefined, overlapMinutes = 5): string | undefined {
+  if (!lastSuccessUtc) return undefined;
+  return new Date(lastSuccessUtc.getTime() - Math.max(0, overlapMinutes) * 60_000).toISOString();
+}
+
+export function acquireErpNextSyncLock(branchId: bigint, stream: string): () => void {
+  const key = `${branchId.toString()}:${stream}`;
+  if (activeSyncLocks.has(key)) {
+    throw new ConflictError(`Synchronization for ${stream} is already running in this branch`);
+  }
+  activeSyncLocks.add(key);
+  return () => activeSyncLocks.delete(key);
+}
+
+export { cleanErpNextAddress };
 
 export type ErpNextStreamName =
   | 'erpnext_customers'

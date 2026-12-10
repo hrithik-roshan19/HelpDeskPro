@@ -36,8 +36,15 @@ export function createConfigMastersRouter(deps: {
         sortOrder: z.coerce.number().int().default(0),
         isActive: z.boolean().default(true),
       }).parse(req.body);
-      const zone = await prisma.serviceZone.create({
-        data: { branchId, ...body, ...createAuditFields(actor.userId) },
+      const zone = await prisma.$transaction(async tx => {
+        const dup = await tx.serviceZone.findFirst({
+          where: { branchId, zoneName: { equals: body.zoneName, mode: 'insensitive' }, isDeleted: false },
+          select: { id: true },
+        });
+        if (dup) throw new ConflictError(`Service zone '${body.zoneName}' already exists`);
+        return tx.serviceZone.create({
+          data: { branchId, ...body, ...createAuditFields(actor.userId) },
+        });
       });
       await recordAuditEvent(prisma, {
         branchId,
@@ -105,13 +112,20 @@ export function createConfigMastersRouter(deps: {
   });
 
   const categorySchema = z.object({
-    name: z.string().trim().min(1).max(128),
+    name: z.string().trim().min(2).max(80),
     parentId: z.coerce.bigint().nullable().optional(),
-    defaultPriority: z.enum(['P1', 'P2', 'P3', 'P4']).default('P3'),
+    defaultPriority: z.enum(['P1', 'P2', 'P3', 'P4']).optional(),
     skillId: z.coerce.bigint().nullable().optional(),
-    estHours: z.coerce.number().min(0).max(500).nullable().optional(),
+    estHours: z.coerce.number().min(0.25).max(200).nullable().optional(),
     isActive: z.boolean().default(true),
   });
+
+  function assertQuarterHour(estHours: number | null | undefined) {
+    if (estHours === null || estHours === undefined) return;
+    if (estHours <= 0 || estHours > 200 || Math.round(estHours * 4) !== estHours * 4) {
+      throw new BadRequestError('estHours must be > 0, <= 200, and in quarter-hour increments (e.g. 1.5, 2.25)');
+    }
+  }
 
   async function assertNoCircularCategoryParent(branchId: bigint, categoryId: bigint, parentId: bigint) {
     if (categoryId === parentId) throw new BadRequestError('Category cannot be its own parent');
@@ -133,18 +147,39 @@ export function createConfigMastersRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const actor = getActor(req);
       const body = categorySchema.parse(req.body);
+      assertQuarterHour(body.estHours);
+
+      let parent: { id: bigint; parentId: bigint | null; defaultPriority: string; skillId: bigint | null; estHours: Prisma.Decimal | null; isActive: boolean } | null = null;
       if (body.parentId) {
-        const parent = await prisma.ticketCategory.findFirst({ where: { id: body.parentId, branchId, isDeleted: false } });
+        parent = await prisma.ticketCategory.findFirst({
+          where: { id: body.parentId, branchId, isDeleted: false },
+          select: { id: true, parentId: true, defaultPriority: true, skillId: true, estHours: true, isActive: true },
+        });
         if (!parent) throw new BadRequestError('Parent category not found in branch');
+        if (parent.parentId !== null) throw new BadRequestError('Only two category levels are allowed (parent must be top-level)');
+        if (body.isActive && !parent.isActive) throw new ConflictError('Cannot create an active subcategory under an inactive parent');
       }
+
+      const dup = await prisma.ticketCategory.findFirst({
+        where: { branchId, parentId: body.parentId ?? null, name: { equals: body.name, mode: 'insensitive' }, isDeleted: false },
+        select: { id: true },
+      });
+      if (dup) throw new ConflictError(`Category '${body.name}' already exists at this level`);
+
+      const defaultPriority = body.defaultPriority ?? (parent?.defaultPriority as 'P1' | 'P2' | 'P3' | 'P4' | undefined) ?? 'P3';
+      const skillId = body.skillId !== undefined ? body.skillId : parent?.skillId ?? null;
+      const estHours = body.estHours !== undefined
+        ? (body.estHours !== null ? body.estHours.toFixed(2) : null)
+        : (parent?.estHours ? parent.estHours.toFixed(2) : null);
+
       const category = await prisma.ticketCategory.create({
         data: {
           branchId,
           name: body.name,
           parentId: body.parentId ?? null,
-          defaultPriority: body.defaultPriority,
-          skillId: body.skillId ?? null,
-          estHours: body.estHours !== null && body.estHours !== undefined ? body.estHours.toFixed(2) : null,
+          defaultPriority,
+          skillId,
+          estHours,
           isActive: body.isActive,
           ...createAuditFields(actor.userId),
         },
@@ -161,22 +196,41 @@ export function createConfigMastersRouter(deps: {
       const id = parseBigIntId(req.params.id, 'categoryId');
       const actor = getActor(req);
       const patch = categorySchema.partial().parse(req.body);
+      assertQuarterHour(patch.estHours);
       const existing = await prisma.ticketCategory.findFirst({ where: { id, branchId, isDeleted: false } });
       if (!existing) throw new NotFoundError('Ticket category not found');
       if (patch.parentId) {
         await assertNoCircularCategoryParent(branchId, id, patch.parentId);
+        const parent = await prisma.ticketCategory.findFirst({ where: { id: patch.parentId, branchId, isDeleted: false } });
+        if (!parent || parent.parentId !== null) throw new BadRequestError('Parent must be a top-level category');
+        const subCount = await prisma.ticketCategory.count({ where: { branchId, parentId: id, isDeleted: false } });
+        if (subCount > 0) throw new ConflictError('A category with subcategories must remain top-level');
       }
-      const updated = await prisma.ticketCategory.update({
-        where: { id },
-        data: {
-          ...(patch.name !== undefined ? { name: patch.name } : {}),
-          ...(patch.parentId !== undefined ? { parentId: patch.parentId } : {}),
-          ...(patch.defaultPriority !== undefined ? { defaultPriority: patch.defaultPriority } : {}),
-          ...(patch.skillId !== undefined ? { skillId: patch.skillId } : {}),
-          ...(patch.estHours !== undefined ? { estHours: patch.estHours !== null ? patch.estHours.toFixed(2) : null } : {}),
-          ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
-          ...updateAuditFields(actor.userId),
-        },
+      const nextParentId = patch.parentId !== undefined ? patch.parentId : existing.parentId;
+      if (patch.isActive === true && nextParentId) {
+        const parent = await prisma.ticketCategory.findFirst({ where: { id: nextParentId, branchId, isDeleted: false } });
+        if (parent && !parent.isActive) throw new ConflictError('Activate the parent category before activating this subcategory');
+      }
+      const updated = await prisma.$transaction(async tx => {
+        const row = await tx.ticketCategory.update({
+          where: { id },
+          data: {
+            ...(patch.name !== undefined ? { name: patch.name } : {}),
+            ...(patch.parentId !== undefined ? { parentId: patch.parentId } : {}),
+            ...(patch.defaultPriority !== undefined ? { defaultPriority: patch.defaultPriority } : {}),
+            ...(patch.skillId !== undefined ? { skillId: patch.skillId } : {}),
+            ...(patch.estHours !== undefined ? { estHours: patch.estHours !== null ? patch.estHours.toFixed(2) : null } : {}),
+            ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+            ...updateAuditFields(actor.userId),
+          },
+        });
+        if (patch.isActive === false && row.parentId === null) {
+          await tx.ticketCategory.updateMany({
+            where: { branchId, parentId: id, isDeleted: false },
+            data: { isActive: false, ...updateAuditFields(actor.userId) },
+          });
+        }
+        return row;
       });
       res.json(serializeJson({ category: updated }));
     } catch (err) {

@@ -19,6 +19,7 @@ export async function apiFetch<T = Record<string, unknown>>(
   ctx: RequestContext,
   path: string,
   init: RequestInit = {},
+  timeoutMs = 15_000,
 ): Promise<T> {
   const headers = new Headers(init.headers ?? {});
   if (ctx.token && !headers.has('Authorization')) {
@@ -31,7 +32,17 @@ export async function apiFetch<T = Record<string, unknown>>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, { ...init, headers });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers, signal: init.signal ?? controller.signal });
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    throw new ApiError(503, isAbort ? 'Request timed out. Please retry.' : 'Backend service unavailable. Please retry.');
+  } finally {
+    clearTimeout(timer);
+  }
   const text = await res.text();
   let json: unknown = null;
   if (text) {

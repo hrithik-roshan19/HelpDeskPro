@@ -609,6 +609,9 @@ model Contract {
   erpnextSalesOrder     String?               @map("erpnext_sales_order") @db.VarChar(191)
   renewalAlertDays      Int                   @default(30) @map("renewal_alert_days")
   documentPath          String?               @map("document_path") @db.Text
+  isDraft               Boolean               @default(false) @map("is_draft")
+  renewedFromId         BigInt?               @map("renewed_from_id")
+  renewedById           BigInt?               @map("renewed_by_id")
   createdBy          BigInt?               @map("created_by")
   createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedBy          BigInt?               @map("updated_by")

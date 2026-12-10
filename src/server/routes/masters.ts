@@ -1,12 +1,30 @@
 import express, { type RequestHandler } from 'express';
+import { isIP } from 'node:net';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { ErpNextClient } from '../integrations/erpnextClient.ts';
+import {
+  activateAmcContract,
+  assertLinkedAssetsStayCovered,
+  assertNoOverlappingAmc,
+  computeAmcStatus,
+  linkMatchingAssetsToAmc,
+  renewAmcContract,
+} from '../services/amcLifecycleService.ts';
 import { normalizeIndianMobile, syncAllErpNextMasters, syncErpNextStream, type ErpNextStreamName } from '../services/erpnextSyncService.ts';
+import { istDateString } from '../utils/calendar.ts';
 import { getActor, parseBigIntId, parsePagination, serializeJson } from '../utils/httpHelpers.ts';
+import {
+  GEOFENCE_RANGE,
+  isValidIndiaCoordinates,
+  isValidIndianPin,
+  isValidMobile,
+  normalizePhone,
+  parseGpsCoordinates,
+} from '../utils/phone.ts';
 import { nextSequenceCode } from '../utils/sequences.ts';
 import { createAuditFields, updateAuditFields } from '../utils/softDelete.ts';
 
@@ -113,6 +131,7 @@ export function createMastersRouter(deps: {
                 { name: { contains: search, mode: 'insensitive' as const } },
                 { erpnextId: { contains: search, mode: 'insensitive' as const } },
                 { gstin: { contains: search, mode: 'insensitive' as const } },
+                { contacts: { some: { isDeleted: false, phone: { contains: normalizePhone(search) || search } } } },
               ],
             }
           : {}),
@@ -246,15 +265,26 @@ export function createMastersRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const actor = getActor(req);
       const body = contactSchema.parse(req.body);
-      const mobile = normalizeIndianMobile(body.phone);
-      const whatsapp = body.whatsapp?.trim() ? normalizeIndianMobile(body.whatsapp) : mobile;
+      const mobile = normalizePhone(body.phone);
+      if (!isValidMobile(mobile)) {
+        throw new BadRequestError('Enter a valid 10-digit Indian mobile number');
+      }
+      const whatsapp = body.whatsapp?.trim() ? normalizePhone(body.whatsapp) : mobile;
+      if (whatsapp && !isValidMobile(whatsapp)) {
+        throw new BadRequestError('Enter a valid 10-digit Indian WhatsApp number');
+      }
 
       const created = await prisma.$transaction(async tx => {
         const cust = await tx.customer.findFirst({ where: { id: body.customerId, branchId, isDeleted: false } });
         if (!cust) throw new BadRequestError('Customer not found in branch');
+        const dupMobile = await tx.contact.findFirst({
+          where: { branchId, customerId: body.customerId, phone: mobile, isDeleted: false },
+          select: { id: true },
+        });
+        if (dupMobile) throw new ConflictError('This customer already has a contact with this mobile number');
         if (body.siteId) {
-          const site = await tx.site.findFirst({ where: { id: body.siteId, branchId, customerId: body.customerId, isDeleted: false } });
-          if (!site) throw new BadRequestError('Site does not belong to customer in this branch');
+          const site = await tx.site.findFirst({ where: { id: body.siteId, branchId, customerId: body.customerId, isDeleted: false, status: 'Active' } });
+          if (!site) throw new BadRequestError('Site must be an Active site belonging to this customer');
         }
         if (body.isPrimary) {
           await tx.contact.updateMany({
@@ -306,8 +336,8 @@ export function createMastersRouter(deps: {
           throw new ForbiddenError('ERPNext-synced contact identity fields are read-only locally');
         }
         if (patch.siteId) {
-          const site = await tx.site.findFirst({ where: { id: patch.siteId, branchId, customerId: existing.customerId, isDeleted: false } });
-          if (!site) throw new BadRequestError('Site does not belong to contact customer');
+          const site = await tx.site.findFirst({ where: { id: patch.siteId, branchId, customerId: existing.customerId, isDeleted: false, status: 'Active' } });
+          if (!site) throw new BadRequestError('Site must be an Active site belonging to contact customer');
         }
         if (patch.isPrimary) {
           await tx.contact.updateMany({
@@ -315,10 +345,21 @@ export function createMastersRouter(deps: {
             data: { isPrimary: false, ...updateAuditFields(actor.userId) },
           });
         }
-        const mobile = patch.phone ? normalizeIndianMobile(patch.phone) : undefined;
+        const mobile = patch.phone ? normalizePhone(patch.phone) : undefined;
+        if (mobile !== undefined) {
+          if (!isValidMobile(mobile)) throw new BadRequestError('Enter a valid 10-digit Indian mobile number');
+          const dupMobile = await tx.contact.findFirst({
+            where: { branchId, customerId: existing.customerId, phone: mobile, isDeleted: false, id: { not: id } },
+            select: { id: true },
+          });
+          if (dupMobile) throw new ConflictError('This customer already has a contact with this mobile number');
+        }
         const whatsapp = patch.whatsapp !== undefined
-          ? (patch.whatsapp ? normalizeIndianMobile(patch.whatsapp) : mobile ?? existing.phone)
+          ? (patch.whatsapp ? normalizePhone(patch.whatsapp) : mobile ?? existing.phone)
           : undefined;
+        if (whatsapp !== undefined && whatsapp && !isValidMobile(whatsapp)) {
+          throw new BadRequestError('Enter a valid 10-digit Indian WhatsApp number');
+        }
         return tx.contact.update({
           where: { id },
           data: {
@@ -346,6 +387,17 @@ export function createMastersRouter(deps: {
       const actor = getActor(req);
       const existing = await prisma.contact.findFirst({ where: { id, branchId, isDeleted: false } });
       if (!existing) throw new NotFoundError('Contact not found');
+      if (existing.isErpnextSynced) {
+        throw new ForbiddenError('ERPNext-synced contacts cannot be deleted locally');
+      }
+      if (existing.isPrimary) {
+        const otherCount = await prisma.contact.count({
+          where: { branchId, customerId: existing.customerId, isDeleted: false, id: { not: id } },
+        });
+        if (otherCount > 0) {
+          throw new ConflictError('Cannot remove the primary contact while other contacts exist; assign another primary contact first');
+        }
+      }
       await prisma.contact.update({
         where: { id },
         data: { isDeleted: true, isPrimary: false, ...updateAuditFields(actor.userId) },
@@ -370,11 +422,12 @@ export function createMastersRouter(deps: {
     address: z.string().trim().min(1).max(1000),
     city: z.string().trim().min(1).max(191),
     state: z.string().trim().min(1).max(191),
-    zipCode: z.string().trim().regex(/^\d{6}$/, 'PIN code must be 6 digits'),
+    zipCode: z.string().trim().refine(v => isValidIndianPin(v), 'Enter a valid 6-digit Indian PIN code (not starting with 0)'),
     zone: z.string().trim().min(1).max(64),
+    gpsPaste: z.string().trim().optional(),
     latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
     longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
-    geofenceM: z.coerce.number().int().min(10).max(50000).default(200),
+    geofenceM: z.coerce.number().int().min(GEOFENCE_RANGE[0]).max(GEOFENCE_RANGE[1]).default(200),
     siteContact: z.string().trim().max(191).nullable().optional(),
     accessInstructions: z.string().trim().max(1000).nullable().optional(),
     status: z.enum(['Active', 'Inactive']).default('Active'),
@@ -421,10 +474,21 @@ export function createMastersRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const actor = getActor(req);
       const body = siteSchema.parse(req.body);
+      const parsedGps = body.gpsPaste ? parseGpsCoordinates(body.gpsPaste) : null;
+      const lat = parsedGps?.lat ?? body.latitude ?? null;
+      const lng = parsedGps?.lng ?? body.longitude ?? null;
+      if ((lat !== null || lng !== null) && (lat === null || lng === null || !isValidIndiaCoordinates(lat, lng))) {
+        throw new BadRequestError('Coordinates must be valid GPS points inside India (lat 6..38, lng 68..98)');
+      }
 
       const site = await prisma.$transaction(async tx => {
         const cust = await tx.customer.findFirst({ where: { id: body.customerId, branchId, isDeleted: false } });
         if (!cust) throw new BadRequestError('Customer not found in branch');
+        const dupSite = await tx.site.findFirst({
+          where: { branchId, customerId: body.customerId, siteName: { equals: body.siteName, mode: 'insensitive' }, isDeleted: false },
+          select: { id: true },
+        });
+        if (dupSite) throw new ConflictError(`Customer already has a site named '${body.siteName}'`);
         const zoneRow = await tx.serviceZone.findFirst({ where: { branchId, zoneName: body.zone, isDeleted: false, isActive: true } });
         if (!zoneRow) throw new BadRequestError(`Invalid or inactive service zone '${body.zone}'`);
         const seq = await nextSequenceCode(tx, branchId, 'site');
@@ -437,10 +501,10 @@ export function createMastersRouter(deps: {
             address: body.address,
             city: body.city,
             state: body.state,
-            zipCode: body.zipCode,
+            zipCode: body.zipCode.replace(/\s+/g, ''),
             zone: body.zone,
-            latitude: body.latitude !== null && body.latitude !== undefined ? String(body.latitude) : null,
-            longitude: body.longitude !== null && body.longitude !== undefined ? String(body.longitude) : null,
+            latitude: lat !== null ? String(lat) : null,
+            longitude: lng !== null ? String(lng) : null,
             geofenceM: body.geofenceM,
             siteContact: body.siteContact ?? null,
             accessInstructions: body.accessInstructions ?? null,
@@ -471,6 +535,13 @@ export function createMastersRouter(deps: {
       const patch = siteSchema.partial().omit({ customerId: true }).parse(req.body);
       const existing = await prisma.site.findFirst({ where: { id, branchId, isDeleted: false } });
       if (!existing) throw new NotFoundError('Site not found');
+      if (patch.siteName) {
+        const dupSite = await prisma.site.findFirst({
+          where: { branchId, customerId: existing.customerId, siteName: { equals: patch.siteName, mode: 'insensitive' }, isDeleted: false, id: { not: id } },
+          select: { id: true },
+        });
+        if (dupSite) throw new ConflictError(`Customer already has a site named '${patch.siteName}'`);
+      }
       if (patch.zone) {
         const zoneRow = await prisma.serviceZone.findFirst({ where: { branchId, zoneName: patch.zone, isDeleted: false, isActive: true } });
         if (!zoneRow) throw new BadRequestError(`Invalid or inactive service zone '${patch.zone}'`);
@@ -506,6 +577,13 @@ export function createMastersRouter(deps: {
       const actor = getActor(req);
       const existing = await prisma.site.findFirst({ where: { id, branchId, isDeleted: false } });
       if (!existing) throw new NotFoundError('Site not found');
+      const [depContacts, depAssets] = await Promise.all([
+        prisma.contact.count({ where: { branchId, siteId: id, isDeleted: false } }),
+        prisma.asset.count({ where: { branchId, siteId: id, isDeleted: false } }),
+      ]);
+      if (depContacts > 0 || depAssets > 0) {
+        throw new ConflictError(`Cannot remove site while ${depContacts} contact(s) and ${depAssets} asset(s) are linked; mark it Inactive instead`);
+      }
       await prisma.site.update({ where: { id }, data: { isDeleted: true, status: 'Inactive', ...updateAuditFields(actor.userId) } });
       await recordAuditEvent(prisma, {
         branchId,
@@ -631,12 +709,22 @@ export function createMastersRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const actor = getActor(req);
       const body = assetSchema.parse(req.body);
+      if (body.ipAddress && isIP(body.ipAddress) === 0) {
+        throw new BadRequestError('Enter a valid IPv4 or IPv6 address');
+      }
+      const todayIso = istDateString();
+      if (body.installationDate && body.installationDate > todayIso) {
+        throw new BadRequestError('Installation date cannot be in the future');
+      }
+      if (body.installationDate && body.warrantyExpiry && body.warrantyExpiry < body.installationDate) {
+        throw new BadRequestError('Warranty expiry cannot be before installation date');
+      }
 
       const asset = await prisma.$transaction(async tx => {
         const site = await tx.site.findFirst({
-          where: { id: body.siteId, branchId, customerId: body.customerId, isDeleted: false },
+          where: { id: body.siteId, branchId, customerId: body.customerId, isDeleted: false, status: 'Active' },
         });
-        if (!site) throw new BadRequestError('Site does not belong to customer in this branch');
+        if (!site) throw new BadRequestError('Site must be an Active site belonging to this customer');
         if (body.parentAssetId) {
           const parent = await tx.asset.findFirst({
             where: { id: body.parentAssetId, branchId, siteId: body.siteId, isDeleted: false },
@@ -645,9 +733,19 @@ export function createMastersRouter(deps: {
         }
         if (body.brand && body.serialNumber) {
           const dup = await tx.asset.findFirst({
-            where: { branchId, brand: body.brand, serialNumber: body.serialNumber, isDeleted: false },
+            where: {
+              branchId,
+              brand: { equals: body.brand, mode: 'insensitive' },
+              serialNumber: { equals: body.serialNumber, mode: 'insensitive' },
+              isDeleted: false,
+            },
+            include: { customer: { select: { name: true } } },
           });
-          if (dup) throw new ConflictError('Duplicate serial number for this brand');
+          if (dup) {
+            throw new ConflictError(
+              `Duplicate serial number '${body.serialNumber}' for brand '${body.brand}' (already registered on ${dup.assetCode ?? dup.id.toString()} for ${dup.customer?.name ?? 'another customer'})`,
+            );
+          }
         }
         const seq = await nextSequenceCode(tx, branchId, 'asset');
         const warrantyEnd = body.warrantyExpiry ? new Date(`${body.warrantyExpiry}T00:00:00.000Z`) : null;
@@ -738,6 +836,10 @@ export function createMastersRouter(deps: {
       const actor = getActor(req);
       const existing = await prisma.asset.findFirst({ where: { id, branchId, isDeleted: false } });
       if (!existing) throw new NotFoundError('Asset not found');
+      const childCount = await prisma.asset.count({ where: { branchId, parentAssetId: id, isDeleted: false } });
+      if (childCount > 0) {
+        throw new ConflictError(`Cannot remove asset while ${childCount} child asset(s) reference it`);
+      }
       await prisma.asset.update({ where: { id }, data: { isDeleted: true, status: 'Inactive', ...updateAuditFields(actor.userId) } });
       res.json({ deleted: true });
     } catch (err) {
@@ -759,28 +861,36 @@ export function createMastersRouter(deps: {
     partsCovered: z.boolean().default(false),
     slaPolicyId: z.coerce.bigint().nullable().optional(),
     erpnextSalesOrder: z.string().trim().max(191).nullable().optional(),
-    renewalAlertDays: z.coerce.number().int().min(1).max(365).default(30),
-    status: z.enum(['Active', 'Expiring', 'Expired', 'Cancelled']).default('Active'),
+    renewalAlertDays: z.coerce.number().int().min(0).max(365).default(30),
+    isDraft: z.boolean().default(false),
+    notes: z.string().trim().max(2000).nullable().optional(),
+    status: z.enum(['Draft', 'Upcoming', 'Active', 'Expiring', 'Expired', 'Renewed', 'Cancelled']).default('Active'),
   });
 
   router.get('/api/amc-contracts', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const customerIdFilter = typeof req.query.customerId === 'string' && req.query.customerId.trim() ? BigInt(req.query.customerId) : undefined;
       const items = await prisma.contract.findMany({
-        where: { branchId, isDeleted: false },
+        where: { branchId, isDeleted: false, ...(customerIdFilter ? { customerId: customerIdFilter } : {}) },
         include: {
           customer: { select: { id: true, name: true } },
           slaPolicy: { select: { id: true, policyName: true, priority: true } },
           amcContractSites: { include: { site: { select: { id: true, siteCode: true, siteName: true } } } },
           amcContractCategories: true,
+          _count: { select: { assets: true } },
         },
         orderBy: { id: 'desc' },
       });
-      const nowMs = Date.now();
-      const enriched = items.map(c => ({
-        ...c,
-        daysLeft: c.endDate ? Math.ceil((c.endDate.getTime() - nowMs) / (24 * 60 * 60 * 1000)) : null,
-      }));
+      const todayIso = istDateString();
+      const enriched = items.map(c => {
+        const derived = computeAmcStatus(c, todayIso);
+        return {
+          ...c,
+          status: derived.status,
+          daysLeft: derived.daysLeft,
+        };
+      });
       res.json(serializeJson({ items: enriched }));
     } catch (err) {
       next(err);
@@ -792,20 +902,40 @@ export function createMastersRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const actor = getActor(req);
       const body = amcSchema.parse(req.body);
-      if (body.endDate <= body.startDate) {
-        throw new BadRequestError('endDate must be after startDate');
+      if (body.endDate < body.startDate) {
+        throw new BadRequestError('endDate must be on or after startDate');
       }
+      if (body.kind === 'Labour Only' && body.partsCovered) {
+        throw new BadRequestError('A Labour Only contract cannot cover parts');
+      }
+
+      const startDateObj = new Date(`${body.startDate}T00:00:00.000Z`);
+      const endDateObj = new Date(`${body.endDate}T00:00:00.000Z`);
+      const uniqueSiteIds = [...new Set(body.siteIds.map(String))].map(s => BigInt(s));
+      const uniqueCategories = [...new Set(body.categories)];
+      const isDraft = body.isDraft || body.status === 'Draft';
 
       const contract = await prisma.$transaction(async tx => {
         const cust = await tx.customer.findFirst({ where: { id: body.customerId, branchId, isDeleted: false } });
         if (!cust) throw new BadRequestError('Customer not found in branch');
         const validSites = await tx.site.count({
-          where: { id: { in: body.siteIds }, branchId, customerId: body.customerId, isDeleted: false },
+          where: { id: { in: uniqueSiteIds }, branchId, customerId: body.customerId, isDeleted: false },
         });
-        if (validSites !== new Set(body.siteIds.map(String)).size) {
+        if (validSites !== uniqueSiteIds.length) {
           throw new BadRequestError('One or more sites do not belong to customer in this branch');
         }
+        if (!isDraft) {
+          await assertNoOverlappingAmc(tx, {
+            branchId,
+            customerId: body.customerId,
+            startDate: startDateObj,
+            endDate: endDateObj,
+            siteIds: uniqueSiteIds,
+            categories: uniqueCategories,
+          });
+        }
         const seq = await nextSequenceCode(tx, branchId, 'amc');
+        const derived = computeAmcStatus({ isDraft, startDate: startDateObj, endDate: endDateObj, renewalAlertDays: body.renewalAlertDays });
         const created = await tx.contract.create({
           data: {
             branchId,
@@ -814,25 +944,27 @@ export function createMastersRouter(deps: {
             kind: body.kind,
             title: body.title,
             companyName: cust.name,
-            startDate: new Date(`${body.startDate}T00:00:00.000Z`),
-            endDate: new Date(`${body.endDate}T00:00:00.000Z`),
+            startDate: startDateObj,
+            endDate: endDateObj,
             value: body.value.toFixed(2),
             pmVisitsPerYear: body.pmVisitsPerYear,
             partsCovered: body.partsCovered,
             slaPolicyId: body.slaPolicyId ?? null,
             erpnextSalesOrder: body.erpnextSalesOrder ?? null,
             renewalAlertDays: body.renewalAlertDays,
-            status: body.status,
+            isDraft,
+            notes: body.notes ?? null,
+            status: derived.status,
             createdAtUtc: new Date(),
             ...createAuditFields(actor.userId),
           },
         });
-        for (const siteId of new Set(body.siteIds)) {
+        for (const siteId of uniqueSiteIds) {
           await tx.amcContractSite.create({
             data: { branchId, contractId: created.id, siteId, createdBy: actor.userId },
           });
         }
-        for (const category of new Set(body.categories)) {
+        for (const category of uniqueCategories) {
           await tx.amcContractCategory.create({
             data: { branchId, contractId: created.id, category, createdBy: actor.userId },
           });
@@ -844,9 +976,180 @@ export function createMastersRouter(deps: {
           subjectRef: seq.code,
           outcome: 'succeeded',
         });
-        return created;
+        return { ...created, status: derived.status, daysLeft: derived.daysLeft };
       });
       res.status(201).json(serializeJson({ contract }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/amc-contracts/:id', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'contractId');
+      const actor = getActor(req);
+      const patch = amcSchema.partial().omit({ customerId: true }).parse(req.body);
+
+      const updated = await prisma.$transaction(async tx => {
+        const existing = await tx.contract.findFirst({
+          where: { id, branchId, isDeleted: false },
+          include: { amcContractSites: true, amcContractCategories: true },
+        });
+        if (!existing) throw new NotFoundError('AMC contract not found');
+        const nextIsDraft = patch.isDraft !== undefined ? patch.isDraft : existing.isDraft;
+        if (!existing.isDraft && nextIsDraft) {
+          throw new ConflictError('An in-force contract cannot revert to Draft');
+        }
+        const nextKind = patch.kind ?? existing.kind;
+        const nextParts = patch.partsCovered ?? existing.partsCovered;
+        if (nextKind === 'Labour Only' && nextParts) {
+          throw new BadRequestError('A Labour Only contract cannot cover parts');
+        }
+        const nextStart = patch.startDate ? new Date(`${patch.startDate}T00:00:00.000Z`) : existing.startDate!;
+        const nextEnd = patch.endDate ? new Date(`${patch.endDate}T00:00:00.000Z`) : existing.endDate!;
+        if (nextEnd < nextStart) throw new BadRequestError('endDate must be on or after startDate');
+
+        const nextSiteIds = patch.siteIds
+          ? [...new Set(patch.siteIds.map(String))].map(s => BigInt(s))
+          : existing.amcContractSites.map(s => s.siteId);
+        const nextCategories = patch.categories
+          ? [...new Set(patch.categories)]
+          : existing.amcContractCategories.map(c => c.category);
+
+        await assertLinkedAssetsStayCovered(tx, {
+          branchId,
+          contractId: id,
+          siteIds: nextSiteIds,
+          categories: nextCategories,
+        });
+
+        if (!nextIsDraft && existing.customerId) {
+          await assertNoOverlappingAmc(tx, {
+            branchId,
+            customerId: existing.customerId,
+            excludeContractId: id,
+            startDate: nextStart,
+            endDate: nextEnd,
+            siteIds: nextSiteIds,
+            categories: nextCategories,
+          });
+        }
+
+        const derived = computeAmcStatus({
+          isDraft: nextIsDraft,
+          renewedById: existing.renewedById,
+          startDate: nextStart,
+          endDate: nextEnd,
+          renewalAlertDays: patch.renewalAlertDays ?? existing.renewalAlertDays,
+        });
+
+        const row = await tx.contract.update({
+          where: { id },
+          data: {
+            ...(patch.title !== undefined ? { title: patch.title } : {}),
+            ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+            ...(patch.startDate !== undefined ? { startDate: nextStart } : {}),
+            ...(patch.endDate !== undefined ? { endDate: nextEnd } : {}),
+            ...(patch.value !== undefined ? { value: patch.value.toFixed(2) } : {}),
+            ...(patch.pmVisitsPerYear !== undefined ? { pmVisitsPerYear: patch.pmVisitsPerYear } : {}),
+            ...(patch.partsCovered !== undefined ? { partsCovered: patch.partsCovered } : {}),
+            ...(patch.slaPolicyId !== undefined ? { slaPolicyId: patch.slaPolicyId } : {}),
+            ...(patch.erpnextSalesOrder !== undefined ? { erpnextSalesOrder: patch.erpnextSalesOrder } : {}),
+            ...(patch.renewalAlertDays !== undefined ? { renewalAlertDays: patch.renewalAlertDays } : {}),
+            ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+            isDraft: nextIsDraft,
+            status: derived.status,
+            ...updateAuditFields(actor.userId),
+          },
+        });
+
+        if (patch.siteIds) {
+          await tx.amcContractSite.deleteMany({ where: { branchId, contractId: id } });
+          for (const siteId of nextSiteIds) {
+            await tx.amcContractSite.create({ data: { branchId, contractId: id, siteId, createdBy: actor.userId } });
+          }
+        }
+        if (patch.categories) {
+          await tx.amcContractCategory.deleteMany({ where: { branchId, contractId: id } });
+          for (const category of nextCategories) {
+            await tx.amcContractCategory.create({ data: { branchId, contractId: id, category, createdBy: actor.userId } });
+          }
+        }
+        return { ...row, status: derived.status, daysLeft: derived.daysLeft };
+      });
+      res.json(serializeJson({ contract: updated }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/api/amc-contracts/:id', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'contractId');
+      const actor = getActor(req);
+      const existing = await prisma.contract.findFirst({ where: { id, branchId, isDeleted: false } });
+      if (!existing) throw new NotFoundError('AMC contract not found');
+      if (!existing.isDraft) {
+        throw new ConflictError('Only Draft contracts can be removed; an in-force contract must remain on record');
+      }
+      await prisma.contract.update({
+        where: { id },
+        data: { isDeleted: true, ...updateAuditFields(actor.userId) },
+      });
+      res.json({ deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/amc-contracts/:id/renew', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'contractId');
+      const actor = getActor(req);
+      const result = await renewAmcContract(prisma, {
+        branchId,
+        contractId: id,
+        actorId: actor.userId,
+        actorRef: actor.actorRef,
+      });
+      res.status(201).json(serializeJson(result));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/amc-contracts/:id/activate', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'contractId');
+      const actor = getActor(req);
+      const result = await activateAmcContract(prisma, {
+        branchId,
+        contractId: id,
+        actorId: actor.userId,
+        actorRef: actor.actorRef,
+      });
+      res.json(serializeJson(result));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/amc-contracts/:id/link-matching-assets', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'contractId');
+      const actor = getActor(req);
+      const result = await linkMatchingAssetsToAmc(prisma, {
+        branchId,
+        contractId: id,
+        actorId: actor.userId,
+        actorRef: actor.actorRef,
+      });
+      res.json(serializeJson(result));
     } catch (err) {
       next(err);
     }

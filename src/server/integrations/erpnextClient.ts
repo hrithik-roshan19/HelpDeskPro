@@ -61,8 +61,37 @@ export type ErpNextPageResponse<T> = {
   data: T[];
 };
 
+export class ErpNextHttpError extends Error {
+  readonly status: number;
+  readonly retryable: boolean;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+    this.retryable = status === 429 || status >= 500;
+  }
+}
+
+export function cleanErpNextAddress(value: unknown): string {
+  const text = value === null || value === undefined ? '' : String(value).trim();
+  if (!text) return '';
+  return text
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 export interface ErpNextTransport {
-  readonly mode: 'simulated';
+  readonly mode: 'simulated' | 'live-readonly';
   fetchPage<T>(req: ErpNextPageRequest): Promise<ErpNextPageResponse<T>>;
 }
 
@@ -266,15 +295,30 @@ export class ErpNextClient {
   readonly transport: ErpNextTransport;
   readonly pageSize: number;
   readonly maxRetries: number;
+  readonly retryBaseMs: number;
+  private readonly sleepFn: (ms: number) => Promise<void>;
 
   constructor(options?: {
     transport?: ErpNextTransport;
     pageSize?: number;
     maxRetries?: number;
+    retryBaseMs?: number;
+    sleepFn?: (ms: number) => Promise<void>;
   }) {
     this.transport = options?.transport ?? new SimulatedErpNextTransport();
-    this.pageSize = options?.pageSize ?? 200;
-    this.maxRetries = options?.maxRetries ?? 2;
+    this.pageSize = options?.pageSize ?? Math.max(1, Number(process.env.ERPNEXT_PAGE_SIZE ?? 200));
+    this.maxRetries = options?.maxRetries ?? 3;
+    this.retryBaseMs = options?.retryBaseMs ?? 20;
+    this.sleepFn = options?.sleepFn ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  }
+
+  async verifyConnection(): Promise<{ ok: boolean; mode: ErpNextTransport['mode']; sampleCount: number }> {
+    const page = await this.fetchPageWithRetry<ErpNextCustomerRecord>({
+      docType: 'Customer',
+      limitStart: 0,
+      limitPageLength: 1,
+    });
+    return { ok: true, mode: this.transport.mode, sampleCount: page.data.length };
   }
 
   async fetchAll<T>(docType: ErpNextDocType, modifiedSince?: string): Promise<{ records: T[]; pagesFetched: number }> {
@@ -305,10 +349,16 @@ export class ErpNextClient {
   private async fetchPageWithRetry<T>(req: ErpNextPageRequest): Promise<ErpNextPageResponse<T>> {
     let lastErr: unknown;
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      if (attempt > 0 && this.retryBaseMs > 0) {
+        await this.sleepFn(this.retryBaseMs * 2 ** (attempt - 1));
+      }
       try {
         return await this.transport.fetchPage<T>(req);
       } catch (err) {
         lastErr = err;
+        if (err instanceof ErpNextHttpError && !err.retryable) {
+          throw err;
+        }
       }
     }
     throw lastErr instanceof Error ? lastErr : new Error('ERPNext fetch failed');

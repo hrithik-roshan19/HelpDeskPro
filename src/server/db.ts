@@ -43,7 +43,12 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
   const pool = new pg.Pool({
     connectionString: databaseUrl,
     max: 15,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
     options: '-c TimeZone=UTC',
+  });
+  pool.on('error', err => {
+    console.error('Unexpected PostgreSQL pool error:', err);
   });
   const adapter = new PrismaPg(pool);
   return new PrismaClient({ adapter, log: [] });

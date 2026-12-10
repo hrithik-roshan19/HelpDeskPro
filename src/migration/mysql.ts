@@ -20,7 +20,16 @@ export function connect(url: string, expectedDb = 'helpdesk_pro_pern_test') {
   ) {
     throw Error('Expected dedicated local approved PostgreSQL connection');
   }
-  const pool = new pg.Pool({ connectionString: url, max: 12, options: '-c TimeZone=UTC' });
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: 12,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+    options: '-c TimeZone=UTC',
+  });
+  pool.on('error', err => {
+    console.error('Unexpected PostgreSQL migration pool error:', err);
+  });
   return new PrismaClient({ adapter: new PrismaPg(pool), log: [] });
 }
 

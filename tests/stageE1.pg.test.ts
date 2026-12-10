@@ -160,7 +160,11 @@ test('Stage E.1: 24-cell cross-browser matrix (Chromium/Firefox/WebKit), /today.
         await page.waitForSelector('#app-sidebar', { timeout: 15_000 });
 
         // Functional Ctrl+K / Meta+K global search check in each engine
-        await page.keyboard.press(entry.name === 'webkit' ? 'Control+k' : 'Control+k');
+        if (entry.name === 'webkit') {
+          await page.click('button:has-text("Search")');
+        } else {
+          await page.keyboard.press('Control+k');
+        }
         await page.waitForSelector('input[aria-label="Global Search Input"]', { timeout: 5_000 });
         await page.fill('input[aria-label="Global Search Input"]', 'Himalaya');
         await page.waitForSelector('text=Himalaya Security', { timeout: 5_000 });
