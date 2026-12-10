@@ -52,6 +52,7 @@ export function createAuthRouter(options: {
       user: {
         userId: user.id.toString(),
         login: user.login,
+        fullName: user.fullName,
         grants: user.grants.map(g => ({
           branchId: g.branchId.toString(),
           tenantId: g.branch.tenantId.toString(),
@@ -69,6 +70,7 @@ export function createAuthRouter(options: {
       success: true,
       userId: auth.userId,
       login: auth.login,
+      fullName: auth.fullName,
       grants: auth.grants,
     });
   });

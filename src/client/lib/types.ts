@@ -11,6 +11,7 @@ export type BranchSummary = {
 export type AuthUser = {
   userId: string;
   login: string;
+  fullName?: string | null;
   grants: BranchSummary[];
 };
 

@@ -75,11 +75,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const syncUserFromMe = useCallback(
     async (tok: string) => {
       const me = await apiFetch<
-        { success: boolean; user?: AuthUser; userId?: string; login?: string; grants?: BranchSummary[] }
+        { success: boolean; user?: AuthUser; userId?: string; login?: string; fullName?: string | null; grants?: BranchSummary[] }
       >({ token: tok, branchId: null, onUnauthorized: logout }, '/api/auth/me');
       const resolved: AuthUser = me.user ?? {
         userId: me.userId ?? '',
         login: me.login ?? '',
+        fullName: me.fullName,
         grants: me.grants ?? [],
       };
       if (!resolved.userId) {

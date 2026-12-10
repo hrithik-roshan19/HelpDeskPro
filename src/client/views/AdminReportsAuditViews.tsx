@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, EmptyState, ErrorState, MetricCard, PageHeader, Skeleton } from '../components/ui/Primitives.tsx';
+import { Badge, EmptyState, ErrorState, formatInr, MetricCard, PageHeader, Skeleton } from '../components/ui/Primitives.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 
@@ -380,7 +380,7 @@ export function NativeReportsView() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label="Filtered Tickets" value={d?.totalTickets ?? 0} />
         <MetricCard label="SLA Met / On Track" value={d?.slaCompliance?.metOrOnTrack ?? 0} />
-        <MetricCard label="Chargeable Revenue (INR)" value={`₹${d?.chargeableTotalInr ?? '0.00'}`} />
+        <MetricCard label="Chargeable Revenue (INR)" value={formatInr(d?.chargeableTotalInr)} />
         <MetricCard label="Avg First Response" value={d?.avgFirstResponseMinutes !== null && d?.avgFirstResponseMinutes !== undefined ? `${d.avgFirstResponseMinutes} min` : '—'} />
       </div>
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ApiError } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
+import { FormLabel } from '../components/ui/Primitives.tsx';
 
 export function LoginView() {
   const { loginWithCredentials } = useAuth();
@@ -44,9 +45,7 @@ export function LoginView() {
 
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <div>
-            <label htmlFor="login-username" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              Username or Email
-            </label>
+            <FormLabel htmlFor="login-username" required>Username or Email</FormLabel>
             <input
               id="login-username"
               name="login"
@@ -61,9 +60,7 @@ export function LoginView() {
           </div>
 
           <div>
-            <label htmlFor="login-password" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              Password
-            </label>
+            <FormLabel htmlFor="login-password" required>Password</FormLabel>
             <div className="flex gap-1.5">
               <input
                 id="login-password"

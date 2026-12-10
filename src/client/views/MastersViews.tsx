@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
+import { FormLabel, formatInr } from '../components/ui/Primitives.tsx';
 
 type CustomerRow = {
   id: string;
@@ -275,18 +276,18 @@ export function ContactsView() {
       >
         <h3 className="text-sm font-semibold">Add Local Site Contact</h3>
         <div>
-          <label className="block text-xs font-medium mb-1">Customer *</label>
+          <FormLabel required>Customer</FormLabel>
           <select className="hd-select" required value={customerId} onChange={e => setCustomerId(e.target.value)}>
             <option value="">Select Customer...</option>
             {(customersQuery.data?.items ?? []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">Full Name *</label>
+          <FormLabel required>Full Name</FormLabel>
           <input className="hd-input" required value={name} onChange={e => setName(e.target.value)} />
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">10-Digit Mobile *</label>
+          <FormLabel required>10-Digit Mobile</FormLabel>
           <input className="hd-input" required pattern="[6-9][0-9]{9}" placeholder="9876543210" value={phone} onChange={e => setPhone(e.target.value)} />
         </div>
         <div>
@@ -494,7 +495,7 @@ export function AssetsView() {
             <tbody>
               {(assetsQuery.data?.items ?? []).map(a => (
                 <tr key={a.id} className="border-b border-[var(--border)] last:border-0">
-                  <td className="py-2 pr-3 mono font-medium">{a.assetCode}{a.parentAsset && <div className="text-[11px] text-[var(--text-secondary)]">â†³ {a.parentAsset.assetCode}</div>}</td>
+                  <td className="py-2 pr-3 mono font-medium">{a.assetCode}{a.parentAsset && <div className="text-[11px] text-[var(--text-secondary)]">↳ {a.parentAsset.assetCode}</div>}</td>
                   <td className="py-2 pr-3">{a.label}<div className="text-[11px] text-[var(--text-secondary)]">{a.brand ?? '-'} | {a.serialNumber ?? 'No SN'}</div></td>
                   <td className="py-2 pr-3">{a.site?.siteName}</td>
                   <td className="py-2 pr-3">{a.warrantyStatus ?? 'No Warranty'}</td>
@@ -577,7 +578,7 @@ export function AmcContractsView() {
               <td className="py-2 pr-3 mono font-medium">{a.contractCode}</td>
               <td className="py-2 pr-3 font-medium">{a.customer?.name}<div className="text-[11px] text-[var(--text-secondary)]">{a.title}</div></td>
               <td className="py-2 pr-3">{a.kind}</td>
-              <td className="py-2 pr-3 mono">â‚¹{a.value ?? '0.00'}</td>
+              <td className="py-2 pr-3 mono">{formatInr(a.value)}</td>
               <td className="py-2 pr-3">
                 {a.amcContractSites.map(s => s.site.siteCode).join(', ')} | {a.amcContractCategories.map(c => c.category).join(', ')}
               </td>

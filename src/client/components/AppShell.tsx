@@ -372,8 +372,14 @@ export function AppShell(props: {
             <span className="text-[var(--text-secondary)]">Today&apos;s calls</span>
             <span className="font-semibold">{props.badges.todayCalls ?? 0}</span>
           </div>
-          <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-            <span className="truncate font-medium text-[var(--text-primary)]">{user?.login}</span>
+          <div className="flex items-center gap-2 pt-2 border-t border-[var(--border)]">
+            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-white" aria-hidden="true">
+              {(user?.fullName ?? user?.login ?? 'U').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium text-[var(--text-primary)]">{user?.fullName || user?.login}</div>
+              <div className="truncate text-[10px] text-[var(--text-secondary)]">{activeBranch?.roleCode ?? activeBranch?.role ?? 'User'}</div>
+            </div>
             <button
               type="button"
               onClick={logout}

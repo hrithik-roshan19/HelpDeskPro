@@ -2,6 +2,18 @@ import React, { useEffect } from 'react';
 
 export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'urgent';
 
+export function FormLabel(props: { htmlFor?: string; children: React.ReactNode; required?: boolean; className?: string }) {
+  return <label htmlFor={props.htmlFor} className={`block text-xs font-medium text-[var(--text-secondary)] mb-1 ${props.className ?? ''}`}>
+    {props.children}{props.required && <span className="ml-1 font-semibold text-[#dc2626]" aria-hidden="true">*</span>}
+  </label>;
+}
+
+export function formatInr(value: number | string | null | undefined, options?: Intl.NumberFormatOptions): string {
+  const numeric = typeof value === 'string' ? Number(value) : value;
+  if (numeric === null || numeric === undefined || !Number.isFinite(numeric)) return '₹0.00';
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2, ...options }).format(numeric);
+}
+
 const BADGE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]',
   info: 'bg-[var(--bg-info)] text-[var(--text-info)]',

@@ -13,6 +13,7 @@ export type BranchGrantContext = {
 export type AuthContext = {
   userId: string;
   login: string;
+  fullName?: string | null;
   grants: BranchGrantContext[];
 };
 
@@ -117,6 +118,7 @@ export function createPrismaUserResolver(prisma: PrismaClient): AuthUserResolver
     return {
       userId: user.id.toString(),
       login: user.login,
+      fullName: user.fullName,
       grants: user.grants.map(g => ({
         branchId: g.branchId.toString(),
         tenantId: g.branch.tenantId.toString(),

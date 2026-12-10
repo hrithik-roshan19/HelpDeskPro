@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch, todayIstDate } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
-import { Badge, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
+import { Badge, formatInr, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
 
 type Phase2Tab = 'dispatch' | 'calendar' | 'kanban' | 'calls' | 'rate-card' | 'my-jobs';
 
@@ -797,7 +797,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   <tr key={r.id}>
                     <td className="py-2 pr-3 font-medium">{r.name}</td>
                     <td className="py-2 pr-3">{r.lineType}</td>
-                    <td className="py-2 pr-3 mono">₹{r.rate}</td>
+                    <td className="py-2 pr-3 mono">{formatInr(r.rate)}</td>
                     <td className="py-2 pr-3">{r.unit}</td>
                     <td className="py-2 pr-3">
                       <Badge tone={r.isActive ? 'success' : 'neutral'}>{r.isActive ? 'Active' : 'Inactive'}</Badge>
@@ -1053,7 +1053,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               <div className="space-y-3 text-xs">
                 <div className="grid gap-2 sm:grid-cols-3">
                   <MetricCard label="Coverage" value={activeCall.coverage} />
-                  <MetricCard label="Total (incl. GST)" value={`₹${activeCall.estimatedTotal ?? '0.00'}`} />
+                  <MetricCard label="Total (incl. GST)" value={formatInr(activeCall.estimatedTotal)} />
                   <MetricCard label="Approval" value={activeCall.approvalStatus} />
                 </div>
                 <div className="space-y-2">
