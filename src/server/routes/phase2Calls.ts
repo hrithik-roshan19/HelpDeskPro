@@ -1,0 +1,397 @@
+import express, { type RequestHandler } from 'express';
+import { z } from 'zod';
+import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
+import { getAuthorizedBranch, requireBranchAccess } from '../authorize.ts';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
+import {
+  APPROVAL_METHODS,
+  approveServiceCallCharges,
+  assignScheduleServiceCall,
+  CALL_STATUSES,
+  CALL_TYPES,
+  CHARGE_LINE_TYPES,
+  createServiceCall,
+  transitionServiceCall,
+  updateServiceCallBilling,
+  updateServiceCallCharges,
+} from '../services/serviceCallService.ts';
+import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
+
+const BILLING_ROLES = new Set(['Admin', 'administrator', 'Manager', 'Service Coordinator', 'Accounts Team']);
+
+export function createPhase2CallsRouter(deps: {
+  prisma: PrismaClient;
+  authenticate: RequestHandler;
+}) {
+  const router = express.Router();
+  const { prisma, authenticate } = deps;
+
+  router.get('/api/calls', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const status = typeof req.query.status === 'string' && req.query.status.trim() ? req.query.status.trim() : undefined;
+      const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+        ? new Date(`${req.query.date}T00:00:00.000Z`)
+        : undefined;
+      const items = await prisma.serviceCall.findMany({
+        where: { branchId, isDeleted: false, ...(status ? { status } : {}), ...(date ? { scheduledDate: date } : {}) },
+        include: { engineers: true, chargeLines: { orderBy: { sortOrder: 'asc' } } },
+        orderBy: { id: 'desc' },
+        take: 100,
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/calls/board/dispatch', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const [calls, engineers] = await Promise.all([
+        prisma.serviceCall.findMany({
+          where: { branchId, isDeleted: false, status: { not: 'Cancelled' } },
+          include: { engineers: true },
+          orderBy: [{ scheduledDate: 'asc' }, { id: 'desc' }],
+          take: 150,
+        }),
+        prisma.engineer.findMany({
+          where: { branchId, isDeleted: false, status: 'Active' },
+          orderBy: { displayName: 'asc' },
+        }),
+      ]);
+      res.json(serializeJson({
+        unassigned: calls.filter(c => c.status === 'Pending Assignment'),
+        scheduled: calls.filter(c => c.status !== 'Pending Assignment'),
+        engineers,
+      }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/calls/board/calendar', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await prisma.serviceCall.findMany({
+        where: { branchId, isDeleted: false, scheduledDate: { not: null } },
+        include: { engineers: true },
+        orderBy: [{ scheduledDate: 'asc' }, { slotStart: 'asc' }],
+        take: 200,
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/calls/board/kanban', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await prisma.serviceCall.findMany({
+        where: { branchId, isDeleted: false },
+        include: { engineers: true },
+        orderBy: { id: 'desc' },
+        take: 200,
+      });
+      const columns = Object.fromEntries(CALL_STATUSES.map(s => [s, items.filter(i => i.status === s)]));
+      res.json(serializeJson({ columns }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/calls', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = z.object({
+        ticketId: z.coerce.bigint().nullable().optional(),
+        parentCallId: z.coerce.bigint().nullable().optional(),
+        callType: z.enum(CALL_TYPES),
+        customerId: z.coerce.bigint(),
+        siteId: z.coerce.bigint(),
+        contactId: z.coerce.bigint().nullable().optional(),
+        categoryId: z.coerce.bigint(),
+        subject: z.string().trim().min(1).max(120),
+        description: z.string().trim().max(2000).optional(),
+        priority: z.enum(['P1', 'P2', 'P3', 'P4']).default('P3'),
+        coverage: z.enum(['Warranty', 'AMC', 'Chargeable']),
+        amcId: z.coerce.bigint().nullable().optional(),
+        chargeType: z.enum(['Free (AMC)', 'Free (Warranty)', 'Visit charge', 'Quoted']),
+        estHours: z.coerce.number().min(0.25).max(200).nullable().optional(),
+      }).parse(req.body);
+
+      const call = await createServiceCall(prisma, { branchId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.status(201).json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/calls/:id', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'callId');
+      const call = await prisma.serviceCall.findFirst({
+        where: { id, branchId, isDeleted: false },
+        include: { engineers: true, chargeLines: { orderBy: { sortOrder: 'asc' } }, activities: { orderBy: { createdAt: 'desc' } } },
+      });
+      if (!call) throw new NotFoundError('Service call not found');
+      res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/calls/:id/assign', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({
+        scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        slotStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+        slotEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+        engineerIds: z.array(z.coerce.bigint()).min(1),
+        leadEngineerId: z.coerce.bigint().nullable().optional(),
+        allowOverbook: z.boolean().default(false),
+        overbookReason: z.string().trim().max(300).optional(),
+        confirmSlotClash: z.boolean().default(false),
+      }).parse(req.body);
+      const call = await assignScheduleServiceCall(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/calls/:id/transition', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({
+        toStatus: z.enum(CALL_STATUSES),
+        workDone: z.string().trim().max(2000).optional(),
+        actualCharge: z.coerce.number().min(0).nullable().optional(),
+        cancelReason: z.string().trim().max(500).optional(),
+      }).parse(req.body);
+      const call = await transitionServiceCall(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/calls/:id/charges', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({
+        taxRate: z.coerce.number().min(0).max(50).optional(),
+        lines: z.array(z.object({
+          lineType: z.enum(CHARGE_LINE_TYPES),
+          description: z.string().trim().max(200).default(''),
+          qty: z.coerce.number().positive(),
+          rate: z.coerce.number().min(0),
+        })),
+      }).parse(req.body);
+      const call = await updateServiceCallCharges(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/calls/:id/approve', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const authBranch = getAuthorizedBranch(req)!;
+      if (!['Admin', 'administrator', 'Manager', 'Service Coordinator'].includes(authBranch.roleCode)) {
+        throw new ForbiddenError('Only Admin, Manager, or Service Coordinator may record customer charge approval');
+      }
+      const branchId = BigInt(authBranch.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({
+        decision: z.enum(['Approved', 'Rejected']),
+        approvedAmount: z.coerce.number().min(0).optional(),
+        approvedByName: z.string().trim().min(1).max(140),
+        approvalMethod: z.enum(APPROVAL_METHODS),
+        approvalNote: z.string().trim().max(500).optional(),
+      }).parse(req.body);
+      const call = await approveServiceCallCharges(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/calls/:id/billing', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const authBranch = getAuthorizedBranch(req)!;
+      if (!BILLING_ROLES.has(authBranch.roleCode)) {
+        throw new ForbiddenError('Billing updates require Accounts Team, Manager, Service Coordinator, or Admin role');
+      }
+      const branchId = BigInt(authBranch.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({
+        invoiceStatus: z.enum(['Not invoiced', 'Invoiced', 'Not billable']),
+        invoiceRef: z.string().trim().max(140).optional(),
+        paymentStatus: z.enum(['Unpaid', 'Part paid', 'Paid', 'Not applicable']),
+        actualCharge: z.coerce.number().min(0).optional(),
+      }).parse(req.body);
+      const call = await updateServiceCallBilling(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── Rate Card & Default Tax Rate ──────────────────────────────────────────
+  router.get('/api/rate-card', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const [items, taxSetting] = await Promise.all([
+        prisma.chargeRate.findMany({ where: { branchId }, orderBy: [{ lineType: 'asc' }, { name: 'asc' }] }),
+        prisma.appSetting.findUnique({ where: { key: 'default_tax_rate' } }),
+      ]);
+      res.json(serializeJson({ items, defaultTaxRate: Number(taxSetting?.value ?? 18) }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/rate-card', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const body = z.object({
+        lineType: z.enum(CHARGE_LINE_TYPES),
+        name: z.string().trim().min(1).max(100),
+        unit: z.string().trim().min(1).max(32).default('per visit'),
+        rate: z.coerce.number().min(0),
+        isActive: z.boolean().default(true),
+      }).parse(req.body);
+      const dup = await prisma.chargeRate.findFirst({ where: { branchId, name: { equals: body.name, mode: 'insensitive' } } });
+      if (dup) throw new ConflictError(`Rate '${body.name}' already exists`);
+      const rateItem = await prisma.chargeRate.create({
+        data: {
+          branchId,
+          lineType: body.lineType,
+          name: body.name,
+          unit: body.unit,
+          rate: new Prisma.Decimal(body.rate.toFixed(2)),
+          isActive: body.isActive,
+        },
+      });
+      res.status(201).json(serializeJson({ rate: rateItem }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/rate-card/settings/tax-rate', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const body = z.object({ defaultTaxRate: z.coerce.number().min(0).max(50) }).parse(req.body);
+      await prisma.appSetting.upsert({
+        where: { key: 'default_tax_rate' },
+        create: { key: 'default_tax_rate', value: String(body.defaultTaxRate) },
+        update: { value: String(body.defaultTaxRate) },
+      });
+      res.json({ defaultTaxRate: body.defaultTaxRate });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── My Jobs & In-App Notifications / Push Subscriptions (1605bdc) ─────────
+  router.get('/api/my-jobs', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const eng = actor.userId
+        ? await prisma.engineer.findFirst({ where: { branchId, userId: actor.userId, isDeleted: false } })
+        : null;
+      const items = eng
+        ? await prisma.serviceCall.findMany({
+            where: { branchId, isDeleted: false, engineers: { some: { engineerId: eng.id } } },
+            include: { engineers: true },
+            orderBy: [{ scheduledDate: 'asc' }, { id: 'desc' }],
+          })
+        : [];
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/app-notifications', authenticate, requireBranchAccess(), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      if (!actor.userId) {
+        res.json({ unread: 0, items: [] });
+        return;
+      }
+      const [items, unread] = await Promise.all([
+        prisma.appNotification.findMany({
+          where: { branchId, userId: actor.userId },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+        }),
+        prisma.appNotification.count({ where: { branchId, userId: actor.userId, readAt: null } }),
+      ]);
+      res.json(serializeJson({ unread, items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/app-notifications/read', authenticate, requireBranchAccess(), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      if (!actor.userId) throw new BadRequestError('User session required');
+      const body = z.object({ all: z.boolean().optional(), ids: z.array(z.coerce.bigint()).optional() }).parse(req.body ?? {});
+      await prisma.appNotification.updateMany({
+        where: {
+          branchId,
+          userId: actor.userId,
+          readAt: null,
+          ...(body.all ? {} : body.ids?.length ? { id: { in: body.ids } } : { id: -1n }),
+        },
+        data: { readAt: new Date() },
+      });
+      const unread = await prisma.appNotification.count({ where: { branchId, userId: actor.userId, readAt: null } });
+      res.json({ unread });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/push-subscriptions', authenticate, requireBranchAccess(), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      if (!actor.userId) throw new BadRequestError('User session required');
+      const body = z.object({
+        endpoint: z.string().url().max(2000),
+        p256dh: z.string().min(10).max(200),
+        auth: z.string().min(4).max(100),
+        deviceLabel: z.string().max(200).default(''),
+      }).parse(req.body);
+      const sub = await prisma.pushSubscription.upsert({
+        where: { endpoint: body.endpoint },
+        create: { branchId, userId: actor.userId, ...body },
+        update: { userId: actor.userId, p256dh: body.p256dh, auth: body.auth, deviceLabel: body.deviceLabel, failedCount: 0 },
+      });
+      res.status(201).json(serializeJson({ subscription: sub }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

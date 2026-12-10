@@ -12,6 +12,7 @@ import { PublicFeedbackView } from './views/PublicFeedbackView.tsx';
 
 const TicketsTableView = lazy(() => import('./views/TicketsTableView.tsx').then(m => ({ default: m.TicketsTableView })));
 const TodayDashboardView = lazy(() => import('./views/TodayDashboardView.tsx').then(m => ({ default: m.TodayDashboardView })));
+const Phase2CallsViews = lazy(() => import('./views/Phase2CallsViews.tsx').then(m => ({ default: m.Phase2CallsViews })));
 const PlannerView = lazy(() => import('./views/PlannerView.tsx').then(m => ({ default: m.PlannerView })));
 const VisitsBlockersView = lazy(() => import('./views/VisitsBlockersView.tsx').then(m => ({ default: m.VisitsBlockersView })));
 const AmcView = lazy(() => import('./views/AmcFeedbackViews.tsx').then(m => ({ default: m.AmcView })));
@@ -136,7 +137,14 @@ function AuthenticatedHelpDesk() {
           />
         )}
         {activeView === 'today' && <TodayDashboardView />}
-        {activeView === 'planner' && <PlannerView />}
+        {activeView === 'planner' && (
+          <div className="space-y-6">
+            <Phase2CallsViews initialTab="dispatch" />
+            <PlannerView />
+          </div>
+        )}
+        {activeView === 'rate-card' && <Phase2CallsViews initialTab="rate-card" />}
+        {activeView === 'my-jobs' && <Phase2CallsViews initialTab="my-jobs" />}
         {activeView === 'blockers' && <VisitsBlockersView onSelectTicket={id => setSelectedTicketId(id)} />}
         {activeView === 'amc' && <AmcView />}
         {activeView === 'feedback' && <FeedbackView onSelectTicket={id => setSelectedTicketId(id)} />}

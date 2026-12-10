@@ -22,6 +22,8 @@
     "test:stageE1": "node --test tests/stageE1.pg.test.ts",
     "test:refIntegration": "node --test tests/referenceIntegration.pg.test.ts",
     "test:customRoles": "node --test tests/customRolesParity.pg.test.ts",
+    "test:phase2": "node --test tests/phase2Calls.pg.test.ts",
+    "test:phase2:browser": "node --test tests/phase2.browser.test.ts",
     "test:auth": "node --test tests/devAuth.pg.test.ts",
     "seed:dev": "node src/server/seed/devSeed.ts",
     "test:api": "node --test tests/api.pg.test.ts",

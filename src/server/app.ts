@@ -15,6 +15,7 @@ import { createHealthRouter } from './routes/health.ts';
 import { createRouteInventoryRouter } from './routes/legacyInventory.ts';
 import { createMastersRouter } from './routes/masters.ts';
 import { createNativeTicketsRouter } from './routes/nativeTickets.ts';
+import { createPhase2CallsRouter } from './routes/phase2Calls.ts';
 import { createStageDAdminAndReportsRouter } from './routes/stageDAdminAndReports.ts';
 import { createPlannerAndAgentsRouter } from './routes/plannerAndAgents.ts';
 import { createTicketsRouter } from './routes/tickets.ts';
@@ -80,6 +81,7 @@ export function createApp(options: CreateAppOptions) {
     app.use(createMastersRouter({ prisma: options.prisma, authenticate }));
     app.use(createConfigMastersRouter({ prisma: options.prisma, authenticate }));
     app.use(createNativeTicketsRouter({ prisma: options.prisma, authenticate, attachmentsDir }));
+    app.use(createPhase2CallsRouter({ prisma: options.prisma, authenticate }));
     app.use(createStageDAdminAndReportsRouter({ prisma: options.prisma, authenticate }));
   }
 

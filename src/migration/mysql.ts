@@ -30,7 +30,13 @@ export function connect(url: string, expectedDb = 'helpdesk_pro_pern_test') {
   pool.on('error', err => {
     console.error('Unexpected PostgreSQL migration pool error:', err);
   });
-  return new PrismaClient({ adapter: new PrismaPg(pool), log: [] });
+  const client = new PrismaClient({ adapter: new PrismaPg(pool), log: [] });
+  const origDisconnect = client.$disconnect.bind(client);
+  client.$disconnect = async () => {
+    await origDisconnect();
+    await pool.end();
+  };
+  return client;
 }
 
 type Tx = Prisma.TransactionClient;

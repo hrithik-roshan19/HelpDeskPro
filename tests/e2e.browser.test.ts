@@ -98,41 +98,9 @@ class E2eZohoTransport implements ZohoTransport {
 
 async function resetTestDb(prisma: ReturnType<typeof connectDb>) {
   await prisma.$transaction(async tx => {
-    await tx.auditEvent.deleteMany();
-    await tx.ticketHistory.deleteMany();
-    await tx.diagnosticResponse.deleteMany();
-    await tx.appointmentTechnician.deleteMany();
-    await tx.serviceAppointment.deleteMany();
-    await tx.workOrder.deleteMany();
-    await tx.planAssignment.deleteMany();
-    await tx.visit.deleteMany();
-    await tx.blocker.deleteMany();
-    await tx.attachment.deleteMany();
-    await tx.feedback.deleteMany();
-    await tx.fsmFeedback.deleteMany();
-    await tx.callPlan.deleteMany();
-    await tx.deletedTicket.deleteMany();
-    await tx.asset.deleteMany();
-    await tx.externalMapping.deleteMany();
-    await tx.syncState.deleteMany();
-    await tx.cacheSnapshot.deleteMany();
-    await tx.backgroundJob.deleteMany();
-    await tx.integrationEvent.deleteMany();
-    await tx.branchSetting.deleteMany();
-    await tx.ticket.deleteMany();
-    await tx.contract.deleteMany();
-    await tx.contact.deleteMany();
-    await tx.site.deleteMany();
-    await tx.customer.deleteMany();
-    await tx.engineer.deleteMany();
-    await tx.importRecord.deleteMany();
-    await tx.branchGrant.deleteMany();
-    await tx.rolePermission.deleteMany();
-    await tx.permission.deleteMany();
-    await tx.user.deleteMany();
-    await tx.role.deleteMany();
-    await tx.branch.deleteMany();
-    await tx.tenant.deleteMany();
+    await tx.$executeRawUnsafe(
+      'TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "RoleProfile", "AppSetting", "ChargeRate", "ServiceCall", "AppNotification", "PushSubscription" RESTART IDENTITY CASCADE',
+    );
 
     await tx.tenant.create({ data: { id: 1n, code: 'tenant-e2e' } });
     await tx.branch.createMany({

@@ -31,7 +31,9 @@ export type NavViewId =
   | 'native-new-ticket'
   | 'admin-users'
   | 'native-reports'
-  | 'audit-history';
+  | 'audit-history'
+  | 'rate-card'
+  | 'my-jobs';
 
 export type SidebarBadges = {
   openTickets?: number;
@@ -55,6 +57,7 @@ const NAV_GROUPS: Array<{
       { id: 'all-tickets', label: 'All Tickets', badgeKey: 'openTickets', perm: 'tickets:read' },
       { id: 'today', label: 'Today', badgeKey: 'todayCalls', perm: 'tickets:read' },
       { id: 'planner', label: 'Call planner', badgeKey: 'planCount', perm: 'tickets:read' },
+      { id: 'my-jobs', label: 'My Jobs', perm: 'tickets:read' },
       { id: 'blockers', label: 'Blockers', badgeKey: 'blockerCount', perm: 'tickets:read' },
       { id: 'feedback', label: 'Feedback', perm: 'tickets:read' },
     ],
@@ -84,6 +87,7 @@ const NAV_GROUPS: Array<{
       { id: 'ticket-categories', label: 'Ticket Categories', perm: 'masters:read' },
       { id: 'diagnostic-questions', label: 'Diagnostic Questions', perm: 'masters:read' },
       { id: 'sla-policies', label: 'SLA & Business Hours', perm: 'masters:read' },
+      { id: 'rate-card', label: 'Rate Card & GST', perm: 'masters:read' },
     ],
   },
   {
@@ -127,6 +131,8 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'admin-users': 'Users & Six-Role Permissions',
   'native-reports': 'Parameterized Service Reports',
   'audit-history': 'Audit History',
+  'rate-card': 'Rate Card & Default GST',
+  'my-jobs': 'My Jobs & Notifications',
 };
 
 export function AppShell(props: {

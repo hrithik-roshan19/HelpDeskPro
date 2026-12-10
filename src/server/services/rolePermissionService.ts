@@ -11,6 +11,12 @@ export const ACTION_LABELS = {
   cancel: 'Cancel',
   close: 'Close',
   sync: 'Sync from ERPNext',
+  assign: 'Assign & Schedule',
+  overbook: 'Overbook Engineer',
+  charges: 'Edit Charges',
+  approve: 'Approve Charges',
+  billing: 'Manage Billing',
+  complete: 'Complete Call',
 } as const;
 
 export type DocAction = keyof typeof ACTION_LABELS;
@@ -32,6 +38,16 @@ export const DOCTYPES = {
   Holiday: { actions: ['read', 'create', 'write', 'delete', 'sync'], owner: false, note: '' },
   User: { actions: ['read', 'create', 'write'], owner: false, note: '' },
   Role: { actions: ['read', 'write'], owner: false, note: 'Admin only.' },
+  'Service Call': {
+    actions: ['read', 'create', 'write', 'assign', 'overbook', 'charges', 'approve', 'billing', 'complete', 'cancel'],
+    owner: true,
+    note: 'Own = assigned engineer on the service call.',
+  },
+  'Rate Card': {
+    actions: ['read', 'create', 'write'],
+    owner: false,
+    note: 'Standard labor, travel, spares & default GST rate.',
+  },
 } as const satisfies Record<string, { actions: readonly DocAction[]; owner: boolean; note: string }>;
 
 export type DoctypeName = keyof typeof DOCTYPES;

@@ -49,6 +49,7 @@ export const PHASE1_ROLE_PERMISSIONS: Record<string, string[]> = {
     'reports:read',
   ],
   Director: ['tickets:read', 'masters:read', 'reports:read'],
+  'Accounts Team': ['tickets:read', 'masters:read', 'reports:read'],
 };
 
 export async function seedRbacRoles(prisma: PrismaClient): Promise<Map<string, bigint>> {

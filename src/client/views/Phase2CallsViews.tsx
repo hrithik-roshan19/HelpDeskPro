@@ -1,0 +1,1291 @@
+import React, { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError, apiFetch, todayIstDate } from '../lib/api.ts';
+import { useAuth } from '../lib/authContext.tsx';
+import { Badge, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
+
+type Phase2Tab = 'dispatch' | 'calendar' | 'kanban' | 'calls' | 'rate-card' | 'my-jobs';
+
+type ServiceCallRow = {
+  id: string;
+  callNo: string;
+  callType: string;
+  status: string;
+  priority: string;
+  subject: string;
+  description: string | null;
+  scheduledDate: string | null;
+  slotStart: string | null;
+  slotEnd: string | null;
+  coverage: string;
+  chargeType: string;
+  estimatedTotal: string | null;
+  taxRate: string | null;
+  approvalStatus: string;
+  approvedAmount: string | null;
+  approvedByName: string | null;
+  approvalMethod: string | null;
+  approvalNote: string | null;
+  actualCharge: string | null;
+  invoiceStatus: string;
+  invoiceRef: string | null;
+  paymentStatus: string;
+  workDone: string | null;
+  cancelReason: string | null;
+  customerId: string;
+  siteId: string;
+  categoryId: string;
+  ticketId: string | null;
+  engineers: Array<{
+    id: string;
+    engineerId: string;
+    isLead: boolean;
+  }>;
+};
+
+type EngineerBoardRow = {
+  id: string;
+  displayName: string;
+  canLead: boolean;
+  maxJobsPerDay: number;
+  status: string;
+};
+
+type DispatchResponse = {
+  unassigned: ServiceCallRow[];
+  scheduled: ServiceCallRow[];
+  engineers: EngineerBoardRow[];
+};
+
+type ChargeRateRow = {
+  id: string;
+  name: string;
+  lineType: string;
+  rate: string;
+  unit: string;
+  isActive: boolean;
+};
+
+type AppNotificationRow = {
+  id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  readAt: string | null;
+  createdAt: string;
+};
+
+type CallDetailResponse = {
+  call: ServiceCallRow & {
+    chargeLines: Array<{
+      id: string;
+      lineType: string;
+      description: string;
+      qty: string;
+      rate: string;
+      amount: string;
+    }>;
+    activities: Array<{
+      id: string;
+      action: string;
+      actorRef: string | null;
+      note: string | null;
+      createdAt: string;
+    }>;
+  };
+};
+
+const KANBAN_COLUMNS = [
+  'Pending Assignment',
+  'Scheduled',
+  'In Progress',
+  'Awaiting Material',
+  'Awaiting Approval',
+  'Completed',
+  'Cancelled',
+] as const;
+
+const CALL_TRANSITIONS: Record<string, string[]> = {
+  'Pending Assignment': ['Scheduled', 'In Progress', 'Cancelled'],
+  Scheduled: ['In Progress', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  'In Progress': ['Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  'Awaiting Material': ['In Progress', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  'Awaiting Approval': ['In Progress', 'Completed', 'Cancelled'],
+  Completed: [],
+  Cancelled: [],
+};
+
+function statusTone(status: string): BadgeTone {
+  switch (status) {
+    case 'Completed':
+      return 'success';
+    case 'Cancelled':
+      return 'danger';
+    case 'In Progress':
+    case 'Scheduled':
+      return 'info';
+    case 'Awaiting Material':
+    case 'Awaiting Approval':
+      return 'warning';
+    default:
+      return 'neutral';
+  }
+}
+
+function addDaysIso(isoDate: string, days: number): string {
+  const dt = new Date(`${isoDate}T00:00:00.000Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
+  const { branchId, reqCtx, notify, can } = useAuth();
+  const qc = useQueryClient();
+
+  const [tab, setTab] = useState<Phase2Tab>(props.initialTab ?? 'dispatch');
+  const [boardDate, setBoardDate] = useState(() => todayIstDate());
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<'overview' | 'assign' | 'charges' | 'billing' | 'activity'>('overview');
+
+  // New Service Call modal
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newCallType, setNewCallType] = useState('Complaint');
+  const [newTicketId, setNewTicketId] = useState('');
+  const [newCustomerId, setNewCustomerId] = useState('');
+  const [newSiteId, setNewSiteId] = useState('');
+  const [newCategoryId, setNewCategoryId] = useState('');
+  const [newPriority, setNewPriority] = useState('P3');
+  const [newCoverage, setNewCoverage] = useState('Warranty');
+  const [newChargeType, setNewChargeType] = useState('Free (Warranty)');
+  const [newSubject, setNewSubject] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+
+  // Assign form state
+  const [assignEngineerIds, setAssignEngineerIds] = useState<string[]>([]);
+  const [assignLeadId, setAssignLeadId] = useState('');
+  const [assignDate, setAssignDate] = useState(() => todayIstDate());
+  const [assignFrom, setAssignFrom] = useState('10:00');
+  const [assignTo, setAssignTo] = useState('12:00');
+  const [allowOverbook, setAllowOverbook] = useState(false);
+  const [overbookReason, setOverbookReason] = useState('');
+  const [confirmSlotClash, setConfirmSlotClash] = useState(false);
+
+  // Transition state
+  const [workDoneInput, setWorkDoneInput] = useState('');
+  const [cancelReasonInput, setCancelReasonInput] = useState('');
+  const [actualChargeInput, setActualChargeInput] = useState('');
+
+  // Charges & approval state
+  const [taxRateEdit, setTaxRateEdit] = useState('18');
+  const [chargeLinesEdit, setChargeLinesEdit] = useState<Array<{ lineType: string; description: string; qty: string; rate: string }>>([]);
+  const [approvedByInput, setApprovedByInput] = useState('');
+  const [approvalMethodInput, setApprovalMethodInput] = useState('Phone');
+  const [approvalNoteInput, setApprovalNoteInput] = useState('');
+
+  // Billing state
+  const [invoiceStatusInput, setInvoiceStatusInput] = useState('Invoiced');
+  const [invoiceRefInput, setInvoiceRefInput] = useState('');
+  const [paymentStatusInput, setPaymentStatusInput] = useState('Paid');
+
+  // Rate card creation state
+  const [rateName, setRateName] = useState('');
+  const [rateLineType, setRateLineType] = useState('Labour');
+  const [rateUnitPrice, setRateUnitPrice] = useState('500');
+  const [rateUnit, setRateUnit] = useState('per visit');
+  const [defaultTaxInput, setDefaultTaxInput] = useState('18');
+
+  const dispatchQuery = useQuery({
+    queryKey: [branchId, 'phase2-dispatch', boardDate],
+    queryFn: () => apiFetch<DispatchResponse>(reqCtx, '/api/calls/board/dispatch'),
+    enabled: Boolean(branchId) && tab === 'dispatch',
+  });
+
+  const calendarQuery = useQuery({
+    queryKey: [branchId, 'phase2-calendar'],
+    queryFn: () => apiFetch<{ items: ServiceCallRow[] }>(reqCtx, '/api/calls/board/calendar'),
+    enabled: Boolean(branchId) && tab === 'calendar',
+  });
+
+  const kanbanQuery = useQuery({
+    queryKey: [branchId, 'phase2-kanban'],
+    queryFn: () => apiFetch<{ columns: Record<string, ServiceCallRow[]> }>(reqCtx, '/api/calls/board/kanban'),
+    enabled: Boolean(branchId) && tab === 'kanban',
+  });
+
+  const callsQuery = useQuery({
+    queryKey: [branchId, 'phase2-calls', statusFilter],
+    queryFn: () =>
+      apiFetch<{ items: ServiceCallRow[] }>(
+        reqCtx,
+        statusFilter ? `/api/calls?status=${encodeURIComponent(statusFilter)}` : '/api/calls',
+      ),
+    enabled: Boolean(branchId) && (tab === 'calls' || tab === 'dispatch'),
+  });
+
+  const rateCardQuery = useQuery({
+    queryKey: [branchId, 'phase2-rate-card'],
+    queryFn: () => apiFetch<{ items: ChargeRateRow[]; defaultTaxRate: number }>(reqCtx, '/api/rate-card'),
+    enabled: Boolean(branchId) && (tab === 'rate-card' || selectedCallId !== null),
+  });
+
+  const myJobsQuery = useQuery({
+    queryKey: [branchId, 'phase2-my-jobs'],
+    queryFn: () => apiFetch<{ items: ServiceCallRow[] }>(reqCtx, '/api/my-jobs'),
+    enabled: Boolean(branchId) && tab === 'my-jobs',
+  });
+
+  const notificationsQuery = useQuery({
+    queryKey: [branchId, 'phase2-notifications'],
+    queryFn: () => apiFetch<{ items: AppNotificationRow[]; unread: number }>(reqCtx, '/api/app-notifications'),
+    enabled: Boolean(branchId),
+  });
+
+  const engineersQuery = useQuery({
+    queryKey: [branchId, 'phase2-engineers'],
+    queryFn: () => apiFetch<{ rows: EngineerBoardRow[] }>(reqCtx, '/api/engineers'),
+    enabled: Boolean(branchId),
+  });
+
+  const nativeTicketsQuery = useQuery({
+    queryKey: [branchId, 'phase2-open-tickets'],
+    queryFn: () =>
+      apiFetch<{ rows: Array<{ id: string; ticketNumber: string; summary: string; localStatus: string; customerId: string; serviceSiteId: string | null; categoryId: string | null }> }>(
+        reqCtx,
+        '/api/native/tickets',
+      ),
+    enabled: Boolean(branchId) && createOpen,
+  });
+
+  const customersQuery = useQuery({
+    queryKey: [branchId, 'phase2-customers'],
+    queryFn: () => apiFetch<{ rows: Array<{ id: string; name: string }> }>(reqCtx, '/api/customers'),
+    enabled: Boolean(branchId) && createOpen,
+  });
+
+  const sitesQuery = useQuery({
+    queryKey: [branchId, 'phase2-sites', newCustomerId],
+    queryFn: () => apiFetch<{ rows: Array<{ id: string; siteName: string; siteCode: string }> }>(reqCtx, `/api/sites?customerId=${encodeURIComponent(newCustomerId)}`),
+    enabled: Boolean(branchId) && createOpen && Boolean(newCustomerId),
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: [branchId, 'phase2-categories'],
+    queryFn: () => apiFetch<{ rows: Array<{ id: string; name: string }> }>(reqCtx, '/api/ticket-categories'),
+    enabled: Boolean(branchId) && createOpen,
+  });
+
+  const callDetailQuery = useQuery({
+    queryKey: [branchId, 'phase2-call-detail', selectedCallId],
+    queryFn: () => apiFetch<CallDetailResponse>(reqCtx, `/api/calls/${selectedCallId}`),
+    enabled: Boolean(branchId) && Boolean(selectedCallId),
+  });
+
+  const refreshPhase2 = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-dispatch'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-calendar'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-kanban'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-calls'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-call-detail'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-notifications'] }),
+    ]);
+  };
+
+  const openCallDetail = (call: ServiceCallRow) => {
+    setSelectedCallId(call.id);
+    setDetailTab('overview');
+    setAssignEngineerIds(call.engineers.map(e => e.engineerId));
+    setAssignLeadId(call.engineers.find(e => e.isLead)?.engineerId ?? call.engineers[0]?.engineerId ?? '');
+    setAssignDate(call.scheduledDate ? call.scheduledDate.slice(0, 10) : boardDate);
+    setAssignFrom(call.slotStart ?? '10:00');
+    setAssignTo(call.slotEnd ?? '12:00');
+    setAllowOverbook(false);
+    setOverbookReason('');
+    setConfirmSlotClash(false);
+    setWorkDoneInput(call.workDone ?? '');
+    setCancelReasonInput(call.cancelReason ?? '');
+    setActualChargeInput(call.actualCharge ?? call.estimatedTotal ?? '');
+    setTaxRateEdit(call.taxRate ?? String(rateCardQuery.data?.defaultTaxRate ?? 18));
+    setApprovedByInput(call.approvedByName ?? '');
+    setInvoiceStatusInput(call.invoiceStatus === 'Invoiced' ? 'Invoiced' : 'Invoiced');
+    setInvoiceRefInput(call.invoiceRef ?? '');
+    setPaymentStatusInput(call.paymentStatus ?? 'Paid');
+  };
+
+  const filteredCalls = useMemo(() => {
+    const rows = callsQuery.data?.items ?? [];
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      r => r.callNo.toLowerCase().includes(q) || r.subject.toLowerCase().includes(q),
+    );
+  }, [callsQuery.data, searchTerm]);
+
+  const handleCreateCall = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const selectedTicket = (nativeTicketsQuery.data?.rows ?? []).find(t => t.id === newTicketId);
+      const res = await apiFetch<{ call: ServiceCallRow }>(reqCtx, '/api/calls', {
+        method: 'POST',
+        body: JSON.stringify({
+          callType: newCallType,
+          ticketId: newTicketId || undefined,
+          customerId: newCustomerId || selectedTicket?.customerId,
+          siteId: newSiteId || selectedTicket?.serviceSiteId,
+          categoryId: newCategoryId || selectedTicket?.categoryId || categoriesQuery.data?.rows?.[0]?.id,
+          priority: newPriority,
+          coverage: newCoverage,
+          chargeType: newChargeType,
+          subject: newSubject,
+          description: newDescription || undefined,
+        }),
+      });
+      notify(`Service Call ${res.call.callNo} created`, 'ok');
+      setCreateOpen(false);
+      setNewSubject('');
+      setNewDescription('');
+      await refreshPhase2();
+      openCallDetail(res.call);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Failed to create service call', 'err');
+    }
+  };
+
+  const handleAssignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCallId) return;
+    try {
+      await apiFetch(reqCtx, `/api/calls/${selectedCallId}/assign`, {
+        method: 'POST',
+        body: JSON.stringify({
+          engineerIds: assignEngineerIds,
+          leadEngineerId: assignLeadId || undefined,
+          scheduledDate: assignDate,
+          slotStart: assignFrom,
+          slotEnd: assignTo,
+          allowOverbook,
+          overbookReason: allowOverbook ? overbookReason : undefined,
+          confirmSlotClash,
+        }),
+      });
+      notify('Service call assigned & scheduled', 'ok');
+      await refreshPhase2();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Assignment failed', 'err');
+    }
+  };
+
+  const handleTransition = async (toStatus: string) => {
+    if (!selectedCallId) return;
+    try {
+      await apiFetch(reqCtx, `/api/calls/${selectedCallId}/transition`, {
+        method: 'POST',
+        body: JSON.stringify({
+          toStatus,
+          workDone: workDoneInput || undefined,
+          cancelReason: cancelReasonInput || undefined,
+          actualCharge: actualChargeInput ? Number(actualChargeInput) : undefined,
+        }),
+      });
+      notify(`Call moved to ${toStatus}`, 'ok');
+      await refreshPhase2();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Status transition failed', 'err');
+    }
+  };
+
+  const handleSaveCharges = async () => {
+    if (!selectedCallId) return;
+    try {
+      await apiFetch(reqCtx, `/api/calls/${selectedCallId}/charges`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          taxRate: Number(taxRateEdit || '18'),
+          lines: chargeLinesEdit.map(l => ({
+            lineType: l.lineType,
+            description: l.description,
+            qty: Number(l.qty || '1'),
+            rate: Number(l.rate || '0'),
+          })),
+        }),
+      });
+      notify('Service charges updated', 'ok');
+      await refreshPhase2();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Failed to update charges', 'err');
+    }
+  };
+
+  const handleApprove = async (decision: 'Approved' | 'Rejected') => {
+    if (!selectedCallId) return;
+    try {
+      await apiFetch(reqCtx, `/api/calls/${selectedCallId}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision,
+          approvedByName: approvedByInput || 'Customer Representative',
+          approvalMethod: approvalMethodInput,
+          approvalNote: approvalNoteInput || undefined,
+        }),
+      });
+      notify(`Charges ${decision}`, 'ok');
+      await refreshPhase2();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Approval failed', 'err');
+    }
+  };
+
+  const handleSaveBilling = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCallId) return;
+    try {
+      await apiFetch(reqCtx, `/api/calls/${selectedCallId}/billing`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          invoiceStatus: invoiceStatusInput,
+          invoiceRef: invoiceRefInput || undefined,
+          paymentStatus: paymentStatusInput,
+          actualCharge: actualChargeInput ? Number(actualChargeInput) : undefined,
+        }),
+      });
+      notify('Billing & invoice updated', 'ok');
+      await refreshPhase2();
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Billing update failed', 'err');
+    }
+  };
+
+  const handleCreateRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch(reqCtx, '/api/rate-card', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: rateName,
+          lineType: rateLineType,
+          rate: Number(rateUnitPrice),
+          unit: rateUnit,
+        }),
+      });
+      notify('Rate card item added', 'ok');
+      setRateName('');
+      await qc.invalidateQueries({ queryKey: [branchId, 'phase2-rate-card'] });
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Failed to add rate card item', 'err');
+    }
+  };
+
+  const handleSaveDefaultTax = async () => {
+    try {
+      await apiFetch(reqCtx, '/api/rate-card/settings/tax-rate', {
+        method: 'PUT',
+        body: JSON.stringify({ defaultTaxRate: Number(defaultTaxInput) }),
+      });
+      notify(`Default GST rate updated to ${defaultTaxInput}%`, 'ok');
+      await qc.invalidateQueries({ queryKey: [branchId, 'phase2-rate-card'] });
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Failed to update default GST rate', 'err');
+    }
+  };
+
+  const handleMarkNotificationsRead = async (notificationId?: string) => {
+    await apiFetch(reqCtx, '/api/app-notifications/read', {
+      method: 'POST',
+      body: JSON.stringify(notificationId ? { ids: [notificationId] } : { all: true }),
+    });
+    await qc.invalidateQueries({ queryKey: [branchId, 'phase2-notifications'] });
+  };
+
+  const activeCall = callDetailQuery.data?.call;
+  const unreadCount = notificationsQuery.data?.unread ?? 0;
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Service Calls, Dispatch & Billing (Phase 2)"
+        breadcrumbs={['Workspace', 'Call Planner & Dispatch']}
+        subtitle="Native PostgreSQL service calls, dispatch board, calendar, kanban, rate card, charge approvals and billing."
+        actions={
+          can('tickets:write') ? (
+            <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => setCreateOpen(true)}>
+              + New Service Call
+            </button>
+          ) : undefined
+        }
+      />
+
+      {/* Unified Phase 2 Tab Strip */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2">
+        {(
+          [
+            ['dispatch', 'Dispatch Board'],
+            ['calendar', 'Calendar'],
+            ['kanban', 'Kanban'],
+            ['calls', 'Service Calls & Billing'],
+            ['rate-card', 'Rate Card & GST'],
+            ['my-jobs', `My Jobs${unreadCount > 0 ? ` (${unreadCount})` : ''}`],
+          ] as Array<[Phase2Tab, string]>
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              tab === id
+                ? 'bg-[#0f6e56] text-white'
+                : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+
+        <div className="ml-auto flex items-center gap-2">
+          <label className="text-xs text-[var(--text-secondary)]">Date (IST)</label>
+          <input
+            type="date"
+            value={boardDate}
+            onChange={e => setBoardDate(e.target.value)}
+            className="hd-input text-xs"
+          />
+        </div>
+      </div>
+
+      {/* DISPATCH BOARD */}
+      {tab === 'dispatch' && (
+        <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+          <div className="hd-card p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Unscheduled Queue
+              </h3>
+              <Badge tone="warning">{dispatchQuery.data?.unassigned.length ?? 0}</Badge>
+            </div>
+            <div className="space-y-2 max-h-[520px] overflow-y-auto">
+              {(dispatchQuery.data?.unassigned ?? []).map(call => (
+                <button
+                  key={call.id}
+                  type="button"
+                  onClick={() => openCallDetail(call)}
+                  className="w-full rounded-md border border-[var(--border)] p-2.5 text-left hover:border-[#0f6e56] transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mono text-xs font-semibold text-[#0f6e56]">{call.callNo}</span>
+                    <Badge tone={statusTone(call.status)}>{call.priority}</Badge>
+                  </div>
+                  <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">{call.subject}</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{call.callType} • {call.coverage}</div>
+                </button>
+              ))}
+              {!dispatchQuery.isLoading && (dispatchQuery.data?.unassigned.length ?? 0) === 0 && (
+                <div className="py-6 text-center text-xs text-[var(--text-secondary)]">No unscheduled calls.</div>
+              )}
+            </div>
+          </div>
+
+          <div className="hd-card p-3 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Engineer Capacity & Scheduled Jobs ({boardDate})
+            </h3>
+            <div className="space-y-3">
+              {(dispatchQuery.data?.engineers ?? []).map(eng => {
+                const jobs = (dispatchQuery.data?.scheduled ?? []).filter(
+                  c => (!c.scheduledDate || c.scheduledDate.slice(0, 10) === boardDate) &&
+                    c.engineers.some(e => e.engineerId === eng.id),
+                );
+                const overbooked = jobs.length > eng.maxJobsPerDay;
+                return (
+                  <div key={eng.id} className="rounded-md border border-[var(--border)] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold">{eng.displayName}</span>
+                        {eng.canLead && <Badge tone="info">Lead</Badge>}
+                        {overbooked && <Badge tone="danger">Overbooked</Badge>}
+                      </div>
+                      <span className="mono text-xs text-[var(--text-secondary)]">
+                        {jobs.length} / {eng.maxJobsPerDay} jobs
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {jobs.map(job => (
+                        <button
+                          key={job.id}
+                          type="button"
+                          onClick={() => openCallDetail(job)}
+                          className="rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-left text-xs hover:border-[#0f6e56]"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="mono font-semibold text-[#0f6e56]">{job.callNo}</span>
+                            <span className="mono text-[11px] text-[var(--text-secondary)]">
+                              {job.slotStart ?? '--:--'}–{job.slotEnd ?? '--:--'}
+                            </span>
+                            <Badge tone={statusTone(job.status)}>{job.status}</Badge>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--text-primary)]">{job.subject}</div>
+                        </button>
+                      ))}
+                      {jobs.length === 0 && (
+                        <span className="text-xs text-[var(--text-secondary)]">Available all day</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CALENDAR */}
+      {tab === 'calendar' && (
+        <div className="grid gap-3 md:grid-cols-7">
+          {Array.from({ length: 7 }).map((_, idx) => {
+            const day = addDaysIso(boardDate, idx);
+            const dayCalls = (calendarQuery.data?.items ?? []).filter(
+              c => c.scheduledDate && c.scheduledDate.slice(0, 10) === day,
+            );
+            return (
+              <div key={day} className="hd-card p-2.5 space-y-2 min-h-[240px]">
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-1">
+                  <span className="mono text-xs font-semibold">{day}</span>
+                  <Badge tone="neutral">{dayCalls.length}</Badge>
+                </div>
+                <div className="space-y-1.5">
+                  {dayCalls.map(c => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => openCallDetail(c)}
+                      className="w-full rounded border border-[var(--border)] p-2 text-left text-[11px] hover:border-[#0f6e56]"
+                    >
+                      <div className="mono font-semibold text-[#0f6e56]">{c.callNo}</div>
+                      <div className="font-medium truncate">{c.subject}</div>
+                      <div className="mono text-[var(--text-secondary)]">
+                        {c.slotStart ?? '09:30'}–{c.slotEnd ?? '11:30'}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* KANBAN */}
+      {tab === 'kanban' && (
+        <div className="flex gap-3 overflow-x-auto pb-2">
+          {KANBAN_COLUMNS.map(col => {
+            const cards = kanbanQuery.data?.columns?.[col] ?? [];
+            return (
+              <div key={col} className="hd-card w-64 shrink-0 p-2.5 space-y-2">
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-1.5">
+                  <span className="text-xs font-semibold">{col}</span>
+                  <Badge tone={statusTone(col)}>{cards.length}</Badge>
+                </div>
+                <div className="space-y-2 max-h-[520px] overflow-y-auto">
+                  {cards.map(c => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => openCallDetail(c)}
+                      className="w-full rounded border border-[var(--border)] bg-[var(--bg-primary)] p-2 text-left text-xs hover:border-[#0f6e56]"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="mono font-semibold text-[#0f6e56]">{c.callNo}</span>
+                        <Badge tone="neutral">{c.coverage}</Badge>
+                      </div>
+                      <div className="mt-1 font-medium">{c.subject}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{c.callType}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* SERVICE CALLS & BILLING TABLE */}
+      {tab === 'calls' && (
+        <div className="hd-card p-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              placeholder="Search call #, subject..."
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              className="hd-input text-xs w-64"
+            />
+            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="hd-select text-xs">
+              <option value="">All statuses</option>
+              {KANBAN_COLUMNS.map(s => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="py-2 pr-3">Call #</th>
+                  <th className="py-2 pr-3">Type</th>
+                  <th className="py-2 pr-3">Subject</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Charges</th>
+                  <th className="py-2 pr-3">Invoice / Payment</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {filteredCalls.map(c => (
+                  <tr key={c.id} onClick={() => openCallDetail(c)} className="cursor-pointer hover:bg-[var(--bg-secondary)]">
+                    <td className="py-2 pr-3 mono font-semibold text-[#0f6e56]">{c.callNo}</td>
+                    <td className="py-2 pr-3">{c.callType}</td>
+                    <td className="py-2 pr-3">{c.subject}</td>
+                    <td className="py-2 pr-3"><Badge tone={statusTone(c.status)}>{c.status}</Badge></td>
+                    <td className="py-2 pr-3 mono">
+                      {c.coverage} • ₹{c.estimatedTotal ?? '0.00'} ({c.approvalStatus})
+                    </td>
+                    <td className="py-2 pr-3">
+                      {c.invoiceStatus} {c.invoiceRef ? `(${c.invoiceRef})` : ''} • {c.paymentStatus}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* RATE CARD & GST */}
+      {tab === 'rate-card' && (
+        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+          <div className="hd-card p-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Standard Charge Rate Card
+              </h3>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[var(--text-secondary)]">Default GST %</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={defaultTaxInput}
+                  onChange={e => setDefaultTaxInput(e.target.value)}
+                  className="hd-input w-20 text-xs"
+                />
+                <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={handleSaveDefaultTax}>
+                  Save GST
+                </button>
+              </div>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <tr>
+                  <th className="py-2 pr-3">Name</th>
+                  <th className="py-2 pr-3">Line Type</th>
+                  <th className="py-2 pr-3">Rate (₹)</th>
+                  <th className="py-2 pr-3">Unit</th>
+                  <th className="py-2 pr-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {(rateCardQuery.data?.items ?? []).map(r => (
+                  <tr key={r.id}>
+                    <td className="py-2 pr-3 font-medium">{r.name}</td>
+                    <td className="py-2 pr-3">{r.lineType}</td>
+                    <td className="py-2 pr-3 mono">₹{r.rate}</td>
+                    <td className="py-2 pr-3">{r.unit}</td>
+                    <td className="py-2 pr-3">
+                      <Badge tone={r.isActive ? 'success' : 'neutral'}>{r.isActive ? 'Active' : 'Inactive'}</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <form onSubmit={handleCreateRate} className="hd-card p-3 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Add Rate Card Item
+            </h3>
+            <div className="space-y-2">
+              <input
+                type="text"
+                required
+                placeholder="Item name (e.g. Standard Visit)"
+                value={rateName}
+                onChange={e => setRateName(e.target.value)}
+                className="hd-input w-full text-xs"
+              />
+              <select value={rateLineType} onChange={e => setRateLineType(e.target.value)} className="hd-select w-full text-xs">
+                <option value="Visit charge">Visit charge</option>
+                <option value="Special service">Special service</option>
+                <option value="Labour">Labour</option>
+                <option value="Travel">Travel</option>
+                <option value="Transportation">Transportation</option>
+                <option value="Material">Material</option>
+                <option value="Additional visit">Additional visit</option>
+                <option value="Discount">Discount</option>
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                required
+                placeholder="Rate ₹"
+                value={rateUnitPrice}
+                onChange={e => setRateUnitPrice(e.target.value)}
+                className="hd-input w-full text-xs"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Unit (per visit / per hour)"
+                value={rateUnit}
+                onChange={e => setRateUnit(e.target.value)}
+                className="hd-input w-full text-xs"
+              />
+              <button type="submit" className="hd-btn hd-btn-primary w-full text-xs">Add Rate Item</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MY JOBS & NOTIFICATIONS */}
+      {tab === 'my-jobs' && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="hd-card p-3 space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              My Assigned Jobs
+            </h3>
+            {(myJobsQuery.data?.items ?? []).map(job => (
+              <button
+                key={job.id}
+                type="button"
+                onClick={() => openCallDetail(job)}
+                className="w-full rounded border border-[var(--border)] p-2.5 text-left text-xs hover:border-[#0f6e56]"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="mono font-semibold text-[#0f6e56]">{job.callNo}</span>
+                  <Badge tone={statusTone(job.status)}>{job.status}</Badge>
+                </div>
+                <div className="mt-1 font-medium">{job.subject}</div>
+                <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  {job.scheduledDate ? job.scheduledDate.slice(0, 10) : 'Unscheduled'} {job.slotStart ?? ''}
+                </div>
+              </button>
+            ))}
+            {(myJobsQuery.data?.items.length ?? 0) === 0 && (
+              <div className="py-6 text-center text-xs text-[var(--text-secondary)]">No jobs assigned to your account.</div>
+            )}
+          </div>
+
+          <div className="hd-card p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                In-App Notifications ({unreadCount} unread)
+              </h3>
+              {unreadCount > 0 && (
+                <button type="button" className="hd-btn text-xs" onClick={() => handleMarkNotificationsRead()}>
+                  Mark All Read
+                </button>
+              )}
+            </div>
+            {(notificationsQuery.data?.items ?? []).map(n => (
+              <div
+                key={n.id}
+                className={`rounded border p-2.5 text-xs ${n.readAt ? 'border-[var(--border)] opacity-75' : 'border-[#0f6e56] bg-[var(--bg-secondary)]'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">{n.title}</span>
+                  {!n.readAt && (
+                    <button type="button" className="text-[11px] text-[#0f6e56] underline" onClick={() => handleMarkNotificationsRead(n.id)}>
+                      Mark Read
+                    </button>
+                  )}
+                </div>
+                {n.body && <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{n.body}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* CREATE SERVICE CALL MODAL */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form onSubmit={handleCreateCall} className="hd-card w-full max-w-lg p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Create Native Service Call</h3>
+              <button type="button" className="text-xs text-[var(--text-secondary)]" onClick={() => setCreateOpen(false)}>Close</button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <select value={newCallType} onChange={e => setNewCallType(e.target.value)} className="hd-select text-xs">
+                <option value="Complaint">Complaint (Ticket Required)</option>
+                <option value="AMC Visit">AMC Visit</option>
+                <option value="Warranty">Warranty</option>
+                <option value="Installation">Installation</option>
+                <option value="Inspection">Inspection</option>
+                <option value="Preventive Maintenance">Preventive Maintenance</option>
+              </select>
+              <select value={newPriority} onChange={e => setNewPriority(e.target.value)} className="hd-select text-xs">
+                <option value="P1">P1</option>
+                <option value="P2">P2</option>
+                <option value="P3">P3</option>
+                <option value="P4">P4</option>
+              </select>
+            </div>
+            {newCallType === 'Complaint' && (
+              <select value={newTicketId} onChange={e => setNewTicketId(e.target.value)} required className="hd-select w-full text-xs">
+                <option value="">Select Open Native Ticket...</option>
+                {(nativeTicketsQuery.data?.rows ?? [])
+                  .filter(t => t.localStatus !== 'Closed' && t.localStatus !== 'Cancelled')
+                  .map(t => (
+                    <option key={t.id} value={t.id}>
+                      {t.ticketNumber} — {t.summary} ({t.localStatus})
+                    </option>
+                  ))}
+              </select>
+            )}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <select value={newCustomerId} onChange={e => { setNewCustomerId(e.target.value); setNewSiteId(''); }} className="hd-select text-xs">
+                <option value="">Select Customer...</option>
+                {(customersQuery.data?.rows ?? []).map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <select value={newSiteId} onChange={e => setNewSiteId(e.target.value)} className="hd-select text-xs">
+                <option value="">Select Site...</option>
+                {(sitesQuery.data?.rows ?? []).map(s => (
+                  <option key={s.id} value={s.id}>{s.siteCode} — {s.siteName}</option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <select value={newCategoryId} onChange={e => setNewCategoryId(e.target.value)} className="hd-select text-xs">
+                <option value="">Category...</option>
+                {(categoriesQuery.data?.rows ?? []).map(cat => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </select>
+              <select value={newCoverage} onChange={e => setNewCoverage(e.target.value)} className="hd-select text-xs">
+                <option value="Warranty">Warranty</option>
+                <option value="AMC">AMC</option>
+                <option value="Chargeable">Chargeable</option>
+              </select>
+              <select value={newChargeType} onChange={e => setNewChargeType(e.target.value)} className="hd-select text-xs">
+                <option value="Free (Warranty)">Free (Warranty)</option>
+                <option value="Free (AMC)">Free (AMC)</option>
+                <option value="Visit charge">Visit charge</option>
+                <option value="Quoted">Quoted</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              required
+              placeholder="Subject"
+              value={newSubject}
+              onChange={e => setNewSubject(e.target.value)}
+              className="hd-input w-full text-xs"
+            />
+            <textarea
+              placeholder="Work scope / notes"
+              value={newDescription}
+              onChange={e => setNewDescription(e.target.value)}
+              className="hd-input w-full text-xs"
+              rows={2}
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" className="hd-btn text-xs" onClick={() => setCreateOpen(false)}>Cancel</button>
+              <button type="submit" className="hd-btn hd-btn-primary text-xs">Create Service Call</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* CALL DETAIL DRAWER / MODAL */}
+      {selectedCallId && activeCall && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/45">
+          <div className="hd-card h-full w-full max-w-2xl overflow-y-auto rounded-none p-4 space-y-4">
+            <div className="flex items-start justify-between border-b border-[var(--border)] pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="mono text-sm font-bold text-[#0f6e56]">{activeCall.callNo}</span>
+                  <Badge tone={statusTone(activeCall.status)}>{activeCall.status}</Badge>
+                  <Badge tone="neutral">{activeCall.callType}</Badge>
+                </div>
+                <h3 className="mt-1 text-sm font-semibold">{activeCall.subject}</h3>
+              </div>
+              <button type="button" className="hd-btn text-xs" onClick={() => setSelectedCallId(null)}>Close</button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2">
+              {(['overview', 'assign', 'charges', 'billing', 'activity'] as const).map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => {
+                    setDetailTab(t);
+                    if (t === 'charges') {
+                      setChargeLinesEdit(
+                        activeCall.chargeLines.map(l => ({
+                          lineType: l.lineType,
+                          description: l.description,
+                          qty: l.qty,
+                          rate: l.rate,
+                        })),
+                      );
+                    }
+                  }}
+                  className={`rounded px-2.5 py-1 text-xs font-medium capitalize ${
+                    detailTab === t ? 'bg-[#0f6e56] text-white' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+
+            {detailTab === 'overview' && (
+              <div className="space-y-3 text-xs">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <MetricCard label="Coverage" value={activeCall.coverage} />
+                  <MetricCard label="Total (incl. GST)" value={`₹${activeCall.estimatedTotal ?? '0.00'}`} />
+                  <MetricCard label="Approval" value={activeCall.approvalStatus} />
+                </div>
+                <div className="space-y-2">
+                  <label className="block font-medium">Work Done Notes (required to complete)</label>
+                  <textarea value={workDoneInput} onChange={e => setWorkDoneInput(e.target.value)} className="hd-input w-full text-xs" rows={2} />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block font-medium">Actual Charge (₹)</label>
+                      <input type="number" step="0.01" value={actualChargeInput} onChange={e => setActualChargeInput(e.target.value)} className="hd-input w-full text-xs" />
+                    </div>
+                    <div>
+                      <label className="block font-medium">Cancel Reason</label>
+                      <input type="text" value={cancelReasonInput} onChange={e => setCancelReasonInput(e.target.value)} className="hd-input w-full text-xs" />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {(CALL_TRANSITIONS[activeCall.status] ?? []).map(nextSt => (
+                      <button
+                        key={nextSt}
+                        type="button"
+                        onClick={() => handleTransition(nextSt)}
+                        className={`hd-btn text-xs ${nextSt === 'Completed' ? 'hd-btn-primary' : ''}`}
+                      >
+                        Move to {nextSt}
+                      </button>
+                    ))}
+                    {activeCall.status === 'Completed' && (
+                      <Badge tone="success">Completed (Permanently Closed)</Badge>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {detailTab === 'assign' && (
+              <form onSubmit={handleAssignSubmit} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-medium mb-1">Select Active Engineers</label>
+                  <div className="grid gap-1.5 sm:grid-cols-2 max-h-40 overflow-y-auto border border-[var(--border)] rounded p-2">
+                    {(engineersQuery.data?.rows ?? [])
+                      .filter(e => e.status === 'Active')
+                      .map(eng => {
+                        const checked = assignEngineerIds.includes(eng.id);
+                        return (
+                          <label key={eng.id} className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={ev => {
+                                if (ev.target.checked) setAssignEngineerIds([...assignEngineerIds, eng.id]);
+                                else setAssignEngineerIds(assignEngineerIds.filter(id => id !== eng.id));
+                              }}
+                            />
+                            <span>{eng.displayName} {eng.canLead ? '(Lead)' : ''}</span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+                {assignEngineerIds.length > 1 && (
+                  <div>
+                    <label className="block font-medium">Lead Engineer</label>
+                    <select value={assignLeadId} onChange={e => setAssignLeadId(e.target.value)} className="hd-select w-full text-xs">
+                      <option value="">Select lead...</option>
+                      {assignEngineerIds.map(id => {
+                        const eng = (engineersQuery.data?.rows ?? []).find(r => r.id === id);
+                        return <option key={id} value={id}>{eng?.displayName ?? id}</option>;
+                      })}
+                    </select>
+                  </div>
+                )}
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <input type="date" value={assignDate} onChange={e => setAssignDate(e.target.value)} className="hd-input text-xs" />
+                  <input type="time" value={assignFrom} onChange={e => setAssignFrom(e.target.value)} className="hd-input text-xs" />
+                  <input type="time" value={assignTo} onChange={e => setAssignTo(e.target.value)} className="hd-input text-xs" />
+                </div>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={allowOverbook} onChange={e => setAllowOverbook(e.target.checked)} />
+                  <span>Allow Overbook (requires reason)</span>
+                </label>
+                {allowOverbook && (
+                  <input type="text" required placeholder="Overbook reason" value={overbookReason} onChange={e => setOverbookReason(e.target.value)} className="hd-input w-full text-xs" />
+                )}
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={confirmSlotClash} onChange={e => setConfirmSlotClash(e.target.checked)} />
+                  <span>Confirm time-slot overlap if engineer has an adjacent call</span>
+                </label>
+                <button type="submit" className="hd-btn hd-btn-primary text-xs">Assign & Schedule</button>
+              </form>
+            )}
+
+            {detailTab === 'charges' && (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-medium mb-1">GST %</label>
+                  <input type="number" step="0.01" value={taxRateEdit} onChange={e => setTaxRateEdit(e.target.value)} className="hd-input w-32 text-xs" />
+                </div>
+                <div className="space-y-2">
+                  {chargeLinesEdit.map((line, idx) => (
+                    <div key={idx} className="grid gap-1.5 sm:grid-cols-[110px_1fr_70px_90px_auto]">
+                      <select
+                        value={line.lineType}
+                        onChange={e => {
+                          const next = [...chargeLinesEdit];
+                          next[idx] = { ...line, lineType: e.target.value };
+                          setChargeLinesEdit(next);
+                        }}
+                        className="hd-select text-xs"
+                      >
+                        <option value="Visit charge">Visit charge</option>
+                        <option value="Special service">Special service</option>
+                        <option value="Labour">Labour</option>
+                        <option value="Travel">Travel</option>
+                        <option value="Transportation">Transportation</option>
+                        <option value="Material">Material</option>
+                        <option value="Additional visit">Additional visit</option>
+                        <option value="Discount">Discount</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Description"
+                        value={line.description}
+                        onChange={e => {
+                          const next = [...chargeLinesEdit];
+                          next[idx] = { ...line, description: e.target.value };
+                          setChargeLinesEdit(next);
+                        }}
+                        className="hd-input text-xs"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={line.qty}
+                        onChange={e => {
+                          const next = [...chargeLinesEdit];
+                          next[idx] = { ...line, qty: e.target.value };
+                          setChargeLinesEdit(next);
+                        }}
+                        className="hd-input text-xs"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={line.rate}
+                        onChange={e => {
+                          const next = [...chargeLinesEdit];
+                          next[idx] = { ...line, rate: e.target.value };
+                          setChargeLinesEdit(next);
+                        }}
+                        className="hd-input text-xs"
+                      />
+                      <button
+                        type="button"
+                        className="hd-btn text-xs"
+                        onClick={() => setChargeLinesEdit(chargeLinesEdit.filter((_, i) => i !== idx))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="hd-btn text-xs"
+                      onClick={() => setChargeLinesEdit([...chargeLinesEdit, { lineType: 'Labour', description: 'Service Visit', qty: '1', rate: '500' }])}
+                    >
+                      + Add Line
+                    </button>
+                    <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={handleSaveCharges}>
+                      Save Charges
+                    </button>
+                  </div>
+                </div>
+                <div className="border-t border-[var(--border)] pt-3 space-y-2">
+                  <div className="font-semibold">Customer / Manager Approval</div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input type="text" placeholder="Approved by name" value={approvedByInput} onChange={e => setApprovedByInput(e.target.value)} className="hd-input text-xs" />
+                    <select value={approvalMethodInput} onChange={e => setApprovalMethodInput(e.target.value)} className="hd-select text-xs">
+                      <option value="Phone">Phone</option>
+                      <option value="WhatsApp">WhatsApp</option>
+                      <option value="Email">Email</option>
+                      <option value="In Person">In Person</option>
+                      <option value="Portal">Portal</option>
+                    </select>
+                    <input type="text" placeholder="Approval note" value={approvalNoteInput} onChange={e => setApprovalNoteInput(e.target.value)} className="hd-input text-xs" />
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => handleApprove('Approved')}>Approve Charges</button>
+                    <button type="button" className="hd-btn text-xs" onClick={() => handleApprove('Rejected')}>Reject Charges</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {detailTab === 'billing' && (
+              <form onSubmit={handleSaveBilling} className="space-y-3 text-xs">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <select value={invoiceStatusInput} onChange={e => setInvoiceStatusInput(e.target.value)} className="hd-select text-xs">
+                    <option value="Not invoiced">Not invoiced</option>
+                    <option value="Invoiced">Invoiced</option>
+                    <option value="Not billable">Not billable</option>
+                  </select>
+                  <input type="text" placeholder="Invoice Ref (e.g. INV-2026-001)" value={invoiceRefInput} onChange={e => setInvoiceRefInput(e.target.value)} className="hd-input text-xs" />
+                  <select value={paymentStatusInput} onChange={e => setPaymentStatusInput(e.target.value)} className="hd-select text-xs">
+                    <option value="Unpaid">Unpaid</option>
+                    <option value="Part paid">Part paid</option>
+                    <option value="Paid">Paid</option>
+                    <option value="Not applicable">Not applicable</option>
+                  </select>
+                  <input type="number" step="0.01" placeholder="Actual Charge ₹" value={actualChargeInput} onChange={e => setActualChargeInput(e.target.value)} className="hd-input text-xs" />
+                </div>
+                <button type="submit" className="hd-btn hd-btn-primary text-xs">Update Billing</button>
+              </form>
+            )}
+
+            {detailTab === 'activity' && (
+              <div className="space-y-2 text-xs">
+                {activeCall.activities.map(a => (
+                  <div key={a.id} className="rounded border border-[var(--border)] p-2">
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>{a.action}</span>
+                      <span className="mono text-[11px] text-[var(--text-secondary)]">{a.createdAt.slice(0, 19).replace('T', ' ')}</span>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">By {a.actorRef ?? 'System'}</div>
+                    {a.note && <div className="mt-1">{a.note}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
