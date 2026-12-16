@@ -63,7 +63,7 @@ async function resetTestDb(prisma: ReturnType<typeof connectDb>) {
     await tx.engineer.create({
       data: { branchId: 1n, legacyAgentId: 'emp-e2e-1', displayName: 'Vikram Singh', roleTitle: 'Field Engineer', email: 'vikram@example.com', status: 'Active' },
     });
-  });
+  }, { timeout: 25000 }); // Allow the isolated fixture cascade to finish on slower disks.
 }
 
 test(
