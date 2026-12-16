@@ -253,10 +253,11 @@ export class LiveLystlocHttpTransport implements LystlocTransport {
     return (await this.dayRaw(date)).rawUsers ?? [];
   }
 
-  private async postEndpoint(path: string, params: Record<string, string>): Promise<{ response: unknown; meta: unknown }> {
+  private async postEndpoint(path: string, params: Record<string, string>, opts: { noTimezone?: boolean } = {}): Promise<{ response: unknown; meta: unknown }> {
     if (!this.key.trim()) throw new LystlocProviderError('Invalid Lystloc configuration');
     const baseUrl = resolveLystlocBaseUrl();
     const targetUrl = `${baseUrl}/${path.replace(/^\/+/, '')}`;
+    const payload = { api_key: this.key.trim(), ...(opts.noTimezone ? {} : { timezone: 'Asia/Kolkata' }), ...params };
     for (let attempt = 0; ; attempt++) {
       let response: Response | undefined;
       try {
@@ -265,7 +266,7 @@ export class LiveLystlocHttpTransport implements LystlocTransport {
           redirect: 'error',
           signal: AbortSignal.timeout(10000),
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ api_key: this.key.trim(), timezone: 'Asia/Kolkata', ...params }),
+          body: JSON.stringify(payload),
         });
       } catch {
         // never propagate provider messages, request bodies or secrets
@@ -292,9 +293,34 @@ export class LiveLystlocHttpTransport implements LystlocTransport {
     }
   }
 
-  /** v1.0/get/lt_record: always send emp_id (blank = all employees; 03e668e). */
+  /** v1.0/get/lt_record: try supported emp_id / timezone shapes cleanly (a210c72). */
   async liveTracking(empId?: string): Promise<LystlocLiveRecord[]> {
-    const r = await this.postEndpoint('v1.0/get/lt_record', { emp_id: empId ?? '' });
+    const variants: Array<{ label: string; params: Record<string, string>; noTimezone?: boolean }> = empId
+      ? [
+          { label: `emp_id ${empId}`, params: { emp_id: empId } },
+          { label: `emp_id ${empId}, no timezone`, params: { emp_id: empId }, noTimezone: true },
+        ]
+      : [
+          { label: 'emp_id blank', params: { emp_id: '' } },
+          { label: 'no emp_id', params: {} },
+          { label: 'emp_id blank, no timezone', params: { emp_id: '' }, noTimezone: true },
+          { label: 'no emp_id, no timezone', params: {}, noTimezone: true },
+        ];
+    let r: { response: unknown; meta: unknown } | null = null;
+    const problems: string[] = [];
+    for (const v of variants) {
+      try {
+        r = await this.postEndpoint('v1.0/get/lt_record', v.params, { noTimezone: v.noTimezone });
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        problems.push(`${v.label}: ${msg}`);
+        if (/api key/i.test(msg)) break;
+      }
+    }
+    if (!r) {
+      throw new LystlocProviderError(problems[0] ?? 'Invalid Input', problems.join('; '));
+    }
     const list = Array.isArray(r.response)
       ? (r.response as Record<string, unknown>[])
       : r.response && typeof r.response === 'object'

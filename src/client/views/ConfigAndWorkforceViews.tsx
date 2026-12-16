@@ -717,6 +717,11 @@ export function IntegrationsStatusView() {
               {connResult ? (connResult.ok ? 'Reachable' : `Failed (${connResult.category ?? 'error'})`) : (cfg?.liveAuthorized ? 'Live Read-Only' : 'Simulated')}
             </div>
           </div>
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5">
+            <div className="text-[11px] text-emerald-800">Pricing Source</div>
+            <div className="mt-0.5 font-semibold text-emerald-900">Local Pricing Enabled</div>
+            <div className="text-[10px] text-emerald-700">Rate Card &amp; Price Book (ERPNext pricing sync off)</div>
+          </div>
         </div>
 
         {connResult && (

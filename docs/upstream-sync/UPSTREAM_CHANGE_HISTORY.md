@@ -24,6 +24,13 @@
 ## 2026-12-10 — Initial Baseline Reconciliation & Incremental Sync (`2b0eb5a` -> `4feae4e`)
 - Mapped `C:\Users\ritik\Downloads\Zoho-Desk-and-FSM-architecture-main` to `2b0eb5a`; integrated `e3a6420` attachment guards (`c5b4652`).
 
+## 2026-12-16 | 50d67d0 through da19089 (Lystloc Live Request Variants & Local Pricing Status)
+
+- Adopted `a210c72` and `da19089`: `LiveLystlocHttpTransport.liveTracking()` cycles supported `emp_id` and `noTimezone` request shapes cleanly, and `syncLystlocLiveTracking()` prioritizes real attendance/engineer Lystloc IDs while skipping `demo-*` IDs.
+- Empirically tested all `v1.0/get/lt_record` variants (`emp_id: ""` + `tz`, no `emp_id` + `tz`, `emp_id: ""` no `tz`, no `emp_id` no `tz`, plus all 11 individual `emp_id`s from `v1.1/checkins/day`): all returned `HTTP 200`, `responseCode: 0`, `"Invalid Input"`, `0` coordinates.
+- Configured `localPricing` (`Local Pricing Enabled`) in `/api/integrations/status` and `IntegrationsStatusView` (`ConfigAndWorkforceViews.tsx`), removing ERPNext `Item Price` / `Price List` dependency from release blockers.
+- Passed **28/28** suites (**43/43** tests, `0` failed, `0` skipped, `7m28s`), `typecheck`, `prisma validate/generate`, `vite build`, and `npm audit` (`0` vulnerabilities).
+
 ## 2026-12-16 | fa63038 through 50d67d0 (Field Attendance, Staff Mapping, Lystloc Customers & lt_record Fallback)
 
 - Fetched and ported `4753d79`, `03e668e`, and `50d67d0` into Prisma/Express/React:

@@ -122,7 +122,7 @@ test('Upstream 4753d79/03e668e/50d67d0: Lystloc time formats, top-level visits, 
     (async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
       seenBodies.push(body);
-      if (body.emp_id === '') {
+      if (!body.emp_id) {
         return new Response(JSON.stringify({ responseCode: 0, responseMessage: 'Invalid Input' }), { status: 200 });
       }
       return new Response(
@@ -137,6 +137,7 @@ test('Upstream 4753d79/03e668e/50d67d0: Lystloc time formats, top-level visits, 
   );
   await assert.rejects(transport.liveTracking(), LystlocProviderError);
   assert.equal(seenBodies[0]?.emp_id, '');
+  assert.equal(seenBodies.some(b => !('timezone' in b)), true);
   const one = await transport.liveTracking('E1');
   assert.equal(one.length, 1);
   assert.equal(one[0]?.shortAddress, 'Dehradun');

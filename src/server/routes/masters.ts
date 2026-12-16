@@ -439,6 +439,12 @@ export function createMastersRouter(deps: {
           liveAuthorized
             ? 'Live Read-Only ERPNext Adapter (GET Only)'
             : 'Simulated Prototype Adapter - Zero Live External API Calls',
+        localPricing: {
+          enabled: true,
+          mode: 'local-rate-card',
+          erpnextPricingSync: false,
+          note: 'Local Rate Card & Price Book manage service, visiting, and spare part pricing independently; ERPNext sync never overwrites local prices.',
+        },
         cachedItemCount: itemCount,
         syncStates,
         syncSummary,

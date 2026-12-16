@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "50d67d0",
-  "lastReviewedCommit": "50d67d0",
+  "lastFetchedCommit": "da19089",
+  "lastReviewedCommit": "da19089",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -36,9 +36,11 @@
     "fa63038",
     "4753d79",
     "03e668e",
-    "50d67d0"
+    "50d67d0",
+    "a210c72",
+    "da19089"
   ],
   "targetCheckpoint": "pending-local-checkpoint",
   "lastSyncDate": "2026-12-16",
-  "verificationSummary": "2026-12-16: 28/28 automated suites (43/43 tests) passed, 0 failed, 0 skipped; typecheck, prisma validate/generate (15 migrations, 81 tables), vite build, npm audit (0 vulns) passed. Adopted 4753d79..50d67d0 (Field Attendance, Staff Mapping, Lystloc Customers, lt_record fallback, raw snapshot toggle). Lystloc v1.1/checkins/day verified HTTP 200 (11 employees); lt_record (Invalid Input) and customer_details (API key mismatch) blocked at provider; 3 local DB engineers unmapped pending confirmation."
+  "verificationSummary": "2026-12-16: 28/28 automated suites (43/43 tests) passed, 0 failed, 0 skipped (7m28s); typecheck, prisma validate/generate (15 migrations, 81 tables), vite build (2289 modules), npm audit (0 vulns) passed. Adopted a210c72..da19089 (lt_record request variants + real ID fallback order) and enabled Local Pricing (Rate Card & Price Book independent of ERPNext Item Price). Lystloc v1.1/checkins/day verified HTTP 200 (11 employees); v1.0/get/lt_record (Invalid Input across all shapes and all 11 emp_ids) and v1.1/get/customer_details (API key mismatch) remain provider-blocked; 3 local DB engineers remain unmapped."
 }

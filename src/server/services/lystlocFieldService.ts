@@ -407,11 +407,13 @@ export async function syncLystlocLiveTracking(
           select: { empId: true },
         }),
       ]);
+      // Use real Lystloc IDs from attendance first, then engineer Lystloc IDs, then ERPNext IDs; skip demo-* IDs (da19089).
       const knownIds = [
         ...new Set([
-          ...engs.map((e) => e.lystlocId ?? e.erpnextEmployeeId ?? ''),
           ...att.map((a) => a.empId),
-        ].map((x) => x.trim()).filter(Boolean)),
+          ...engs.map((e) => e.lystlocId ?? ''),
+          ...engs.map((e) => (!e.lystlocId ? e.erpnextEmployeeId ?? '' : '')),
+        ].map((x) => x.trim()).filter((x) => Boolean(x) && !/^demo-/i.test(x))),
       ].slice(0, 200);
 
       if (!knownIds.length) {
