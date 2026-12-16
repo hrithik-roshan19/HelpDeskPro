@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "0e39591",
-  "lastReviewedCommit": "0e39591",
+  "lastFetchedCommit": "fa63038",
+  "lastReviewedCommit": "fa63038",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -30,9 +30,12 @@
     "55de35f",
     "8aab9eb",
     "e79558e",
-    "0e39591"
+    "0e39591",
+    "c9c3316",
+    "6f72aae",
+    "fa63038"
   ],
-  "targetCheckpoint": "fcb5649",
+  "targetCheckpoint": "pending-local-checkpoint",
   "lastSyncDate": "2026-12-16",
-  "verificationSummary": "25/25 automated test suites passed (0 failed, 0 skipped; 32-module browser crawl, OpenStreetMap + Leaflet, multi-day travel claims, RecordSidebar isolation, 10-viewport/3-browser UI layout); 0 npm audit vulns"
+  "verificationSummary": "2026-12-16: 28/28 automated suites (41/41 tests) passed, 0 failed, 0 skipped; 32-module + 8-width live Chromium audit passed (8.2-27.8ms warm API medians); typecheck, prisma validate/generate, build, npm audit (0 vulns) passed. Lystloc POST /v1.1/checkins/day verified live-readonly (HTTP 200, responseCode 1, 11 employees); 3 local DB engineers remain unmapped pending confirmation. c9c3316, 6f72aae, and fa63038 PERN features adopted with dynamic threshold settings and auto-name mapping gated."
 }

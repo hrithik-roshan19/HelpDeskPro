@@ -1,6 +1,7 @@
 import { reviewVisit, visitReview } from '../services/visitReview.ts';
 import { queueLystlocSimulation } from '../workers/jobRunner.ts';
-import { SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
+import { isLystlocLiveAuthorized, LiveLystlocHttpTransport, SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
+import { getLystlocRetentionDays, ingestLiveLystlocVisits, purgeExpiredLocations } from '../services/mapsTrackingService.ts';
 import { istDateString as simulationDay } from '../utils/calendar.ts';
 import express, { type RequestHandler } from 'express';
 import { isIP } from 'node:net';
@@ -73,12 +74,71 @@ export function createMastersRouter(deps: {
 
   router.post('/api/integrations/lystloc/action', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
     try {
-      if (process.env.LYSTLOC_MODE !== 'simulated') throw new ForbiddenError('Live contract unverified or disabled');
+      const liveAuth = isLystlocLiveAuthorized();
+      if (!liveAuth && process.env.LYSTLOC_MODE !== 'simulated') {
+        throw new ForbiddenError('Live contract unverified or disabled');
+      }
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
-      const { action } = z.object({ action: z.enum(['test', 'sync', 'retry']) }).parse(req.body);
+      const actor = getActor(req);
+      const { action, date } = z.object({
+        action: z.enum(['test', 'sync', 'retry', 'purge']),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      }).parse(req.body);
+      const targetDay = date || simulationDay();
+
+      if (liveAuth) {
+        if (action === 'test') {
+          const raw = await new LiveLystlocHttpTransport().dayRaw(targetDay);
+          const checkinsTotal = raw.employees.reduce((s, e) => s + e.checkinCount, 0);
+          res.json({
+            ok: true,
+            mode: 'live-readonly',
+            message: `Live Lystloc API verified (${raw.employees.length} directory employees, ${checkinsTotal} site check-ins on ${targetDay}).`,
+            employeeCount: raw.employees.length,
+            checkinCount: checkinsTotal,
+          });
+          return;
+        }
+        if (action === 'purge') {
+          const purged = await purgeExpiredLocations(prisma, branchId, undefined, new Date(), actor.actorRef);
+          res.json({ ok: true, message: `Purged ${purged.deleted} location record(s) older than ${purged.retentionDays} days.` });
+          return;
+        }
+        if (action === 'retry') {
+          const failed = await prisma.backgroundJob.findFirst({ where: { branchId, kind: 'lystloc_sync', status: 'dead_letter' }, orderBy: { id: 'desc' } });
+          if (!failed) throw new ConflictError('No failed Lystloc sync to retry');
+          const result = await prisma.backgroundJob.updateMany({ where: { id: failed.id, branchId, status: 'dead_letter' },
+            data: { status: 'pending', attempts: 0, finishedAtUtc: null, scheduledAtUtc: new Date() } });
+          if (!result.count) throw new ConflictError('Retry already requested');
+          res.json({ ok: true, message: 'Live Lystloc retry queued' });
+          return;
+        }
+        const raw = await new LiveLystlocHttpTransport().dayRaw(targetDay);
+        const ingested = await ingestLiveLystlocVisits(prisma, branchId, raw.points);
+        await recordAuditEvent(prisma, {
+          branchId,
+          actorRef: actor.actorRef,
+          action: 'lystloc.live.sync',
+          subjectRef: `${targetDay}: saved=${ingested.saved}, unmatched=${ingested.unmatched}`,
+          outcome: 'succeeded',
+        });
+        res.json({
+          ok: true,
+          mode: 'live-readonly',
+          message: `Synced ${ingested.saved} site check-in point(s) for mapped engineers on ${targetDay} (${ingested.unmatched} unmatched, ${ingested.skippedOffHours} outside working hours).`,
+          ...ingested,
+        });
+        return;
+      }
+
       if (action === 'test') {
-        await new SimulatedLystlocTransport().day(simulationDay());
+        await new SimulatedLystlocTransport().day(targetDay);
         res.json({ message: 'Simulation passed. No provider connection was made.' });
+        return;
+      }
+      if (action === 'purge') {
+        const purged = await purgeExpiredLocations(prisma, branchId, undefined, new Date(), actor.actorRef);
+        res.json({ message: `Purged ${purged.deleted} simulated/historical location record(s) older than ${purged.retentionDays} days.` });
         return;
       }
       if (action === 'retry') {
@@ -93,6 +153,20 @@ export function createMastersRouter(deps: {
         return;
       }
       res.json({ message: 'Simulation retry queued' });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/api/integrations/lystloc/employees', authenticate, requireBranchAccess('masters:write'), async (_req, res, next) => {
+    try {
+      if (!isLystlocLiveAuthorized()) {
+        res.json({ liveAuthorized: false, employees: [] });
+        return;
+      }
+      const raw = await new LiveLystlocHttpTransport().dayRaw(simulationDay());
+      res.json({
+        liveAuthorized: true,
+        employees: raw.employees.map(e => ({ empId: e.empId, name: e.name })),
+      });
     } catch (err) { next(err); }
   });
 
@@ -150,18 +224,25 @@ export function createMastersRouter(deps: {
         mode: {
           nativeFsm: true,
           erpnext: modeName,
-          lystloc: process.env.LYSTLOC_MODE === 'live-readonly' ? 'blocked' : process.env.LYSTLOC_MODE ?? 'simulated',
+          lystloc: isLystlocLiveAuthorized()
+            ? 'live-readonly'
+            : process.env.LYSTLOC_MODE === 'live-readonly'
+              ? 'blocked'
+              : process.env.LYSTLOC_MODE ?? 'simulated',
           telegram: process.env.TELEGRAM_MODE ?? 'simulated',
           whatsapp: process.env.WHATSAPP_MODE ?? 'simulated',
           email: process.env.EMAIL_MODE ?? 'simulated',
           sms: process.env.SMS_MODE ?? 'simulated',
         },
         lystlocStatus: {
-          scheduled: process.env.LYSTLOC_MODE === 'simulated' && process.env.LYSTLOC_SIMULATED_SCHEDULE === 'true',
+          scheduled: isLystlocLiveAuthorized() || (process.env.LYSTLOC_MODE === 'simulated' && process.env.LYSTLOC_SIMULATED_SCHEDULE === 'true'),
           intervalMinutes: Math.max(5, Math.min(1440, Number(process.env.LYSTLOC_SYNC_INTERVAL_MINUTES) || 5)),
+          retentionDays: getLystlocRetentionDays(),
+          workingHoursOnly: process.env.LYSTLOC_WORKING_HOURS_ONLY !== 'false',
           history: await prisma.backgroundJob.findMany({ where: { branchId, kind: 'lystloc_sync' },
             orderBy: { id: 'desc' }, take: 20, select: { id: true, status: true, scheduledAtUtc: true, finishedAtUtc: true, lastFailureCode: true } }),
           configured: Boolean(process.env.LYSTLOC_API_KEY?.trim()),
+          liveAuthorized: isLystlocLiveAuthorized(),
           mapped: people.filter(e => e.lystlocId).length,
           unmapped: people.filter(e => !e.lystlocId).length,
           locations: fixes.length,

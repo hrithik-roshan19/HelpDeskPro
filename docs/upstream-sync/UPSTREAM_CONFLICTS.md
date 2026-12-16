@@ -7,3 +7,6 @@
 | **Business Hours Default** | Mon–Fri default | Finalized Q2: Mon–Sat 09:30–18:00 IST | **KEEP** Mon–Sat IST |
 | **Custom Roles / Role Manager** | Arbitrary custom roles & Role Permission Manager (`4feae4e`) | Fixed 6-role Phase 1 spec (`Admin`, `Service Coordinator`, `Support Agent`, `Engineer`, `Manager`, `Director` read-only) | **REJECT / DEFER** |
 | **UI & Auth** | Upstream Tailwind CSS + `X-Requested-With` session | Target `#0f6e56` design system + Bearer JWT + 6-role RBAC + branch isolation | **KEEP** target UI & security |
+| Provider defaults and historical retention | Enabled check-ins, automatic arrival recovery and 400-day retention | Customer and engineer location privacy, no unverified provider contract or inferred clock events | Keep real polling and retention deletion off. Use synthetic review only. |
+| Performance permissions | Upstream access levels and editable settings | Fixed six roles and explicit branch grants | Use reports:read, integrations:sync and masters:write for their respective operations. No new role or grant. |
+| GPS and allowance | Site check-ins used as verification evidence | Site visits do not establish latest position, attendance or distance travelled | Separate receipt time, GPS capture, visit review and claim methods. Keep approval workflow. |

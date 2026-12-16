@@ -1,14 +1,19 @@
-﻿import type { PrismaClient } from '../../generated/prisma/client.ts';
+import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { istDateString } from '../utils/calendar.ts';
 import { metresBetween } from './mapsGeoService.ts';
 import { ConflictError, ForbiddenError } from '../errors.ts';
 import { recordAuditEvent } from '../authorize.ts';
 
-// Synthetic check-ins stay separate from operational GPS, claims and actual arrival times.
-export async function visitReview(prisma: PrismaClient, branchId: bigint) {
-  if (process.env.LYSTLOC_MODE !== 'simulated') throw new ForbiddenError('Simulation disabled');
+import { isLystlocLiveAuthorized } from '../integrations/lystlocClient.ts';
+
+// Keep simulated check-ins and live Lystloc check-ins separated from operational App GPS & arrival claims.
+export async function visitReview(prisma: PrismaClient, branchId: bigint, sourceOverride?: 'Lystloc' | 'Simulated') {
+  const source: 'Lystloc' | 'Simulated' = sourceOverride
+    ?? (isLystlocLiveAuthorized() ? 'Lystloc' : process.env.LYSTLOC_MODE === 'simulated' ? 'Simulated' : (() => {
+      throw new ForbiddenError('Lystloc visit review is disabled');
+    })());
   const points = await prisma.engineerLocation.findMany({
-    where: { branchId, source: 'Simulated' }, orderBy: { recordedAt: 'desc' }, take: 100,
+    where: { branchId, source }, orderBy: { recordedAt: 'desc' }, take: 100,
   });
   if (!points.length) return [];
   const dates = [...new Set(points.map(p => istDateString(p.recordedAt)))].map(d => new Date(d));
@@ -50,16 +55,29 @@ export async function visitReview(prisma: PrismaClient, branchId: bigint) {
   });
 }
 
-export async function reviewVisit(prisma: PrismaClient, branchId: bigint, pointId: bigint, callId: bigint, actorRef: string) {
+export async function reviewVisit(
+  prisma: PrismaClient,
+  branchId: bigint,
+  pointId: bigint,
+  callId: bigint,
+  actorRef: string,
+  sourceOverride?: 'Lystloc' | 'Simulated',
+) {
+  const source: 'Lystloc' | 'Simulated' = sourceOverride ?? (isLystlocLiveAuthorized() ? 'Lystloc' : 'Simulated');
   await prisma.$transaction(async tx => {
     const db = tx as unknown as PrismaClient;
-    const event = (await visitReview(db, branchId)).find(p => p.id === pointId);
+    const event = (await visitReview(db, branchId, source)).find(p => p.id === pointId);
     if (!event?.candidates.some(c => c.id === callId)) throw new ConflictError('No matching assignment for this day');
     const result = await tx.engineerLocation.updateMany({
-      where: { id: pointId, branchId, source: 'Simulated', callId: null }, data: { callId },
+      where: { id: pointId, branchId, source, callId: null }, data: { callId },
     });
     if (!result.count) throw new ConflictError('Visit already reviewed');
-    await recordAuditEvent(db, { branchId, actorRef, action: 'lystloc.simulation.review',
-      subjectRef: 'point:' + pointId + '/call:' + callId, outcome: 'succeeded' });
+    await recordAuditEvent(db, {
+      branchId,
+      actorRef,
+      action: source === 'Lystloc' ? 'lystloc.live.review' : 'lystloc.simulation.review',
+      subjectRef: 'point:' + pointId + '/call:' + callId,
+      outcome: 'succeeded',
+    });
   });
 }

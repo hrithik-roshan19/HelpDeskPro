@@ -584,6 +584,30 @@ export function createStageDAdminAndReportsRouter(deps: {
     } catch (err) { next(err); }
   });
 
+  router.get('/api/my-jobs/performance', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const days = z.coerce.number().int().min(1).max(183).default(30).parse(req.query.days);
+      const eng = actor.userId
+        ? await prisma.engineer.findFirst({
+            where: { branchId, userId: actor.userId, isDeleted: false },
+            select: { id: true, displayName: true },
+          })
+        : null;
+      if (!eng) {
+        res.json({ linked: false, items: [] });
+        return;
+      }
+      const all = await engineerPerformance(prisma, branchId, days);
+      res.json({
+        linked: true,
+        engineerName: eng.displayName,
+        items: all.filter(r => r.engineer === eng.displayName),
+      });
+    } catch (err) { next(err); }
+  });
+
   router.get('/api/reports/summary', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);

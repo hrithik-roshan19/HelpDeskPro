@@ -31,3 +31,18 @@
 - `reports/ui-repair/screenshots/before/` (pre-repair baseline)
 - `reports/ui-repair/screenshots/after/` (`dashboard-expanded.png`, `dashboard-collapsed.png`, `dashboard-960x980.png`, `dashboard-tablet.png`, `dashboard-mobile.png`, `mobile-drawer.png`, `dashboard-operations.png`, `customer-comms-sidebar.png`, `customers.png`, `assets-quicksite.png`, `zone-master.png`, `live-map.png`, `sites-osm.png`, `erpnext-status.png`)
 - `reports/ui-repair/screenshots/qa-final/` (`desktop-1440-dashboard.png`, `mobile-320-dashboard.png`, `tablet-768-livemap.png`)
+
+## Current viewport verification | 16 December 2026
+
+| Width | Height | Signed-in Chrome page overflow | Create Call action inside viewport |
+|---:|---:|---|---|
+|360|800|None|Yes|
+|390|844|None|Yes|
+|768|1024|None|Yes|
+|960|980|None|Yes|
+|1024|768|None|Yes|
+|1280|720|None|Yes|
+|1440|900|None|Yes|
+|1920|1080|None|Yes|
+
+The checks used Chrome DevTools viewport emulation. Synthetic Playwright coverage uses installed Chrome, Firefox and WebKit. A screenshot contact sheet exposed transient notifications covering the sticky action bar. Notifications now sit above the form with pointer events disabled. The form retains bottom padding. A sidebar transition could still be 72.296875 pixels wide after a fixed 220 ms wait. The test now waits for the original 72 pixel limit and still asserts layout, icons and persistence. Visual review covered representative captures, not every control at every zoom.

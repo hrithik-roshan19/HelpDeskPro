@@ -1,5 +1,5 @@
-import { SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
-import { ingestSimulatedVisits } from '../services/mapsTrackingService.ts';
+import { isLystlocLiveAuthorized, LiveLystlocHttpTransport, SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
+import { ingestLiveLystlocVisits, ingestSimulatedVisits, purgeExpiredLocations } from '../services/mapsTrackingService.ts';
 import type { PrismaClient, Prisma } from '../../generated/prisma/client.ts';
 import { istDateString } from '../utils/calendar.ts';
 import { isErpNextLiveAuthorized } from '../integrations/erpnextClient.ts';
@@ -122,9 +122,28 @@ export async function processJob(
     } else if (job.kind === 'planner_rollover') {
       result = await rolloverPlannerForBranch(prisma, job.branchId, { now, forceRetry: true });
     } else if (job.kind === 'lystloc_sync') {
-      if (process.env.LYSTLOC_MODE !== 'simulated') throw new Error('Lystloc synchronization blocked');
-      const points = await new SimulatedLystlocTransport().day(istDateString(now));
-      result = { simulated: true, ...await ingestSimulatedVisits(prisma, job.branchId, points) };
+      if (isLystlocLiveAuthorized()) {
+        const day = istDateString(now);
+        const raw = await new LiveLystlocHttpTransport().dayRaw(day);
+        const ingested = await ingestLiveLystlocVisits(prisma, job.branchId, raw.points);
+        const purged = process.env.LYSTLOC_RETENTION_ENFORCE === 'true'
+          ? await purgeExpiredLocations(prisma, job.branchId, undefined, now)
+          : { deleted: 0 };
+        result = {
+          simulated: false,
+          mode: 'live-readonly',
+          date: day,
+          employeesReturned: raw.employees.length,
+          sitePointsFetched: raw.points.length,
+          ...ingested,
+          purgedRows: purged.deleted,
+        };
+      } else if (process.env.LYSTLOC_MODE === 'simulated') {
+        const points = await new SimulatedLystlocTransport().day(istDateString(now));
+        result = { simulated: true, ...await ingestSimulatedVisits(prisma, job.branchId, points) };
+      } else {
+        throw new Error('Lystloc synchronization blocked');
+      }
     } else if (job.kind === 'erpnext_sync') {
       if (!isErpNextLiveAuthorized()) {
         result = { skipped: true, reason: 'ERPNEXT_LIVE_AUTHORIZED is not enabled' };
@@ -218,7 +237,7 @@ export async function ensureScheduledBranchJobs(
     scheduledAtUtc: now,
   });
 
-  if (process.env.LYSTLOC_MODE === 'simulated' && process.env.LYSTLOC_SIMULATED_SCHEDULE === 'true') {
+  if (isLystlocLiveAuthorized() || (process.env.LYSTLOC_MODE === 'simulated' && process.env.LYSTLOC_SIMULATED_SCHEDULE === 'true')) {
     await queueLystlocSimulation(prisma, branchId, now);
   }
 

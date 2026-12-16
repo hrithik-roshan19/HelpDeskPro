@@ -451,7 +451,7 @@ export function IntegrationsStatusView() {
       simulatedLabel: string;
       mode: Record<string, string | boolean>;
       lystlocStatus?: {
-        scheduled: boolean; intervalMinutes: number;
+        scheduled: boolean; intervalMinutes: number; retentionDays?: number; workingHoursOnly?: boolean; liveAuthorized?: boolean;
         history: Array<{ id: string; status: string; scheduledAtUtc: string; finishedAtUtc: string | null; lastFailureCode: string | null }>;
         configured: boolean; mapped: number; unmapped: number; locations: number; stale: number;
         engineers: Array<{ id: string; displayName: string; lystlocId: string | null }>;
@@ -537,16 +537,24 @@ export function IntegrationsStatusView() {
   const isAnySyncRunning = syncMutation.isPending || retryMutation.isPending || (statusQuery.data?.syncSummary ?? []).some(s => s.running);
   const cfg = statusQuery.data?.erpnextConfig;
   const tracking = statusQuery.data?.lystlocStatus;
+  const lystlocMode = String(statusQuery.data?.mode.lystloc ?? 'simulated');
+  const lystlocActive = lystlocMode === 'live-readonly' || lystlocMode === 'simulated';
+  const [loadDir, setLoadDir] = React.useState(false);
+  const lystlocDir = useQuery({
+    queryKey: [branchId, 'lystloc-employees'],
+    enabled: Boolean(branchId && loadDir && lystlocMode === 'live-readonly' && can('masters:write')),
+    queryFn: () => apiFetch<{ liveAuthorized: boolean; employees: Array<{ empId: string; name: string }> }>(reqCtx, '/api/integrations/lystloc/employees'),
+  });
   const visits = useQuery({
-    queryKey: [branchId, 'lystloc-visits'],
-    enabled: Boolean(branchId && statusQuery.data?.mode.lystloc === 'simulated' && can('reports:read')),
+    queryKey: [branchId, 'lystloc-visits', lystlocMode],
+    enabled: Boolean(branchId && lystlocActive && can('reports:read')),
     queryFn: () => apiFetch<Array<{ id: string; at: string; status: string; engineer: string; call?: string;
       reviewed: boolean; metres?: number; candidates: Array<{id: string; call: string; metres: number | null}> }>>(reqCtx, '/api/integrations/lystloc/visits'),
   });
   const review = useMutation({
     mutationFn: ({id, callId}: {id: string; callId: string}) => apiFetch(reqCtx, '/api/integrations/lystloc/visits/' + id,
       { method: 'PUT', body: JSON.stringify({ callId }) }),
-    onSuccess: () => { void visits.refetch(); notify('Simulation match saved', 'ok'); },
+    onSuccess: () => { void visits.refetch(); notify('Visit verification match saved', 'ok'); },
     onError: (err: Error) => notify(err.message, 'err'),
   });
   const simulation = useMutation({
@@ -568,48 +576,80 @@ export function IntegrationsStatusView() {
   return (
     <div className="space-y-4">
       {tracking && <section className="hd-card p-4 space-y-3 text-sm">
-        <h2 className="text-base font-semibold">Lystloc</h2>
-        <p>Mode {statusQuery.data?.mode.lystloc} &middot; API key {tracking.configured ? 'configured' : 'missing'} &middot; Authentication unverified</p>
-        <p>Live connection and scheduling are off pending provider verification. Accessible users are unknown.</p>
-        <p>{tracking.mapped} mapped &middot; {tracking.unmapped} unmapped &middot; {tracking.locations} last known locations &middot; {tracking.stale} stale</p>
-        <button className="hd-btn" disabled={statusQuery.isFetching} onClick={() => { void statusQuery.refetch(); if (visits.data) void visits.refetch(); }}>Refresh status</button>
-        {statusQuery.data?.mode.lystloc === 'simulated' && can('integrations:sync') && <div className="flex gap-2 flex-wrap">
-          <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('test')}>Test simulation</button>
-          <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('sync')}>Sync now (simulation)</button>
-          {tracking.history.some(h => h.status === 'dead_letter') && <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('retry')}>Retry failed sync</button>}
-        </div>}
-        {statusQuery.data?.mode.lystloc === 'simulated' && <>
-          <p>Last successful simulation {tracking.history.find(h => h.status === 'completed')?.finishedAtUtc ?? 'none'} &middot; Next interval {tracking.scheduled
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Lystloc Field Tracking &amp; Visit Check-ins</h2>
+          <Badge tone={lystlocMode === 'live-readonly' ? 'success' : lystlocMode === 'blocked' ? 'danger' : 'warning'}>
+            {lystlocMode === 'live-readonly' ? 'Live Read-Only Authorized' : lystlocMode === 'blocked' ? 'Live Blocked' : 'Simulated Mode'}
+          </Badge>
+        </div>
+        <p className="text-xs text-[var(--text-secondary)]">
+          Mode <span className="mono font-medium">{lystlocMode}</span> &middot; API key {tracking.configured ? 'configured' : 'missing'} &middot; Retention {tracking.retentionDays ?? 90}d &middot; {tracking.workingHoursOnly !== false ? 'Working hours Mon–Sat IST' : 'All hours'}
+        </p>
+        {lystlocMode === 'live-readonly' ? (
+          <p className="text-xs text-emerald-700">Live read-only site check-in adapter verified (`POST checkins/day`). Attendance logins remain excluded; only mapped active engineers are ingested.</p>
+        ) : (
+          <p className="text-xs text-[var(--text-secondary)]">Simulated or gated mode active. Provider check-ins remain isolated from operational GPS until live-readonly is authorized.</p>
+        )}
+        <p className="text-xs">{tracking.mapped} mapped &middot; {tracking.unmapped} unmapped &middot; {tracking.locations} last known locations &middot; {tracking.stale} stale</p>
+        <div className="flex gap-2 flex-wrap">
+          <button className="hd-btn text-xs" disabled={statusQuery.isFetching} onClick={() => { void statusQuery.refetch(); if (visits.data) void visits.refetch(); }}>Refresh status</button>
+          {lystlocActive && can('integrations:sync') && <>
+            <button className="hd-btn text-xs" disabled={simulation.isPending} onClick={() => simulation.mutate('test')}>
+              {lystlocMode === 'live-readonly' ? 'Test Lystloc connection' : 'Test simulation'}
+            </button>
+            <button className="hd-btn hd-btn-primary text-xs" disabled={simulation.isPending} onClick={() => simulation.mutate('sync')}>
+              {lystlocMode === 'live-readonly' ? 'Sync Lystloc now' : 'Sync now (simulation)'}
+            </button>
+            {tracking.history.some(h => h.status === 'dead_letter') && (
+              <button className="hd-btn text-xs" disabled={simulation.isPending} onClick={() => simulation.mutate('retry')}>Retry failed sync</button>
+            )}
+          </>}
+        </div>
+        {lystlocActive && <>
+          <p className="text-xs text-[var(--text-secondary)]">Last successful sync {tracking.history.find(h => h.status === 'completed')?.finishedAtUtc ?? 'none'} &middot; Next interval {tracking.scheduled
             ? new Date((Math.floor(Date.now() / (tracking.intervalMinutes * 60000)) + 1) * tracking.intervalMinutes * 60000).toLocaleString() : 'off'}</p>
-          {can('reports:read') && <details><summary className="cursor-pointer">Review simulated site visits</summary>
-            {visits.isError ? 'Unable to load visits' : visits.isLoading ? 'Loading...' : !visits.data?.length ? 'No simulated site visits' :
-              visits.data.map(v => <div key={v.id} className="border-b py-2">
+          {can('reports:read') && <details><summary className="cursor-pointer text-xs font-medium">Review {lystlocMode === 'live-readonly' ? 'Lystloc' : 'simulated'} site visits</summary>
+            {visits.isError ? 'Unable to load visits' : visits.isLoading ? 'Loading...' : !visits.data?.length ? 'No site visits recorded yet' :
+              visits.data.map(v => <div key={v.id} className="border-b py-2 text-xs">
                 <p>{v.engineer} &middot; {new Date(v.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST &middot; {v.status} {v.call} {v.metres != null && v.metres + ' m'}</p>
-                {!v.reviewed && can('integrations:sync') && v.candidates.map(c => <button key={c.id} className="hd-btn mr-2" disabled={review.isPending}
-                  onClick={() => { if (window.confirm('Confirm simulated visit for ' + c.call + '?')) review.mutate({id: v.id, callId: c.id}); }}>
+                {!v.reviewed && can('integrations:sync') && v.candidates.map(c => <button key={c.id} className="hd-btn mr-2 mt-1 text-xs" disabled={review.isPending}
+                  onClick={() => { if (window.confirm('Confirm visit match for ' + c.call + '?')) review.mutate({id: v.id, callId: c.id}); }}>
                   Match {c.call} {c.metres != null && c.metres + ' m'}
                 </button>)}
               </div>)}
           </details>}
         </>}
-        <details><summary className="cursor-pointer">View simulation history</summary>
-          {!tracking.history.length && <p>No runs recorded.</p>}
-          {tracking.history.map(h => <p key={h.id}>{new Date(h.scheduledAtUtc).toLocaleString()} &middot; {h.status} {h.lastFailureCode}</p>)}
+        <details><summary className="cursor-pointer text-xs font-medium">View sync history</summary>
+          {!tracking.history.length && <p className="text-xs text-[var(--text-secondary)]">No runs recorded.</p>}
+          {tracking.history.map(h => <p key={h.id} className="text-xs">{new Date(h.scheduledAtUtc).toLocaleString()} &middot; {h.status} {h.lastFailureCode}</p>)}
         </details>
         {!!tracking.engineers.length && <details>
-          <summary className="cursor-pointer font-semibold">Manage engineer mapping</summary>
-          <p className="my-2">Confirm the employee ID in Lystloc. Clear the field to remove a mapping.</p>
+          <summary className="cursor-pointer text-xs font-semibold">Manage engineer mapping</summary>
+          <div className="my-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>Confirm the employee ID in Lystloc. Clear the field to remove a mapping.</span>
+            {lystlocMode === 'live-readonly' && (
+              <button type="button" className="hd-btn text-xs" onClick={() => setLoadDir(true)}>
+                {lystlocDir.isFetching ? 'Loading Lystloc Directory...' : 'Load Lystloc Directory'}
+              </button>
+            )}
+          </div>
+          {lystlocDir.data?.employees?.length ? (
+            <div className="mb-2 rounded border border-[var(--border)] bg-[var(--bg-secondary)] p-2 text-[11px]">
+              <strong>Lystloc Directory ({lystlocDir.data.employees.length}):</strong>{' '}
+              {lystlocDir.data.employees.map(emp => `${emp.empId} (${emp.name})`).join(', ')}
+            </div>
+          ) : null}
           {tracking.engineers.map(e => <form key={branchId + ':' + e.id + ':' + e.lystlocId}
-            className="flex flex-wrap gap-2 items-center py-2" onSubmit={event => {
+            className="flex flex-wrap gap-2 items-center py-2 text-xs" onSubmit={event => {
               event.preventDefault();
               const externalId = String(new FormData(event.currentTarget).get('externalId') ?? '').trim() || null;
               if (externalId !== e.lystlocId && window.confirm('Update the Lystloc mapping for ' + e.displayName + '?'))
                 mapping.mutate({ id: e.id, previous: e.lystlocId, externalId });
             }}>
             <label className="flex-1 min-w-0">{e.displayName}
-              <input className="hd-input" name="externalId" maxLength={191} defaultValue={e.lystlocId ?? ''} placeholder="Lystloc employee ID" />
+              <input className="hd-input text-xs" name="externalId" maxLength={191} defaultValue={e.lystlocId ?? ''} placeholder="Lystloc employee ID (e.g. 0020)" />
             </label>
-            <button className="hd-btn" disabled={mapping.isPending}>Save mapping</button>
+            <button className="hd-btn text-xs" disabled={mapping.isPending}>Save mapping</button>
           </form>)}
         </details>}
       </section>}

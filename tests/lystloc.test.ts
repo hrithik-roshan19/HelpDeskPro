@@ -1,7 +1,8 @@
 import { median } from '../src/server/services/engineerPerformance.ts';
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveLystlocHttpTransport, SimulatedLystlocTransport } from '../src/server/integrations/lystlocClient.ts';
+import { isLystlocLiveAuthorized, LiveLystlocHttpTransport, parseSiteVisitsDetailed, SimulatedLystlocTransport } from '../src/server/integrations/lystlocClient.ts';
+import { isWithinIstWorkingHours } from '../src/server/services/mapsTrackingService.ts';
 
 const day = '2026-12-16';
 const checkin = { in_time: day + ' 10:20:30', in_latitude: '29', in_longitude: '78' };
@@ -42,4 +43,34 @@ test('Performance medians exclude invalid times and suppress small samples', () 
   assert.equal(median([1, 2, 3, 4, NaN, -1]), null);
   assert.equal(median([1, 2, 3, 4, 100]), 3);
   assert.equal(median([1, 2, 3, 4, 5, 100]), 3.5);
+});
+
+test('Working hours IST (Mon-Sat 09:15-18:15) and detailed Lystloc employee parser', () => {
+  // 2026-12-16 is Wednesday
+  assert.equal(isWithinIstWorkingHours(new Date('2026-12-16T10:30:00+05:30')), true);
+  assert.equal(isWithinIstWorkingHours(new Date('2026-12-16T22:00:00+05:30')), false);
+  // 2026-12-13 is Sunday
+  assert.equal(isWithinIstWorkingHours(new Date('2026-12-13T11:00:00+05:30')), false);
+
+  const detailed = parseSiteVisitsDetailed({
+    responseCode: 1,
+    response: [{ emp_id: '0020', name: 'Test Tech', phone_number: '9999999999', logins: [{ ...checkin, checkins: [checkin] }] }],
+  }, day);
+  assert.equal(detailed.employees.length, 1);
+  assert.equal(detailed.employees[0]?.empId, '0020');
+  assert.equal(detailed.employees[0]?.checkinCount, 1);
+  assert.equal(Object.hasOwn(detailed.employees[0]!, 'phone_number'), false);
+
+  const prevMode = process.env.LYSTLOC_MODE;
+  const prevAuth = process.env.LYSTLOC_LIVE_AUTHORIZED;
+  const prevKey = process.env.LYSTLOC_API_KEY;
+  process.env.LYSTLOC_MODE = 'live-readonly';
+  process.env.LYSTLOC_LIVE_AUTHORIZED = 'false';
+  process.env.LYSTLOC_API_KEY = 'abc';
+  assert.equal(isLystlocLiveAuthorized(), false);
+  process.env.LYSTLOC_LIVE_AUTHORIZED = 'true';
+  assert.equal(isLystlocLiveAuthorized(), true);
+  if (prevMode === undefined) delete process.env.LYSTLOC_MODE; else process.env.LYSTLOC_MODE = prevMode;
+  if (prevAuth === undefined) delete process.env.LYSTLOC_LIVE_AUTHORIZED; else process.env.LYSTLOC_LIVE_AUTHORIZED = prevAuth;
+  if (prevKey === undefined) delete process.env.LYSTLOC_API_KEY; else process.env.LYSTLOC_API_KEY = prevKey;
 });

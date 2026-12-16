@@ -254,6 +254,30 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
     enabled: Boolean(branchId) && tab === 'my-jobs',
   });
 
+  const [myPerfDays, setMyPerfDays] = useState(30);
+  const myPerfQuery = useQuery({
+    queryKey: [branchId, 'phase2-my-perf', myPerfDays],
+    queryFn: () =>
+      apiFetch<{
+        linked: boolean;
+        engineerName?: string;
+        items: Array<{
+          category: string;
+          previous: boolean;
+          completed: number;
+          perActiveDay: number;
+          travel: number | null;
+          response: number | null;
+          onsite: number | null;
+          firstFix: number | null;
+          estimatedKm: number;
+          routedKm: number;
+          manualKm: number;
+        }>;
+      }>(reqCtx, `/api/my-jobs/performance?days=${myPerfDays}`),
+    enabled: Boolean(branchId) && tab === 'my-jobs',
+  });
+
   const notificationsQuery = useQuery({
     queryKey: [branchId, 'phase2-notifications'],
     queryFn: () => apiFetch<{ items: AppNotificationRow[]; unread: number }>(reqCtx, '/api/app-notifications'),
@@ -1107,6 +1131,59 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               </div>
             ))}
           </div>
+          {myPerfQuery.data?.linked && (
+            <div className="hd-card p-3 space-y-2 lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  My Performance — {myPerfQuery.data.engineerName}
+                </h3>
+                <select
+                  aria-label="My performance period"
+                  className="hd-select text-xs w-44"
+                  value={myPerfDays}
+                  onChange={e => setMyPerfDays(Number(e.target.value))}
+                >
+                  {[7, 30, 90, 183].map(n => (
+                    <option key={n} value={n}>Last {n} days vs prior {n}d</option>
+                  ))}
+                </select>
+              </div>
+              {myPerfQuery.data.items.length === 0 ? (
+                <p className="text-xs text-[var(--text-secondary)]">No completed assignments recorded in this period.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs whitespace-nowrap">
+                    <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                      <tr>
+                        <th className="py-1.5 pr-3">Period</th>
+                        <th className="py-1.5 pr-3">Category</th>
+                        <th className="py-1.5 pr-3">Completed</th>
+                        <th className="py-1.5 pr-3">Jobs / Day</th>
+                        <th className="py-1.5 pr-3">Response (m)</th>
+                        <th className="py-1.5 pr-3">On-Site (m)</th>
+                        <th className="py-1.5 pr-3">First Fix %</th>
+                        <th className="py-1.5">Claim km (Est / Road / Manual)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {myPerfQuery.data.items.map((r, i) => (
+                        <tr key={i}>
+                          <td className="py-1.5 pr-3">{r.previous ? 'Previous' : 'Current'}</td>
+                          <td className="py-1.5 pr-3 font-medium">{r.category}</td>
+                          <td className="py-1.5 pr-3 mono">{r.completed}</td>
+                          <td className="py-1.5 pr-3 mono">{r.perActiveDay}</td>
+                          <td className="py-1.5 pr-3 mono">{r.response ?? 'N/A'}</td>
+                          <td className="py-1.5 pr-3 mono">{r.onsite ?? 'N/A'}</td>
+                          <td className="py-1.5 pr-3 mono">{r.firstFix != null ? `${r.firstFix}%` : 'N/A'}</td>
+                          <td className="py-1.5 mono">{r.estimatedKm} / {r.routedKm} / {r.manualKm} km</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

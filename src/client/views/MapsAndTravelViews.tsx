@@ -19,6 +19,8 @@ export function LiveMapView() {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedEngId, setSelectedEngId] = useState<string | null>(null);
   const [focusPoint, setFocusPoint] = useState<LatLng | null>(null);
+  const [engSearch, setEngSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'live' | 'stale' | 'offline'>('all');
 
   const liveQ = useQuery({
     queryKey: [branchId, 'maps-live', date],
@@ -89,6 +91,24 @@ export function LiveMapView() {
   });
 
   const engineers = liveQ.data?.engineers ?? [];
+  const filteredEngineers = useMemo(() => {
+    const q = engSearch.trim().toLowerCase();
+    return engineers.filter(e => {
+      if (statusFilter === 'live' && !e.isLive) return false;
+      if (statusFilter === 'stale' && (e.isLive || !e.lastSeenAt)) return false;
+      if (statusFilter === 'offline' && e.lastSeenAt !== null) return false;
+      if (!q) return true;
+      return `${e.displayName} ${e.baseZone ?? ''} ${e.designation ?? ''}`.toLowerCase().includes(q);
+    });
+  }, [engineers, engSearch, statusFilter]);
+  const selectedEngineer = useMemo(
+    () => (selectedEngId ? engineers.find(e => e.id === selectedEngId) ?? null : null),
+    [engineers, selectedEngId],
+  );
+  const selectedEngCalls = useMemo(
+    () => (selectedEngId ? (liveQ.data?.calls ?? []).filter(c => c.engineerIds.includes(selectedEngId)) : []),
+    [liveQ.data?.calls, selectedEngId],
+  );
   const calls = liveQ.data?.calls ?? [];
   const sites = liveQ.data?.sites ?? [];
   const liveCount = engineers.filter(e => e.isLive).length;
@@ -200,6 +220,13 @@ export function LiveMapView() {
         </div>
       </div>
 
+      {liveQ.isError && (
+        <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-700 flex items-center justify-between gap-2">
+          <span>Unable to load live tracking data. Please retry.</span>
+          <button type="button" className="hd-btn text-xs" onClick={() => liveQ.refetch()}>Retry</button>
+        </div>
+      )}
+
       <div className="grid gap-3 sm:grid-cols-3">
         <MetricCard label="Active Engineers" value={engineers.length} />
         <MetricCard label="Live Now (<=5m)" value={liveCount} />
@@ -243,7 +270,30 @@ export function LiveMapView() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="hd-card p-4 space-y-2.5">
-          <h3 className="text-sm font-semibold">Engineers ({engineers.length})</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Engineers ({filteredEngineers.length}/{engineers.length})</h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                aria-label="Search engineers on map"
+                placeholder="Search engineer or zone..."
+                className="hd-input text-xs w-40"
+                value={engSearch}
+                onChange={e => setEngSearch(e.target.value)}
+              />
+              <select
+                aria-label="Filter engineer status"
+                className="hd-select text-xs w-28"
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}
+              >
+                <option value="all">All Status</option>
+                <option value="live">Live (&le;5m)</option>
+                <option value="stale">Stale</option>
+                <option value="offline">Offline</option>
+              </select>
+            </div>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -256,7 +306,7 @@ export function LiveMapView() {
                 </tr>
               </thead>
               <tbody>
-                {engineers.map(e => (
+                {filteredEngineers.map(e => (
                   <tr key={e.id} className="border-b border-[var(--border)] last:border-0">
                     <td className="py-2 pr-3">
                       <div className="font-medium">{e.displayName}</div>
@@ -289,6 +339,13 @@ export function LiveMapView() {
                     </td>
                   </tr>
                 ))}
+                {filteredEngineers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-4 text-center text-[var(--text-secondary)]">
+                      No matching engineers found.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -339,12 +396,44 @@ export function LiveMapView() {
         </div>
       </div>
 
-      {selectedEngId && (
-        <div className="hd-card p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Engineer GPS Trail ({trailQ.data?.points.length ?? 0} points)</h3>
+      {selectedEngineer && (
+        <div className="hd-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold">
+                {selectedEngineer.displayName} — Engineer Details &amp; GPS Trail ({trailQ.data?.points.length ?? 0} points)
+              </h3>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                {selectedEngineer.baseZone || selectedEngineer.designation || 'Field Engineer'} | Source: {selectedEngineer.lastSource ?? 'None'} |{' '}
+                {selectedEngineer.isLive ? 'Online (<=5m)' : selectedEngineer.lastSeenAt ? `Stale (${selectedEngineer.ageMinutes}m ago)` : 'Offline (No fix)'}
+              </p>
+            </div>
             <button type="button" className="hd-btn text-xs" onClick={() => setSelectedEngId(null)}>Close</button>
           </div>
+          {selectedEngCalls.length > 0 && (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5 space-y-1.5 text-xs">
+              <div className="font-semibold">Assigned Calls Today ({selectedEngCalls.length})</div>
+              {selectedEngCalls.map(c => {
+                const distM =
+                  selectedEngineer.lastLatitude != null && selectedEngineer.lastLongitude != null && c.sitePoint
+                    ? Math.round(haversineMeters({ lat: selectedEngineer.lastLatitude, lng: selectedEngineer.lastLongitude }, c.sitePoint))
+                    : null;
+                return (
+                  <div key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <span className="mono font-medium text-[#0f6e56]">{c.callNo}</span> — {c.siteName || c.customerName} ({c.status})
+                      {distM !== null && <span className="ml-2 text-[var(--text-secondary)]">~{(distM / 1000).toFixed(2)} km straight-line</span>}
+                    </span>
+                    {c.sitePoint && (
+                      <button type="button" className="hd-btn text-[11px]" onClick={() => setFocusPoint(c.sitePoint)}>
+                        Focus Site
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="overflow-x-auto max-h-60">
             <table className="w-full text-left text-xs">
               <thead>
@@ -366,6 +455,13 @@ export function LiveMapView() {
                     <td className="py-1.5">{p.source}</td>
                   </tr>
                 ))}
+                {filteredEngineers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-4 text-center text-[var(--text-secondary)]">
+                      No matching engineers found.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

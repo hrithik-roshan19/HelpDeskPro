@@ -23,3 +23,10 @@
 
 ## 2026-12-10 — Initial Baseline Reconciliation & Incremental Sync (`2b0eb5a` -> `4feae4e`)
 - Mapped `C:\Users\ritik\Downloads\Zoho-Desk-and-FSM-architecture-main` to `2b0eb5a`; integrated `e3a6420` attachment guards (`c5b4652`).
+
+## 2026-12-16 | 0e39591 through fa63038 (Lystloc Live Read-Only + Engineer Performance & Live Map Completion)
+
+- Reviewed `c9c3316`, `6f72aae`, and `fa63038`. Applied assignment tracking (`CallEngineer.assigned_at`, `202612160005`), `engineerPerformance.ts`, `TodayDashboardView.tsx` performance panel, and simulated visit review in `f595c60` / `760d2ee` (`809488d`).
+- Empirically verified live read-only Lystloc endpoint `POST https://api.lystloc.com/v1.1/checkins/day` (`Content-Type: application/json`, `{ api_key, timezone: 'Asia/Kolkata', date }`) -> `HTTP 200`, `responseCode: 1`, `11` employees; completed `LiveLystlocHttpTransport`, `ingestLiveLystlocVisits`, `purgeExpiredLocations`, Mon–Sat `09:15–18:15` IST working-hours guard, `jobRunner.ts` `lystloc_sync`, `GET /api/integrations/lystloc/employees` (`masters:write`, `{ empId, name }` only), `GET /api/my-jobs/performance` + `My Performance` table (`Phase2CallsViews.tsx`), and `LiveMapView` search/filter/selected-engineer details (`MapsAndTravelViews.tsx`).
+- Passed **28/28** suites (**41/41** tests, `0` failed, `0` skipped), 32-module + 8-width live Chromium audit (`8.2–27.8ms` warm API medians), `typecheck`, `prisma validate/generate`, `vite build`, and `npm audit` (`0` vulnerabilities).
+- Remaining gates kept in place: 3 local DB engineers remain unmapped (`lystlocId: null`) pending admin confirmation; dynamic performance thresholds, automatic historical arrival backfill, and unauthorized inbound webhook push remain deferred/disabled.

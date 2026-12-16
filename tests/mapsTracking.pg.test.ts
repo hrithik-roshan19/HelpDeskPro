@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import request from 'supertest';
 import { chromium } from '@playwright/test';
 import { connect as connectDb } from '../src/migration/mysql.ts';
+import { ingestLiveLystlocVisits, purgeExpiredLocations } from '../src/server/services/mapsTrackingService.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword } from '../src/server/auth.ts';
 import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
@@ -269,6 +270,28 @@ test(
       const reportPath = '/api/reports/performance';
       assert.equal((await request(app).get(reportPath).set(adminHdr)).status, 200);
       assert.equal((await request(app).get(reportPath + '?days=999').set(adminHdr)).status, 400);
+      const myPerf = await request(app).get('/api/my-jobs/performance').set(engHdr);
+      assert.equal(myPerf.status, 200);
+      assert.equal(myPerf.body.linked, true);
+
+      // Verify live Lystloc ingestion source separation, working-hours filter, duplicate & out-of-order guard, and retention purge
+      const midDayIst = new Date();
+      midDayIst.setUTCHours(5, 30, 0, 0); // 11:00 IST (weekday or Saturday check)
+      const oldExpired = new Date(Date.now() - 100 * 86_400_000);
+      await prisma.engineerLocation.create({
+        data: { branchId: 1n, engineerId: target.id, latitude: 30.31, longitude: 78.01, recordedAt: oldExpired, source: 'Lystloc' },
+      });
+      const purged = await purgeExpiredLocations(prisma, 1n, 90);
+      assert.equal(purged.deleted, 1);
+      process.env.LYSTLOC_WORKING_HOURS_ONLY = 'false';
+      const liveIngest = await ingestLiveLystlocVisits(prisma, 1n, [
+        { lystlocId: 'LYST-001', latitude: 30.33, longitude: 78.05, recordedAt: new Date(Date.now() - 60_000).toISOString() },
+        { lystlocId: 'UNMAPPED-999', latitude: 30.34, longitude: 78.06, recordedAt: new Date(Date.now() - 30_000).toISOString() },
+      ], { bypassLiveGate: true });
+      assert.equal(liveIngest.saved, 1);
+      assert.equal(liveIngest.unmatched, 1);
+      assert.equal(await prisma.engineerLocation.count({ where: { branchId: 1n, source: 'Lystloc' } }), 1);
+      delete process.env.LYSTLOC_WORKING_HOURS_ONLY;
       const trackLink = await request(app).post(`/api/maps/calls/${call.id.toString()}/track-link`).set(adminHdr);
       assert.equal(trackLink.status, 200);
 

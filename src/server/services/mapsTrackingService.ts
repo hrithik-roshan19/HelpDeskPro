@@ -1,6 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
+import { recordAuditEvent } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
+import { isLystlocLiveAuthorized } from '../integrations/lystlocClient.ts';
 import { istDateString } from '../utils/calendar.ts';
 import {
   directionsLink,
@@ -304,17 +306,18 @@ async function saveEngineerPoints(
   branchId: bigint,
   engineerId: bigint,
   points: LocationPointInput[],
-  source: 'App' | 'Simulated',
+  source: 'App' | 'Simulated' | 'Lystloc',
   callId: bigint | null,
 ): Promise<number> {
   const now = Date.now();
+  const minTs = source === 'Lystloc' ? now - 7 * 86_400_000 : now - 86_400_000;
   const valid = points
     .filter(p => {
       const t = Date.parse(p.recordedAt);
       return (
         Number.isFinite(t)
         && t <= now + 120_000
-        && t >= now - 86_400_000
+        && t >= minTs
         && p.latitude >= -90
         && p.latitude <= 90
         && p.longitude >= -180
@@ -427,6 +430,96 @@ export async function recordLystlocPush(
   return ingestSimulatedVisits(prisma, branchId, points);
 }
 
+export function getLystlocRetentionDays(): number {
+  const n = Number(process.env.LYSTLOC_RETENTION_DAYS ?? 90);
+  return Number.isFinite(n) ? Math.max(7, Math.min(730, Math.round(n))) : 90;
+}
+
+export function isWithinIstWorkingHours(date: Date): boolean {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const weekday = parts.find(p => p.type === 'weekday')?.value ?? '';
+  if (weekday === 'Sun') return false;
+  const hh = Number(parts.find(p => p.type === 'hour')?.value ?? '0');
+  const mm = Number(parts.find(p => p.type === 'minute')?.value ?? '0');
+  const mins = hh * 60 + mm;
+  // Approved Q2 working hours: Mon-Sat 09:30-18:00 IST (plus 15m grace window on either side for field arrivals)
+  return mins >= 9 * 60 + 15 && mins <= 18 * 60 + 15;
+}
+
+export async function ingestLiveLystlocVisits(
+  prisma: PrismaClient,
+  branchId: bigint,
+  points: Array<LocationPointInput & { lystlocId: string }>,
+  options?: { bypassLiveGate?: boolean },
+) {
+  if (!options?.bypassLiveGate && !isLystlocLiveAuthorized()) {
+    throw new ForbiddenError('Lystloc live-readonly synchronization is not authorized');
+  }
+  const enforceWorkingHours = process.env.LYSTLOC_WORKING_HOURS_ONLY !== 'false';
+  const lystlocIds = [...new Set(points.map(p => p.lystlocId.trim()).filter(Boolean))];
+  const engineers = lystlocIds.length
+    ? await prisma.engineer.findMany({
+        where: { branchId, lystlocId: { in: lystlocIds }, isDeleted: false, status: 'Active' },
+        select: { id: true, lystlocId: true },
+      })
+    : [];
+  const byLystloc = new Map(engineers.map(e => [e.lystlocId!, e.id]));
+  if (byLystloc.size !== engineers.length) throw new ConflictError('Resolve duplicate Lystloc mappings first');
+
+  let saved = 0;
+  let unmatched = 0;
+  let skippedOffHours = 0;
+
+  for (const [lystId, engId] of byLystloc) {
+    const mine = points.filter(p => {
+      if (p.lystlocId.trim() !== lystId) return false;
+      if (!enforceWorkingHours) return true;
+      const dt = new Date(p.recordedAt);
+      if (!Number.isFinite(dt.getTime()) || !isWithinIstWorkingHours(dt)) {
+        skippedOffHours += 1;
+        return false;
+      }
+      return true;
+    });
+    if (mine.length) {
+      saved += await saveEngineerPoints(prisma, branchId, engId, mine, 'Lystloc', null);
+    }
+  }
+  for (const p of points) {
+    if (!byLystloc.has(p.lystlocId.trim())) unmatched += 1;
+  }
+  return { saved, unmatched, skippedOffHours };
+}
+
+export async function purgeExpiredLocations(
+  prisma: PrismaClient,
+  branchId: bigint,
+  retentionDays = getLystlocRetentionDays(),
+  now = new Date(),
+  actorRef = 'worker:retention',
+) {
+  const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
+  const res = await prisma.engineerLocation.deleteMany({
+    where: { branchId, recordedAt: { lt: cutoff } },
+  });
+  if (res.count > 0) {
+    await recordAuditEvent(prisma, {
+      branchId,
+      actorRef,
+      action: 'location.retention_purge',
+      subjectRef: `${res.count} rows older than ${retentionDays}d`,
+      outcome: 'succeeded',
+    });
+  }
+  return { deleted: res.count, retentionDays, cutoffIso: cutoff.toISOString() };
+}
+
 export async function ingestSimulatedVisits(prisma: PrismaClient, branchId: bigint,
   points: Array<LocationPointInput & { lystlocId: string }>) {
   if (process.env.LYSTLOC_MODE !== 'simulated') throw new ForbiddenError('Simulation disabled');
@@ -527,7 +620,13 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
 
   return {
     date: targetDate,
-    lystlocMode: process.env.LYSTLOC_MODE === 'live-readonly' ? 'blocked' : process.env.LYSTLOC_MODE ?? 'simulated',
+    lystlocMode: isLystlocLiveAuthorized()
+      ? 'live-readonly'
+      : process.env.LYSTLOC_MODE === 'live-readonly'
+        ? 'blocked'
+        : process.env.LYSTLOC_MODE ?? 'simulated',
+    retentionDays: getLystlocRetentionDays(),
+    workingHoursOnly: process.env.LYSTLOC_WORKING_HOURS_ONLY !== 'false',
     engineers: engineers.map(e => {
       const ageMin = e.lastSeenAt ? Math.round((nowMs - e.lastSeenAt.getTime()) / 60_000) : null;
       return {
