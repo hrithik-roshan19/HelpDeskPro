@@ -38,7 +38,7 @@ const lineItemInputSchema = z.object({
   unit: z.string().trim().max(32).default('Nos'),
   qty: z.coerce.number().positive().max(10_000),
   unitRate: z.coerce.number().min(0).max(10_000_000),
-  taxRate: z.coerce.number().min(0).max(50).default(18),
+  taxRate: z.coerce.number().min(0).max(50),
   discountPct: z.coerce.number().min(0).max(100).default(0),
   overrideReason: z.string().trim().max(500).default(''),
 });
@@ -150,20 +150,12 @@ export function createCreateCallRouter(deps: {
         prisma.appSetting.findUnique({ where: { key: 'default_tax_rate' } }),
       ]);
 
-      let priceBooks = await prisma.priceBook.findMany({
+      const priceBooks = await prisma.priceBook.findMany({
         where: { branchId, isActive: true },
         orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
       });
-      if (priceBooks.length === 0) {
-        const pb = await prisma.priceBook.upsert({
-          where: { branchId_code: { branchId, code: 'STD-INR' } },
-          create: { branchId, code: 'STD-INR', name: 'Standard Rate Card & Catalog (INR)', currency: 'INR', isDefault: true, isActive: true },
-          update: { isActive: true },
-        });
-        priceBooks = [pb];
-      }
-
-      const defaultTaxRate = Number(taxSetting?.value ?? 18) || 18;
+      const configuredTax = taxSetting?.value.trim() ? Number(taxSetting.value) : NaN;
+      const defaultTaxRate = configuredTax >= 0 && configuredTax <= 50 ? configuredTax : null;
       const rateByCode = new Map<string, typeof rates[number]>();
       const rateByName = new Map<string, typeof rates[number]>();
       for (const r of rates) {
@@ -216,7 +208,11 @@ export function createCreateCallRouter(deps: {
           };
         });
 
-      const parts = partItems.map(it => {
+      const replacementGroups = new Set(['SPARE PARTS', 'SPARES', 'PARTS', 'TONER & CARTRIDGE', 'RAM', 'BATTERY']);
+      const parts = partItems.filter(it =>
+        replacementGroups.has(it.itemGroup?.trim().toUpperCase() ?? '') ||
+        rateByCode.get(it.itemCode.trim().toLowerCase())?.lineType === 'Material'
+      ).map(it => {
         const matched = rateByCode.get(it.itemCode.trim().toLowerCase()) ?? rateByName.get(it.itemName.trim().toLowerCase());
         const numRate = matched ? Number(matched.rate) : 0;
         const pricingStatus = matched
@@ -303,7 +299,7 @@ export function createCreateCallRouter(deps: {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const ticket = await prisma.ticket.findFirst({
-        where: { branchId, localId: req.params.localId, isDeleted: false },
+        where: { branchId, localId: req.params.localId, isDeleted: false, localStatus: { in: ['draft', 'Draft'] } },
         include: {
           lineItems: { orderBy: { sortOrder: 'asc' } },
           serviceTasks: { orderBy: { sortOrder: 'asc' } },
@@ -392,6 +388,9 @@ export function createCreateCallRouter(deps: {
       const canOverridePricing = branchGrant.permissions.some(p => p === '*' || p === 'admin:write' || p === 'masters:write');
 
       const result = await prisma.$transaction(async tx => {
+        if (body.priceBookId != null && !await tx.priceBook.findFirst({
+          where: { id: body.priceBookId, branchId, isActive: true }, select: { id: true },
+        })) throw new BadRequestError('Select an active price book for this branch');
         const activeRates = await tx.chargeRate.findMany({ where: { branchId, isActive: true } });
         const rateByCode = new Map<string, typeof activeRates[number]>();
         const rateByName = new Map<string, typeof activeRates[number]>();

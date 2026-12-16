@@ -5,17 +5,17 @@ import { createPrismaClient, disconnectPrisma } from './db.ts';
 import { loadEnv, loadLocalEnvFile } from './env.ts';
 import { StructuredLogger } from './logger.ts';
 
-export async function startServer() {
+export async function startServer(options: { ephemeral?: boolean } = {}) {
   loadLocalEnvFile();
   const env = loadEnv();
   const logger = new StructuredLogger(env.LOG_LEVEL);
   const prisma = env.DATABASE_URL ? createPrismaClient(env.DATABASE_URL) : null;
   const app = createApp({ env, prisma, logger });
 
-  const server = app.listen(env.PORT, env.HOST, () => {
+  const server = app.listen(options.ephemeral ? 0 : env.PORT, env.HOST, () => {
     logger.info('server_started', {
       host: env.HOST,
-      port: env.PORT,
+      port: (server.address() as { port: number }).port,
       nodeEnv: env.NODE_ENV,
       databaseConfigured: Boolean(prisma),
     });
@@ -31,10 +31,10 @@ export async function startServer() {
     logger.info('server_shutdown_complete', { signal });
   };
 
-  process.on('SIGTERM', () => {
+  if (!options.ephemeral) process.on('SIGTERM', () => {
     void shutdown('SIGTERM').finally(() => process.exit(0));
   });
-  process.on('SIGINT', () => {
+  if (!options.ephemeral) process.on('SIGINT', () => {
     void shutdown('SIGINT').finally(() => process.exit(0));
   });
 

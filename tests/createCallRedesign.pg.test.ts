@@ -5,6 +5,9 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { chromium, firefox, webkit } from '@playwright/test';
 import request from 'supertest';
+import { startServer } from '../src/server/index.ts';
+import { createServer as createVite } from 'vite';
+import { once } from 'node:events';
 import { connect as connectDb } from '../src/migration/mysql.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword } from '../src/server/auth.ts';
@@ -60,6 +63,10 @@ test(
 
       await seedStageBPrototypeDefaults(prisma, { branchId: branch.id });
 
+      await prisma.appSetting.upsert({ where: { key: 'default_tax_rate' }, create: { key: 'default_tax_rate', value: '18' }, update: { value: '18' } });
+      await prisma.erpnextItem.createMany({ data: ['RAM', 'BATTERY', 'TONER & CARTRIDGE', 'SOFTWARE'].map(itemGroup => ({
+        branchId: branch.id, itemCode: 'FIX-' + itemGroup, itemName: 'Fixture ' + itemGroup, itemGroup,
+      })) });
       // Seed distinct SERVICE items and Spare Parts items in ErpnextItem + ChargeRate + PriceBook
       await prisma.erpnextItem.createMany({
         data: [
@@ -204,6 +211,33 @@ test(
 
       const hdr = { Authorization: `Bearer ${loginRes.body.token}`, 'X-Branch-Id': branch.id.toString() };
 
+      // Real index.ts initialization and the project's Vite proxy, isolated on ephemeral ports.
+      Object.assign(process.env, { DATABASE_URL: testDbUrl!, NODE_ENV: 'test', HOST: '127.0.0.1',
+        HELPDESK_SESSION_SECRET: env.sessionSecret });
+      const runtime = await startServer({ ephemeral: true });
+      let vite: Awaited<ReturnType<typeof createVite>> | undefined;
+      try {
+        if (!runtime.server.listening) await once(runtime.server, 'listening');
+        const port = (runtime.server.address() as { port: number }).port;
+        process.env.PORT = String(port);
+        vite = await createVite({ server: { port: 0, host: '127.0.0.1', hmr: false }, logLevel: 'error' });
+        await vite.listen();
+        for (const base of ['http://127.0.0.1:' + port, vite.resolvedUrls!.local[0]!.replace(/\/$/, '')]) {
+          const client = request(base);
+          assert.equal((await client.get('/api/create-call/catalog').set(hdr)).status, 200);
+          assert.equal((await client.get('/api/create-call/customer-context/' + customer.id).set(hdr)).status, 200);
+          assert.equal((await client.post('/api/create-call/preview-totals').set(hdr).send({ lineItems: [] })).status, 200);
+          const draft = await client.post('/api/create-call').set(hdr).send({
+            mode: 'draft', summary: 'Runtime smoke', customerId: String(customer.id), contactName: contact.name,
+          });
+          assert.equal(draft.status, 200);
+          assert.equal((await client.get('/api/create-call/draft/' + draft.body.ticket.localId).set(hdr)).status, 200);
+        }
+      } finally {
+        await vite?.close();
+        await runtime.shutdown('test');
+      }
+
       // 1. Verify catalog separates SERVICE items + ChargeRates from Spare Parts
       const catRes = await agent.get('/api/create-call/catalog').set(hdr);
       assert.equal(catRes.status, 200);
@@ -213,6 +247,7 @@ test(
       assert.ok(serviceCodes.includes('SVC-001'), 'Catalog services must include ErpnextItem SERVICE');
       assert.ok(serviceNames.includes('Diagnostic Inspection Fee'), 'Catalog services must include active ChargeRate');
       assert.ok(!serviceCodes.includes('PRT-001'), 'Catalog services must NOT include Spare Parts');
+      assert.deepEqual([...partCodes].sort(), ['FIX-BATTERY', 'FIX-RAM', 'FIX-TONER & CARTRIDGE', 'PRT-001']);
       assert.ok(partCodes.includes('PRT-001'), 'Catalog parts must include Spare Parts');
       assert.ok(!partCodes.includes('SVC-001'), 'Catalog parts must NOT include SERVICE items');
       assert.ok(catRes.body.priceBooks.some((pb: { code: string }) => pb.code === 'PB-STD'));
@@ -377,6 +412,8 @@ test(
             await page.click('#cc-add-service');
             await page.click('[role="option"]:has-text("Preventive Maintenance Visit")');
             await page.click('#cc-add-part');
+            await page.locator('[role="option"]:has-text("Fuser Assembly Unit")').waitFor();
+            await page.screenshot({ path: join(shotDir, '10-part-dropdown.png') });
             await page.click('[role="option"]:has-text("Fuser Assembly Unit")');
             await page.locator('#cc-add-service').scrollIntoViewIfNeeded();
             await page.screenshot({ path: join(shotDir, '04-services-parts.png') });
@@ -396,7 +433,7 @@ test(
 
           // Responsive width checks on all widths
           for (const width of WIDTHS) {
-            await page.setViewportSize({ width, height: 844 });
+            await page.setViewportSize({ width, height: [800,844,1024,980,768,720,900,1080][WIDTHS.indexOf(width)]! });
             await page.waitForTimeout(100);
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
             assert.equal(overflow, false, `${b.name} horizontal overflow at width ${width}`);

@@ -97,7 +97,7 @@ function calcLine(line: EditableLine) {
   const grossPaise = Math.round(Math.max(0, line.qty) * Math.max(0, line.unitRate) * 100);
   const discPaise = Math.round((grossPaise * Math.min(100, Math.max(0, line.discountPct))) / 100);
   const subPaise = Math.max(0, grossPaise - discPaise);
-  const taxPaise = Math.round((subPaise * Math.min(50, Math.max(0, line.taxRate))) / 100);
+  const taxPaise = Math.round((subPaise * Math.min(50, Math.max(0, line.taxRate || 0))) / 100);
   return {
     subtotal: subPaise / 100,
     tax: taxPaise / 100,
@@ -253,6 +253,8 @@ export function NewCallView(props: {
         setEmail(String(tk.email ?? ''));
         setPhone(String(tk.phone ?? ''));
         setMobile(String(tk.mobile ?? ''));
+        setAssetIds(((tk.ticketAssets ?? []) as Array<{assetId: string}>).map(a => String(a.assetId)));
+        setPriceBookId(String(tk.priceBookId ?? ''));
         if (tk.serviceSiteId) setSiteId(String(tk.serviceSiteId));
         if (tk.categoryId) setCategoryId(String(tk.categoryId));
         setDescription(String(tk.description ?? ''));
@@ -270,7 +272,7 @@ export function NewCallView(props: {
               unit: String(i.unit ?? 'Visit'),
               qty: Number(i.qty ?? 1),
               unitRate: Number(i.unitRate ?? 0),
-              taxRate: Number(i.taxRate ?? 18),
+              taxRate: Number(i.taxRate ?? NaN),
               discountPct: Number(i.discountPct ?? 0),
             })),
         );
@@ -286,7 +288,7 @@ export function NewCallView(props: {
               unit: String(i.unit ?? 'Nos'),
               qty: Number(i.qty ?? 1),
               unitRate: Number(i.unitRate ?? 0),
-              taxRate: Number(i.taxRate ?? 18),
+              taxRate: Number(i.taxRate ?? NaN),
               discountPct: Number(i.discountPct ?? 0),
             })),
         );
@@ -471,7 +473,7 @@ export function NewCallView(props: {
         catalogRate: rate,
         pricingStatus: status,
         overrideReason: '',
-        taxRate: svc?.taxRate ?? catalog?.defaultTaxRate ?? 18,
+        taxRate: svc?.taxRate ?? catalog?.defaultTaxRate ?? NaN,
         discountPct: 0,
       },
     ]);
@@ -494,7 +496,7 @@ export function NewCallView(props: {
         catalogRate: rate,
         pricingStatus: status,
         overrideReason: '',
-        taxRate: part?.taxRate ?? catalog?.defaultTaxRate ?? 18,
+        taxRate: part?.taxRate ?? catalog?.defaultTaxRate ?? NaN,
         discountPct: 0,
       },
     ]);
@@ -607,6 +609,10 @@ export function NewCallView(props: {
   );
 
   const submitCall = async (mode: 'draft' | 'create') => {
+    if ([...serviceLines, ...partLines].some(l => !Number.isFinite(l.taxRate))) {
+      notify('Enter the applicable tax percentage on each line, including zero when exempt.', 'err');
+      return;
+    }
     if (submitting) return;
     if (mode === 'create') {
       if (!summary.trim()) {
@@ -960,12 +966,18 @@ export function NewCallView(props: {
             <div className="text-[11px] font-medium text-[var(--text-secondary)]">
               Assets ({filteredAssets.length} available{siteId ? ' at selected site' : ''})
             </div>
+            <SearchableCombobox id="cc-asset" ariaLabel="Asset" value="" clearOnSelect disabled={!customerId}
+              placeholder="Find an asset by code, name or serial number" emptyText="No more matching assets"
+              options={filteredAssets.filter(a => !assetIds.includes(a.id)).map(a => ({
+                value: a.id, label: a.assetCode + ' - ' + a.label, keywords: a.serialNumber ?? '', sublabel: a.category,
+              }))}
+              onChange={id => { if (id) setAssetIds(prev => [...new Set([...prev, id])]); }} />
             <div className="max-h-32 overflow-y-auto rounded border border-[var(--border)] p-2 space-y-1 text-xs">
               {!customerId && <div className="text-[var(--text-secondary)]">Select a company to load assets.</div>}
               {customerId && filteredAssets.length === 0 && (
                 <div className="text-[var(--text-secondary)]">No assets mapped for this selection.</div>
               )}
-              {filteredAssets.map(a => {
+              {filteredAssets.filter(a => assetIds.includes(a.id)).map(a => {
                 const checked = assetIds.includes(a.id);
                 return (
                   <label key={a.id} className="flex items-center justify-between gap-2 py-0.5">
@@ -1232,11 +1244,10 @@ export function NewCallView(props: {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Services</h3>
           <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Select Price Book" className="hd-select text-xs w-56" value={priceBookId} onChange={e => setPriceBookId(e.target.value)}>
-              {(catalog?.priceBooks ?? []).map(pb => (
-                <option key={pb.id} value={pb.id}>{pb.name} ({pb.currency})</option>
-              ))}
-            </select>
+            <SearchableCombobox id="cc-price-book" ariaLabel="Select Price Book" value={priceBookId}
+              placeholder="Search price books" emptyText="No active price books found"
+              options={(catalog?.priceBooks ?? []).map(pb => ({ value: pb.id, label: pb.name + ' (' + pb.currency + ')', keywords: pb.code }))}
+              onChange={setPriceBookId} />
             <button type="button" className="hd-btn text-xs inline-flex items-center gap-1" onClick={() => addServiceLine()}>
               <Plus className="h-3.5 w-3.5" /> Add New Service Line
             </button>
@@ -1373,8 +1384,8 @@ export function NewCallView(props: {
                         min={0}
                         max={50}
                         className="hd-input text-xs mono"
-                        value={line.taxRate}
-                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, taxRate: Number(e.target.value) || 0 } : x)))}
+                        placeholder="Tax %" value={Number.isFinite(line.taxRate) ? line.taxRate : ''}
+                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, taxRate: e.target.valueAsNumber } : x)))}
                       />
                     </td>
                     <td className="py-1.5 pr-2">
@@ -1542,8 +1553,8 @@ export function NewCallView(props: {
                         min={0}
                         max={50}
                         className="hd-input text-xs mono"
-                        value={line.taxRate}
-                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, taxRate: Number(e.target.value) || 0 } : x)))}
+                        placeholder="Tax %" value={Number.isFinite(line.taxRate) ? line.taxRate : ''}
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, taxRate: e.target.valueAsNumber } : x)))}
                       />
                     </td>
                     <td className="py-1.5 pr-2">
