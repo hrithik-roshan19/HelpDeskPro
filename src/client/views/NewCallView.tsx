@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { SearchableCombobox } from '../components/SearchableCombobox.tsx';
 import { Badge, Field, FormLabel, formatInr } from '../components/ui/Primitives.tsx';
 import { ApiError, apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
@@ -24,6 +25,7 @@ type CatalogServiceItem = {
   description: string;
   unit: string;
   rate: number;
+  pricingConfigured?: boolean;
   taxRate: number;
   source: 'rate_card' | 'erpnext_service';
 };
@@ -36,6 +38,7 @@ type CatalogPartItem = {
   brand: string;
   unit: string;
   rate: number;
+  pricingConfigured?: boolean;
   taxRate: number;
 };
 
@@ -114,9 +117,7 @@ export function NewCallView(props: {
   const [createServiceCall, setCreateServiceCall] = useState(true);
 
   // ── Section 2: Contact Details ──
-  const [companySearch, setCompanySearch] = useState('');
   const [customerId, setCustomerId] = useState('');
-  const [contactSearch, setContactSearch] = useState('');
   const [contactId, setContactId] = useState('');
   const [contactName, setContactName] = useState('');
   const [email, setEmail] = useState('');
@@ -167,8 +168,6 @@ export function NewCallView(props: {
 
   // ── Section 8, 9, 10: Services, Parts, Financial Summary ──
   const [priceBookId, setPriceBookId] = useState('');
-  const [serviceSearch, setServiceSearch] = useState('');
-  const [partSearch, setPartSearch] = useState('');
   const [serviceLines, setServiceLines] = useState<EditableLine[]>([]);
   const [partLines, setPartLines] = useState<EditableLine[]>([]);
   const [discountType, setDiscountType] = useState<'percent' | 'fixed'>('percent');
@@ -305,40 +304,11 @@ export function NewCallView(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.resumeTicket]);
 
-  // Filtered Companies & Contacts
-  const filteredCompanies = useMemo(() => {
-    const all = fsm?.companies ?? [];
-    const q = companySearch.trim().toLowerCase();
-    if (!q) return all.slice(0, 100);
-    return all.filter(c => c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)).slice(0, 100);
-  }, [fsm?.companies, companySearch]);
-
-  const filteredContacts = useMemo(() => {
-    const all = custCtx?.contacts ?? [];
-    const q = contactSearch.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(c => c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q));
-  }, [custCtx?.contacts, contactSearch]);
-
   const filteredAssets = useMemo(() => {
     const all = custCtx?.assets ?? [];
     if (!siteId) return all;
     return all.filter(a => a.siteId === siteId);
   }, [custCtx?.assets, siteId]);
-
-  const filteredServices = useMemo(() => {
-    const all = catalog?.services ?? [];
-    const q = serviceSearch.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(s => s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q));
-  }, [catalog?.services, serviceSearch]);
-
-  const filteredParts = useMemo(() => {
-    const all = catalog?.parts ?? [];
-    const q = partSearch.trim().toLowerCase();
-    if (!q) return all.slice(0, 120);
-    return all.filter(p => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.itemGroup.toLowerCase().includes(q)).slice(0, 120);
-  }, [catalog?.parts, partSearch]);
 
   // Auto-determined coverage preview from customer assets/AMCs
   const autoCoverage = useMemo(() => {
@@ -699,7 +669,9 @@ export function NewCallView(props: {
         notify(`Created call ${ticketNo}${callNo ? ` & ${callNo}` : ''}`, 'ok');
       }
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Submission failed';
+      const msg = err instanceof ApiError && err.status < 500 && !err.message.includes('No route registered')
+        ? err.message
+        : 'Unable to save call right now. Please try again.';
       notify(msg, 'err');
     } finally {
       setSubmitting(null);
@@ -709,13 +681,13 @@ export function NewCallView(props: {
   const servicesCount = catalog?.services.length ?? 0;
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="space-y-4 pb-32">
       {/* Top Bar */}
       <div className="hd-card p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold">Create Call</h2>
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">Create Call</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Native PostgreSQL ticket &amp; service call registration with Rate Card, ERPNext catalog, SLA &amp; diagnostics
+            Register a customer support call, configure services &amp; parts, and schedule field dispatch
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -754,7 +726,7 @@ export function NewCallView(props: {
 
       {catalogQuery.isError && (
         <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-700 flex items-center justify-between gap-2">
-          <span>Unable to load services &amp; parts catalog: {(catalogQuery.error as Error)?.message}</span>
+          <span>Services and parts catalog is temporarily unavailable. Please click Retry or Refresh Master Data.</span>
           <button type="button" className="hd-btn text-xs" onClick={() => catalogQuery.refetch()}>
             Retry
           </button>
@@ -763,7 +735,7 @@ export function NewCallView(props: {
 
       {/* 1. Call Summary */}
       <section className="hd-card p-4 space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] border-b border-[var(--border)] pb-2">
           Call Summary
         </h3>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -840,63 +812,46 @@ export function NewCallView(props: {
 
       {/* 2. Contact Details */}
       <section className="hd-card p-4 space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] border-b border-[var(--border)] pb-2">
           Contact Details
         </h3>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           <div>
-            <FormLabel required htmlFor="cc-company">Company (ERPNext Master)</FormLabel>
-            <div className="relative mb-1.5">
-              <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-[var(--text-secondary)]" />
-              <input
-                type="text"
-                aria-label="Search Company"
-                className="hd-input text-xs pl-8"
-                placeholder="Search synchronized companies..."
-                value={companySearch}
-                onChange={e => setCompanySearch(e.target.value)}
-              />
-            </div>
-            <select
+            <FormLabel required htmlFor="cc-company">Company</FormLabel>
+            <SearchableCombobox
               id="cc-company"
+              ariaLabel="Company"
               required
-              aria-required="true"
-              className="hd-select text-xs"
               value={customerId}
-              onChange={e => handleSelectCompany(e.target.value)}
-            >
-              <option value="">Select company...</option>
-              {filteredCompanies.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
+              placeholder="Search and select company..."
+              emptyText="No matching companies found."
+              options={(fsm?.companies ?? []).map(c => ({
+                value: c.id,
+                label: c.name,
+                sublabel: c.address_text || undefined,
+                keywords: c.id,
+              }))}
+              onChange={handleSelectCompany}
+            />
           </div>
 
           <div>
             <FormLabel htmlFor="cc-contact">Contact</FormLabel>
-            <input
-              type="text"
-              aria-label="Search Contact"
-              className="hd-input text-xs mb-1.5"
-              placeholder="Filter contacts for selected company..."
-              value={contactSearch}
-              onChange={e => setContactSearch(e.target.value)}
-              disabled={!customerId}
-            />
-            <select
+            <SearchableCombobox
               id="cc-contact"
-              className="hd-select text-xs"
-              value={contactId}
-              onChange={e => handleSelectContact(e.target.value)}
+              ariaLabel="Contact"
               disabled={!customerId}
-            >
-              <option value="">{customerId ? 'Select contact or enter manually...' : 'Select a company first'}</option>
-              {filteredContacts.map(ct => (
-                <option key={ct.id} value={ct.id}>
-                  {ct.name} ({ct.phone}){ct.isPrimary ? ' [Primary]' : ''}
-                </option>
-              ))}
-            </select>
+              value={contactId}
+              placeholder={customerId ? 'Search and select contact...' : 'Select a company first'}
+              emptyText="No contacts found for this company."
+              options={(custCtx?.contacts ?? []).map(ct => ({
+                value: ct.id,
+                label: ct.name,
+                sublabel: [ct.phone, ct.email].filter(Boolean).join(' | '),
+                badge: ct.isPrimary ? 'Primary' : undefined,
+              }))}
+              onChange={handleSelectContact}
+            />
           </div>
 
           <Field label="Assign Agent / Engineer">
@@ -936,7 +891,7 @@ export function NewCallView(props: {
       {/* 3. Asset and Coverage + 4. Address */}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="hd-card p-4 space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] border-b border-[var(--border)] pb-2">
             Asset and Coverage
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1027,7 +982,7 @@ export function NewCallView(props: {
 
         <section className="hd-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Address</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Address</h3>
             {customerId && can('masters:write') && (
               <button type="button" className="text-[11px] font-medium text-[#0f6e56] hover:underline" onClick={() => setShowQuickSite(v => !v)}>
                 {showQuickSite ? 'Hide Quick Site' : '+ Quick Site'}
@@ -1053,12 +1008,20 @@ export function NewCallView(props: {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Site">
-              <select aria-label="Site" className="hd-select text-xs" value={siteId} onChange={e => handleSelectSite(e.target.value)} disabled={!customerId}>
-                <option value="">Select site...</option>
-                {(custCtx?.sites ?? []).map(s => (
-                  <option key={s.id} value={s.id}>{s.siteCode} - {s.siteName} ({s.city})</option>
-                ))}
-              </select>
+              <SearchableCombobox
+                id="cc-site"
+                ariaLabel="Site"
+                disabled={!customerId}
+                value={siteId}
+                placeholder={customerId ? 'Search and select site...' : 'Select a company first'}
+                emptyText="No sites found for this company."
+                options={(custCtx?.sites ?? []).map(s => ({
+                  value: s.id,
+                  label: `${s.siteCode} - ${s.siteName}`,
+                  sublabel: [s.city, s.state].filter(Boolean).join(', '),
+                }))}
+                onChange={handleSelectSite}
+              />
             </Field>
             <Field label="Territory / Service Zone">
               <input className="hd-input text-xs" value={territoryName} onChange={e => setTerritoryName(e.target.value)} placeholder="Auto from site zone" />
@@ -1094,7 +1057,7 @@ export function NewCallView(props: {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="hd-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Customer Preference</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Customer Preference</h3>
             <span className="text-[11px] text-[var(--text-secondary)]">Advisory for Planner &amp; Dispatch</span>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -1115,7 +1078,7 @@ export function NewCallView(props: {
 
         <section className="hd-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Notifications</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Notifications</h3>
             <Badge tone="neutral">WhatsApp: {catalog?.flags.whatsappMode ?? 'simulated'}</Badge>
           </div>
           <div className="space-y-2 text-xs">
@@ -1138,7 +1101,7 @@ export function NewCallView(props: {
           className="w-full flex items-center justify-between border-b border-[var(--border)] pb-2 text-left"
           onClick={() => setDiagOpen(v => !v)}
         >
-          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+          <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
             Diagnostics (English, Hindi &amp; Hinglish)
           </span>
           {diagOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -1223,7 +1186,7 @@ export function NewCallView(props: {
       {/* 8. Services Table */}
       <section className="hd-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Services</h3>
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Services</h3>
           <div className="flex flex-wrap items-center gap-2">
             <select aria-label="Select Price Book" className="hd-select text-xs w-56" value={priceBookId} onChange={e => setPriceBookId(e.target.value)}>
               {(catalog?.priceBooks ?? []).map(pb => (
@@ -1236,33 +1199,30 @@ export function NewCallView(props: {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            aria-label="Search Service"
-            className="hd-input text-xs w-64"
-            placeholder="Search configured services..."
-            value={serviceSearch}
-            onChange={e => setServiceSearch(e.target.value)}
-          />
-          <select
-            aria-label="Quick Add Service"
-            className="hd-select text-xs flex-1 min-w-[220px]"
+        <div>
+          <SearchableCombobox
+            id="cc-add-service"
+            ariaLabel="Quick Add Service"
+            clearOnSelect
             value=""
-            onChange={e => {
-              const svc = catalog?.services.find(s => s.id === e.target.value);
+            placeholder={
+              servicesCount > 0
+                ? 'Search and select a service to add...'
+                : 'No configured services available'
+            }
+            emptyText="No matching services found."
+            options={(catalog?.services ?? []).map(s => ({
+              value: s.id,
+              label: s.name,
+              sublabel: `${s.code} | ${s.unit}`,
+              badge: s.pricingConfigured === false ? 'Price not configured' : `${formatInr(s.rate)} / ${s.unit}`,
+              keywords: `${s.code} ${s.description}`,
+            }))}
+            onChange={id => {
+              const svc = catalog?.services.find(s => s.id === id);
               if (svc) addServiceLine(svc);
             }}
-          >
-            <option value="">
-              {servicesCount > 0 ? 'Select service to add line...' : 'No services configured (configure Rate Card or sync ERPNext SERVICE items)'}
-            </option>
-            {filteredServices.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.code}) — {formatInr(s.rate)} / {s.unit}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         {servicesCount === 0 && !catalogQuery.isLoading && (
@@ -1370,39 +1330,35 @@ export function NewCallView(props: {
       <section className="hd-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Parts</h3>
-            <p className="text-[11px] text-[var(--text-secondary)]">Synchronized ERPNext spare/hardware items (no stock deduction or ERPNext invoice created here)</p>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Parts</h3>
+            <p className="text-[11px] text-[var(--text-secondary)]">Spare parts &amp; hardware catalog (no stock deduction or invoice created here)</p>
           </div>
           <button type="button" className="hd-btn text-xs inline-flex items-center gap-1" onClick={() => addPartLine()}>
             <Plus className="h-3.5 w-3.5" /> Add New Part Line
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            aria-label="Search Part / Item"
-            className="hd-input text-xs w-64"
-            placeholder="Search spare parts by name, code, group..."
-            value={partSearch}
-            onChange={e => setPartSearch(e.target.value)}
-          />
-          <select
-            aria-label="Quick Add Part"
-            className="hd-select text-xs flex-1 min-w-[220px]"
+        <div>
+          <SearchableCombobox
+            id="cc-add-part"
+            ariaLabel="Quick Add Part"
+            clearOnSelect
             value=""
-            onChange={e => {
-              const part = catalog?.parts.find(p => p.id === e.target.value);
+            placeholder="Search spare parts by name, code, or group..."
+            emptyText="No matching parts found."
+            maxVisible={120}
+            options={(catalog?.parts ?? []).map(p => ({
+              value: p.id,
+              label: p.name,
+              sublabel: `${p.code} | ${p.itemGroup}${p.brand ? ` | ${p.brand}` : ''}`,
+              badge: p.pricingConfigured === false ? 'Price not configured' : formatInr(p.rate),
+              keywords: `${p.code} ${p.itemGroup} ${p.brand}`,
+            }))}
+            onChange={id => {
+              const part = catalog?.parts.find(p => p.id === id);
               if (part) addPartLine(part);
             }}
-          >
-            <option value="">Select part / item to add line...</option>
-            {filteredParts.map(p => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.code} | {p.itemGroup})
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         <div className="overflow-x-auto">
@@ -1561,7 +1517,7 @@ export function NewCallView(props: {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="hd-card p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Service Tasks</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Service Tasks</h3>
             <button
               type="button"
               className="hd-btn text-xs inline-flex items-center gap-1"
@@ -1600,7 +1556,7 @@ export function NewCallView(props: {
         </section>
 
         <section className="hd-card p-4 space-y-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] border-b border-[var(--border)] pb-2">
             Notes and Attachments
           </h3>
           <Field label="Additional Notes">

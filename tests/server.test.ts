@@ -167,3 +167,50 @@ test('healthz, readyz, 38-route inventory, and branch authorization enforcement'
   assert.equal(me.body.userId, '101');
   assert.equal(me.body.grants[0].branchId, '1');
 });
+
+test('runtime smoke test: startServer() mounts all Create Call routes and supports live-readonly env modes', async () => {
+  const envWithLystloc = loadEnv({
+    NODE_ENV: 'test',
+    PORT: '43991',
+    LYSTLOC_MODE: 'live-readonly',
+    LYSTLOC_LIVE_AUTHORIZED: 'true',
+    ERPNEXT_MODE: 'simulated',
+    HELPDESK_SESSION_SECRET: 'z'.repeat(64),
+  });
+  assert.equal(envWithLystloc.LYSTLOC_MODE, 'live-readonly');
+
+  const testDbUrl = resolveTestDatabaseUrl(process.env);
+  if (!testDbUrl) return;
+
+  const prevPort = process.env.PORT;
+  const prevDb = process.env.DATABASE_URL;
+  const prevSecret = process.env.HELPDESK_SESSION_SECRET;
+  const prevLystloc = process.env.LYSTLOC_MODE;
+  process.env.PORT = '43991';
+  process.env.DATABASE_URL = testDbUrl;
+  process.env.HELPDESK_SESSION_SECRET = 'z'.repeat(64);
+  process.env.LYSTLOC_MODE = 'simulated';
+
+  const { startServer } = await import('../src/server/index.ts');
+  const started = await startServer();
+  try {
+    const endpoints = [
+      { method: 'get' as const, path: '/api/create-call/catalog' },
+      { method: 'get' as const, path: '/api/create-call/customer-context/1' },
+      { method: 'post' as const, path: '/api/create-call/preview-totals' },
+      { method: 'get' as const, path: '/api/create-call/draft/LOCAL-SMOKE-1' },
+      { method: 'post' as const, path: '/api/create-call' },
+    ];
+    for (const ep of endpoints) {
+      const res = await request(started.app)[ep.method](ep.path);
+      assert.notEqual(res.status, 404, `Route ${ep.method.toUpperCase()} ${ep.path} must be registered`);
+      assert.equal(res.status, 401, `Route ${ep.method.toUpperCase()} ${ep.path} should require auth when mounted`);
+    }
+  } finally {
+    await started.shutdown('TEST_COMPLETE');
+    if (prevPort === undefined) delete process.env.PORT; else process.env.PORT = prevPort;
+    if (prevDb === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = prevDb;
+    if (prevSecret === undefined) delete process.env.HELPDESK_SESSION_SECRET; else process.env.HELPDESK_SESSION_SECRET = prevSecret;
+    if (prevLystloc === undefined) delete process.env.LYSTLOC_MODE; else process.env.LYSTLOC_MODE = prevLystloc;
+  }
+});

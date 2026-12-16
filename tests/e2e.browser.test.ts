@@ -109,8 +109,10 @@ test(
     await page.click('button[type="submit"]');
     await page.waitForSelector('h1:has-text("Create Call")');
 
-    await page.click('button:has-text("Refresh Master Data")');
-    await page.waitForSelector('option:has-text("Bharat School Lucknow")', { state: 'attached' });
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes('/fsm-data.json?refresh=1') && r.status() === 200),
+      page.click('button:has-text("Refresh Master Data")'),
+    ]);
 
     // Sync engineer from ERPNext Employees so dropdown has Vikram Singh
     await page.click('[data-nav="agents"]');
@@ -119,8 +121,9 @@ test(
 
     // 2. Hindi/Hinglish diagnostics + Draft save + Completion without duplicate
     await page.click('[data-nav="new-call"]');
-    const bharatVal = await page.locator('#cc-company option:has-text("Bharat School Lucknow")').getAttribute('value');
-    await page.selectOption('#cc-company', bharatVal!);
+    await page.click('#cc-company');
+    await page.fill('#cc-company', 'Bharat School Lucknow');
+    await page.click('[role="option"]:has-text("Bharat School Lucknow")');
     await page.fill('#cc-summary', 'Printer not printing');
     await page.fill('#cc-problem', 'प्रिंटर से प्रिंट नहीं निकल रहा');
     await page.click('button:has-text("Generate Questions")');

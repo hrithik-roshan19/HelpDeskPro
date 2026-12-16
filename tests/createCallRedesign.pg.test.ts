@@ -322,22 +322,26 @@ test(
           await page.fill('#login-password', 'Pass#CC123');
           await page.click('button[type="submit"]');
           await page.waitForSelector('h1:has-text("Create Call")');
-          await page.waitForSelector('select[aria-label="Quick Add Service"] option:has-text("Preventive Maintenance Visit")', { state: 'attached' });
+          await page.waitForSelector('text=3 Services | 4 Parts');
 
           if (b.name === 'chromium') {
             await page.screenshot({ path: join(shotDir, '01-full-form-desktop.png'), fullPage: false });
 
-            // Service dropdown
-            await page.locator('select[aria-label="Quick Add Service"]').scrollIntoViewIfNeeded();
+            // Service combobox
+            await page.locator('#cc-add-service').scrollIntoViewIfNeeded();
+            await page.click('#cc-add-service');
+            await page.waitForSelector('[role="option"]:has-text("Preventive Maintenance Visit")');
             await page.screenshot({ path: join(shotDir, '02-service-dropdown.png') });
+            await page.keyboard.press('Escape');
 
             // Customer, contact, asset
-            const custOpt = await page.locator('#cc-company option:has-text("Bharat School Lucknow")').getAttribute('value');
-            await page.selectOption('#cc-company', custOpt!);
-            await page.waitForSelector('#cc-contact option:has-text("Ramesh Verma")', { state: 'attached' });
-            const contactOpt = await page.locator('#cc-contact option:has-text("Ramesh Verma")').getAttribute('value');
-            await page.selectOption('#cc-contact', contactOpt!);
             await page.locator('#cc-company').scrollIntoViewIfNeeded();
+            await page.click('#cc-company');
+            await page.fill('#cc-company', 'Bharat School Lucknow');
+            await page.click('[role="option"]:has-text("Bharat School Lucknow")');
+            await page.click('#cc-contact');
+            await page.waitForSelector('[role="option"]:has-text("Ramesh Verma")');
+            await page.click('[role="option"]:has-text("Ramesh Verma")');
             await page.screenshot({ path: join(shotDir, '03-customer-contact-asset.png') });
 
             // Diagnostics Hindi/Hinglish
@@ -348,12 +352,13 @@ test(
             await page.locator('#cc-problem').scrollIntoViewIfNeeded();
             await page.screenshot({ path: join(shotDir, '06-diagnostics-hindi.png') });
 
-            // Add Service & Part line items
-            const svcOpt = await page.locator('select[aria-label="Quick Add Service"] option:has-text("Preventive Maintenance Visit")').getAttribute('value');
-            await page.selectOption('select[aria-label="Quick Add Service"]', svcOpt!);
-            const partOpt = await page.locator('select[aria-label="Quick Add Part"] option:has-text("Fuser Assembly Unit")').getAttribute('value');
-            await page.selectOption('select[aria-label="Quick Add Part"]', partOpt!);
-            await page.locator('select[aria-label="Quick Add Service"]').scrollIntoViewIfNeeded();
+            // Add Service & Part line items via searchable comboboxes
+            await page.locator('#cc-add-service').scrollIntoViewIfNeeded();
+            await page.click('#cc-add-service');
+            await page.click('[role="option"]:has-text("Preventive Maintenance Visit")');
+            await page.click('#cc-add-part');
+            await page.click('[role="option"]:has-text("Fuser Assembly Unit")');
+            await page.locator('#cc-add-service').scrollIntoViewIfNeeded();
             await page.screenshot({ path: join(shotDir, '04-services-parts.png') });
             await page.locator('text=Grand Total').scrollIntoViewIfNeeded();
             await page.screenshot({ path: join(shotDir, '05-financial-summary.png') });

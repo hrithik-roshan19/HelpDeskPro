@@ -121,11 +121,24 @@ export function createCreateCallRouter(deps: {
       const [rates, serviceItems, partItems, categories, optionsSnap, taxSetting] = await Promise.all([
         prisma.chargeRate.findMany({ where: { branchId, isActive: true }, orderBy: { name: 'asc' } }),
         prisma.erpnextItem.findMany({
-          where: { branchId, isDeleted: false, disabled: false, itemGroup: 'SERVICE' },
+          where: {
+            branchId,
+            isDeleted: false,
+            disabled: false,
+            itemGroup: { in: ['SERVICE', 'Services', 'Service'], mode: 'insensitive' },
+          },
           orderBy: { itemName: 'asc' },
         }),
         prisma.erpnextItem.findMany({
-          where: { branchId, isDeleted: false, disabled: false, itemGroup: { not: 'SERVICE' } },
+          where: {
+            branchId,
+            isDeleted: false,
+            disabled: false,
+            OR: [
+              { itemGroup: null },
+              { itemGroup: { notIn: ['SERVICE', 'Services', 'Service'], mode: 'insensitive' } },
+            ],
+          },
           orderBy: { itemName: 'asc' },
         }),
         prisma.ticketCategory.findMany({
@@ -141,8 +154,10 @@ export function createCreateCallRouter(deps: {
         orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
       });
       if (priceBooks.length === 0) {
-        const pb = await prisma.priceBook.create({
-          data: { branchId, code: 'STD-INR', name: 'Standard Rate Card & ERPNext (INR)', currency: 'INR', isDefault: true, isActive: true },
+        const pb = await prisma.priceBook.upsert({
+          where: { branchId_code: { branchId, code: 'STD-INR' } },
+          create: { branchId, code: 'STD-INR', name: 'Standard Rate Card & Catalog (INR)', currency: 'INR', isDefault: true, isActive: true },
+          update: { isActive: true },
         });
         priceBooks = [pb];
       }
@@ -157,6 +172,7 @@ export function createCreateCallRouter(deps: {
           description: `${r.lineType} (${r.unit})`,
           unit: r.unit || 'per visit',
           rate: Number(r.rate),
+          pricingConfigured: Number(r.rate) > 0,
           taxRate: defaultTaxRate,
           source: 'rate_card' as const,
         }));
@@ -168,9 +184,10 @@ export function createCreateCallRouter(deps: {
           id: `erp-${it.id}`,
           code: it.itemCode,
           name: it.itemName,
-          description: `ERPNext Service (${it.itemCode})`,
+          description: `Service (${it.itemCode})`,
           unit: 'Visit',
           rate: 0,
+          pricingConfigured: false,
           taxRate: defaultTaxRate,
           source: 'erpnext_service' as const,
         }));
@@ -183,6 +200,7 @@ export function createCreateCallRouter(deps: {
         brand: it.brand ?? '',
         unit: 'Nos',
         rate: 0,
+        pricingConfigured: false,
         taxRate: defaultTaxRate,
       }));
 
