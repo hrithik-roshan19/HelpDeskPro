@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "fa63038",
-  "lastReviewedCommit": "fa63038",
+  "lastFetchedCommit": "50d67d0",
+  "lastReviewedCommit": "50d67d0",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -33,9 +33,12 @@
     "0e39591",
     "c9c3316",
     "6f72aae",
-    "fa63038"
+    "fa63038",
+    "4753d79",
+    "03e668e",
+    "50d67d0"
   ],
   "targetCheckpoint": "pending-local-checkpoint",
   "lastSyncDate": "2026-12-16",
-  "verificationSummary": "2026-12-16: 28/28 automated suites (41/41 tests) passed, 0 failed, 0 skipped; 32-module + 8-width live Chromium audit passed (8.2-27.8ms warm API medians); typecheck, prisma validate/generate, build, npm audit (0 vulns) passed. Lystloc POST /v1.1/checkins/day verified live-readonly (HTTP 200, responseCode 1, 11 employees); 3 local DB engineers remain unmapped pending confirmation. c9c3316, 6f72aae, and fa63038 PERN features adopted with dynamic threshold settings and auto-name mapping gated."
+  "verificationSummary": "2026-12-16: 28/28 automated suites (43/43 tests) passed, 0 failed, 0 skipped; typecheck, prisma validate/generate (15 migrations, 81 tables), vite build, npm audit (0 vulns) passed. Adopted 4753d79..50d67d0 (Field Attendance, Staff Mapping, Lystloc Customers, lt_record fallback, raw snapshot toggle). Lystloc v1.1/checkins/day verified HTTP 200 (11 employees); lt_record (Invalid Input) and customer_details (API key mismatch) blocked at provider; 3 local DB engineers unmapped pending confirmation."
 }

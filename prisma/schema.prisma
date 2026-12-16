@@ -682,6 +682,7 @@ model Engineer {
   lastSpeedKmh      Decimal?                @map("last_speed_kmh") @db.Decimal(6, 1)
   lastSeenAt        DateTime?               @map("last_seen_at") @db.Timestamptz(3)
   lastSource        String?                 @map("last_source") @db.VarChar(10)
+  lastAddress       String                  @default("") @map("last_address") @db.VarChar(300)
   canLead           Boolean                 @default(false) @map("can_lead")
   maxJobsPerDay     Int                     @default(4) @map("max_jobs_per_day")
   userId            BigInt?                 @map("user_id")
@@ -1747,4 +1748,82 @@ model TicketServiceTask {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([branchId, ticketId])
+}
+
+model LystlocAttendance {
+  id            BigInt    @id @default(autoincrement())
+  branchId      BigInt    @map("branch_id")
+  empId         String    @map("emp_id") @db.VarChar(140)
+  empName       String    @default("") @map("emp_name") @db.VarChar(140)
+  engineerId    BigInt?   @map("engineer_id")
+  day           String    @db.VarChar(10)
+  status        String    @db.VarChar(20)
+  lystlocStatus String    @default("") @map("lystloc_status") @db.VarChar(60)
+  firstIn       DateTime? @map("first_in") @db.Timestamptz(3)
+  lastOut       DateTime? @map("last_out") @db.Timestamptz(3)
+  workedMin     Int       @default(0) @map("worked_min")
+  visitCount    Int       @default(0) @map("visit_count")
+  visitMin      Int       @default(0) @map("visit_min")
+  sessions      Json      @default("[]")
+  visits        Json      @default("[]")
+  raw           Json?
+  syncedAt      DateTime  @default(now()) @map("synced_at") @db.Timestamptz(3)
+
+  @@unique([branchId, empId, day])
+  @@index([branchId, day])
+  @@index([branchId, engineerId, day])
+}
+
+model LystlocEmployee {
+  id           BigInt    @id @default(autoincrement())
+  branchId     BigInt    @map("branch_id")
+  empId        String    @map("emp_id") @db.VarChar(140)
+  name         String    @default("") @db.VarChar(140)
+  latitude     Decimal?  @db.Decimal(9, 6)
+  longitude    Decimal?  @db.Decimal(9, 6)
+  lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  shortAddress String    @default("") @map("short_address") @db.VarChar(300)
+  longAddress  String    @default("") @map("long_address") @db.Text
+  syncedAt     DateTime  @default(now()) @map("synced_at") @db.Timestamptz(3)
+
+  @@unique([branchId, empId])
+}
+
+model LystlocCustomer {
+  id               BigInt                    @id @default(autoincrement())
+  branchId         BigInt                    @map("branch_id")
+  customerId       String                    @map("customer_id") @db.VarChar(60)
+  customerCode     String                    @default("") @map("customer_code") @db.VarChar(60)
+  customerName     String                    @map("customer_name") @db.VarChar(200)
+  address          String                    @default("") @db.Text
+  latitude         Decimal?                  @db.Decimal(9, 6)
+  longitude        Decimal?                  @db.Decimal(9, 6)
+  addedOn          String                    @default("") @map("added_on") @db.VarChar(30)
+  contactsCount    Int                       @default(0) @map("contacts_count")
+  empId            String                    @default("") @map("emp_id") @db.VarChar(140)
+  empName          String                    @default("") @map("emp_name") @db.VarChar(140)
+  siteId           BigInt?                   @map("site_id")
+  contactsSyncedAt DateTime?                 @map("contacts_synced_at") @db.Timestamptz(3)
+  syncedAt         DateTime                  @default(now()) @map("synced_at") @db.Timestamptz(3)
+  contacts         LystlocCustomerContact[]
+
+  @@unique([branchId, customerId])
+  @@index([branchId, customerName])
+  @@index([branchId, siteId])
+}
+
+model LystlocCustomerContact {
+  id                BigInt          @id @default(autoincrement())
+  branchId          BigInt          @map("branch_id")
+  lystlocCustomerId BigInt          @map("lystloc_customer_id")
+  customer          LystlocCustomer @relation(fields: [lystlocCustomerId], references: [id], onDelete: Cascade)
+  addedOn           String          @default("") @map("added_on") @db.VarChar(30)
+  name              String          @default("") @db.VarChar(200)
+  phone             String          @default("") @db.VarChar(40)
+  email             String          @default("") @db.VarChar(200)
+  address           String          @default("") @db.Text
+  website           String          @default("") @db.VarChar(300)
+  cardImage         String          @default("") @map("card_image") @db.VarChar(500)
+
+  @@index([branchId, lystlocCustomerId])
 }

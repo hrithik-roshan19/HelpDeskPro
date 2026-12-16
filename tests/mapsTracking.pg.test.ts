@@ -7,6 +7,18 @@ import { join, resolve } from 'node:path';
 import request from 'supertest';
 import { chromium } from '@playwright/test';
 import { connect as connectDb } from '../src/migration/mysql.ts';
+import {
+  getAttendanceBoard,
+  getLystlocCustomerContacts,
+  getLystlocMappingHistory,
+  linkLystlocCustomerToSite,
+  linkLystlocStaff,
+  listLystlocCustomers,
+  refreshLystlocAttendance,
+  syncLystlocCustomers,
+  syncLystlocLiveTracking,
+} from '../src/server/services/lystlocFieldService.ts';
+import { LystlocProviderError, type LystlocTransport } from '../src/server/integrations/lystlocClient.ts';
 import { ingestLiveLystlocVisits, purgeExpiredLocations } from '../src/server/services/mapsTrackingService.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword } from '../src/server/auth.ts';
@@ -456,6 +468,132 @@ test(
       }
       await prisma.$disconnect();
       rmSync(attachDir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'Upstream 4753d79/03e668e/50d67d0: Lystloc attendance, lt_record fallback, manual staff mapping & customers',
+  { timeout: 60_000 },
+  async () => {
+    const dbUrl = resolveTestDatabaseUrl()!;
+    const prisma = await connectDb(dbUrl);
+    try {
+      const branch = await prisma.branch.findFirstOrThrow({ orderBy: { id: 'asc' } });
+      const createdEng1 = await prisma.engineer.create({
+        data: { branchId: branch.id, displayName: 'Synthetic Lystloc Tech 1', status: 'Active' },
+      });
+      const createdEng2 = await prisma.engineer.create({
+        data: { branchId: branch.id, displayName: 'Synthetic Lystloc Tech 2', status: 'Active' },
+      });
+      try {
+      const eng1 = createdEng1;
+      const eng2 = createdEng2;
+
+      // Manual mapping & audit history (no auto-name matching)
+      const mapped = await linkLystlocStaff(prisma, branch.id, 'LY-MAP-1', eng1.id, 'admin@test.local');
+      assert.equal(mapped.engineerId, eng1.id);
+      await assert.rejects(
+        linkLystlocStaff(prisma, branch.id, 'LY-MAP-1', eng2.id, 'admin@test.local'),
+        /already mapped/i,
+      );
+      const history = await getLystlocMappingHistory(prisma, branch.id);
+      assert.ok(history.some(h => h.subjectRef === `engineer:${eng1.id}`));
+
+      const today = new Date().toISOString().slice(0, 10);
+      const mockTransport: LystlocTransport = {
+        async day() { return []; },
+        async dayUsersRaw(d) {
+          return [{
+            emp_id: 'LY-MAP-1',
+            name: 'Lystloc Staff 1',
+            phone_number: '9876543210',
+            attendance: 'Present',
+            logins: [{ in_time: `${d} 09:30:00`, checkins: [] }],
+            checkins: [{ in_time: `${d} 11:00:00`, in_latitude: 30.32, in_longitude: 78.03, in_location: 'Rajpur Rd' }],
+          }];
+        },
+        async liveTracking(empId) {
+          if (!empId) throw new LystlocProviderError('Invalid Input', 'Invalid Input');
+          if (empId !== 'LY-MAP-1') return [];
+          return [{
+            empId,
+            name: 'Lystloc Staff 1',
+            latitude: 30.325,
+            longitude: 78.035,
+            lastSeenAt: new Date(Date.now() - 60_000),
+            shortAddress: 'Clock Tower, Dehradun',
+            longAddress: 'Clock Tower, Dehradun, Uttarakhand',
+          }];
+        },
+        async customers() {
+          return {
+            pages: 1,
+            customers: [{
+              customerId: 'LY-CUST-1',
+              customerCode: 'LC-01',
+              customerName: 'Himalayan Diagnostics',
+              address: 'EC Road, Dehradun',
+              latitude: 30.318,
+              longitude: 78.045,
+              addedOn: today,
+              contactsCount: 1,
+              empId: 'LY-MAP-1',
+              empName: 'Lystloc Staff 1',
+            }],
+          };
+        },
+        async customerContacts() {
+          return {
+            pages: 1,
+            contacts: [{ addedOn: today, name: 'Rohan Mehta', phone: '9876500000', email: 'rohan@hd.test', address: 'EC Rd', website: '', cardImage: '' }],
+          };
+        },
+      };
+
+      const attRes = await refreshLystlocAttendance(prisma, branch.id, mockTransport, today, { bypassLiveGate: true });
+      assert.equal(attRes.employees, 1);
+      const boardAdmin = await getAttendanceBoard(prisma, branch.id, today, true);
+      const boardNonAdmin = await getAttendanceBoard(prisma, branch.id, today, false);
+      const rowAdmin = boardAdmin.people.find(p => p.empId === 'LY-MAP-1');
+      const rowNonAdmin = boardNonAdmin.people.find(p => p.empId === 'LY-MAP-1');
+      assert.equal(rowAdmin?.status, 'Present');
+      assert.ok(rowAdmin?.raw);
+      assert.equal(Object.hasOwn(rowAdmin.raw! as Record<string, unknown>, 'phone_number'), false);
+      assert.equal((rowNonAdmin as { raw?: unknown } | undefined)?.raw, undefined);
+
+      const liveRes = await syncLystlocLiveTracking(prisma, branch.id, mockTransport, { bypassLiveGate: true });
+      assert.equal(liveRes.ok, true);
+      assert.equal(liveRes.perEmployee, true);
+      assert.equal(liveRes.moved, 1);
+
+      const updatedEng = await prisma.engineer.findUniqueOrThrow({ where: { id: eng1.id } });
+      assert.equal(updatedEng.lastAddress, 'Clock Tower, Dehradun');
+
+      const custSync = await syncLystlocCustomers(prisma, branch.id, mockTransport, { bypassLiveGate: true });
+      assert.equal(custSync.customers, 1);
+      const custList = await listLystlocCustomers(prisma, branch.id, { search: 'Himalayan' });
+      assert.equal(custList.items.length, 1);
+      const custContacts = await getLystlocCustomerContacts(prisma, branch.id, mockTransport, custList.items[0]!.id, true);
+      assert.equal(custContacts.contacts.length, 1);
+
+      const site = await prisma.site.findFirst({ where: { branchId: branch.id, isDeleted: false } });
+      if (site) {
+        const linkedSite = await linkLystlocCustomerToSite(prisma, branch.id, custList.items[0]!.id, site.id, false, 'admin@test.local');
+        assert.equal(linkedSite.siteId, site.id);
+      }
+
+      // Clean up synthetic test records so existing tests keep clean state
+      await linkLystlocStaff(prisma, branch.id, 'LY-MAP-1', null, 'admin@test.local');
+      } finally {
+        await prisma.lystlocCustomer.deleteMany({ where: { branchId: branch.id, customerId: 'LY-CUST-1' } });
+        await prisma.lystlocAttendance.deleteMany({ where: { branchId: branch.id, empId: 'LY-MAP-1' } });
+        await prisma.lystlocEmployee.deleteMany({ where: { branchId: branch.id, empId: 'LY-MAP-1' } });
+        await prisma.engineerLocation.deleteMany({ where: { branchId: branch.id, engineerId: { in: [createdEng1.id, createdEng2.id] } } });
+        await prisma.engineer.deleteMany({ where: { id: { in: [createdEng1.id, createdEng2.id] } } });
+      }
+    } finally {
+      await prisma.$disconnect();
     }
   },
 );

@@ -1,4 +1,4 @@
-﻿# Lystloc integration | 16 December 2026
+# Lystloc integration | 16 December 2026
 
 ## Live Read-Only API Contract Discovery & Verification
 
@@ -23,6 +23,12 @@ Using the securely configured `LYSTLOC_API_KEY` in `.env`, read-only inspection 
 
 ## Engineer Mapping Status & Remaining Gates
 
-- The 3 local DB engineers remain unmapped (`lystlocId: null`) because their names do not match any of the 11 returned Lystloc employee names and automatic name matching is prohibited.
-- Inbound webhook push remains gated behind per-branch webhook keys if webhook push is used in the future.
-- Automated `test:lystloc` (4/4) and `test:maps` (2/2) run strictly with `LYSTLOC_MODE=simulated` and `LYSTLOC_LIVE_AUTHORIZED=false` without calling live Lystloc.
+- The 3 local DB engineers (`Amit Rawat`, `Atul Kumar  Singh`, `Suresh Negi`) remain unmapped (`lystlocId: null`) because their names do not match any of the 11 returned Lystloc employee names and automatic name matching is prohibited.
+- **Endpoint-Wise Verification Status**:
+  - `POST https://api.lystloc.com/v1.1/checkins/day` (JSON): **VERIFIED** (`HTTP 200`, `responseCode: 1`, `11` employees).
+  - `POST https://api.lystloc.com/v1.0/get/lt_record` (JSON `emp_id: ""` and per-employee): **BLOCKED AT PROVIDER** (`HTTP 200`, `responseCode: 0`, `"Invalid Input"`).
+  - `POST https://api.lystloc.com/v1.1/get/customer_details` (JSON): **BLOCKED AT PROVIDER** (`HTTP 200`, `responseCode: 0`, `"Your API key do not match, enter a valid one!"`).
+- **Required Lystloc Support Clarifications**:
+  1. Enable / confirm module scope for `v1.0/get/lt_record` (live GPS position) and `v1.1/get/customer_details` + `v1.1/get/customer_contact_details` on the tenant's `LYSTLOC_API_KEY`.
+  2. Confirm whether `v1.0/get/lt_record` requires a specific `emp_id` format or account-level live-location API permission.
+- Automated `test:lystloc` (`5/5`) and `test:maps` (`3/3`) run strictly with `LYSTLOC_MODE=simulated` and `LYSTLOC_LIVE_AUTHORIZED=false` without calling live Lystloc.

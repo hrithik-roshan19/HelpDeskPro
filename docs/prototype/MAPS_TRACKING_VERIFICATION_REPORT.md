@@ -1,4 +1,4 @@
-﻿# Maps and tracking | 16 December 2026
+# Maps and tracking | 16 December 2026
 
 Live Chromium verification (`reports/ui-repair/screenshots/final-audit/`) and automated browser suites (`test:maps`, `test:finalQa`) confirmed OpenStreetMap + Leaflet rendering on Live Map, Travel Allowance, Sites Quick Picker, and Public Tracking links with mandatory OpenStreetMap attribution and `Referrer-Policy: strict-origin-when-cross-origin`.
 

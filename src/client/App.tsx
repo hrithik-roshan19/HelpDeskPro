@@ -38,6 +38,7 @@ const DiagnosticQuestionsView = lazy(() => import('./views/ConfigAndWorkforceVie
 const IntegrationsStatusView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.IntegrationsStatusView })));
 const DropdownOptionsView = lazy(() => import('./views/ConfigAndWorkforceViews.tsx').then(m => ({ default: m.DropdownOptionsView })));
 const LiveMapView = lazy(() => import('./views/MapsAndTravelViews.tsx').then(m => ({ default: m.LiveMapView })));
+const LystlocFieldView = lazy(() => import('./views/LystlocFieldView.tsx').then(m => ({ default: m.LystlocFieldView })));
 const TravelAllowanceView = lazy(() => import('./views/MapsAndTravelViews.tsx').then(m => ({ default: m.TravelAllowanceView })));
 
 const NativeDashboardView = lazy(() => import('./views/NativeTicketsViews.tsx').then(m => ({ default: m.NativeDashboardView })));
@@ -170,6 +171,7 @@ function AuthenticatedHelpDesk() {
         {activeView === 'integrations' && <IntegrationsStatusView />}
         {activeView === 'dropdown-options' && <DropdownOptionsView />}
         {activeView === 'live-map' && <LiveMapView />}
+        {activeView === 'lystloc-field' && <LystlocFieldView />}
         {activeView === 'travel-allowance' && <TravelAllowanceView />}
         {activeView === 'native-dashboard' && (
           <NativeDashboardView

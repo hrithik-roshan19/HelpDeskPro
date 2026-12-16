@@ -1,4 +1,4 @@
-﻿
+
 ## Integration and isolation review | 16 December 2026
 
 - `.env` credentials (`ERPNEXT_*`, `LYSTLOC_API_KEY`), cookies, session tokens, and customer/employee PII are never logged, exposed in UI responses, or written to documentation. `GET /api/integrations/lystloc/employees` requires `masters:write` and strips PII (`empId` and `name` only).

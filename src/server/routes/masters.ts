@@ -1,7 +1,23 @@
 import { reviewVisit, visitReview } from '../services/visitReview.ts';
 import { queueLystlocSimulation } from '../workers/jobRunner.ts';
-import { isLystlocLiveAuthorized, LiveLystlocHttpTransport, SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
+import {
+  isLystlocLiveAuthorized,
+  LiveLystlocHttpTransport,
+  SimulatedLystlocTransport,
+} from '../integrations/lystlocClient.ts';
 import { getLystlocRetentionDays, ingestLiveLystlocVisits, purgeExpiredLocations } from '../services/mapsTrackingService.ts';
+import {
+  getAttendanceBoard,
+  getLystlocCustomerContacts,
+  getLystlocMappingHistory,
+  getLystlocStaffDirectory,
+  linkLystlocCustomerToSite,
+  linkLystlocStaff,
+  listLystlocCustomers,
+  refreshLystlocAttendance,
+  syncLystlocCustomers,
+  syncLystlocLiveTracking,
+} from '../services/lystlocFieldService.ts';
 import { istDateString as simulationDay } from '../utils/calendar.ts';
 import express, { type RequestHandler } from 'express';
 import { isIP } from 'node:net';
@@ -188,10 +204,170 @@ export function createMastersRouter(deps: {
           data: { lystlocId: externalId, updatedBy: actor.userId },
         });
         if (!changed.count) throw new ConflictError('Mapping unavailable or changed. Refresh and retry.');
+        if (externalId) {
+          await tx.lystlocAttendance.updateMany({ where: { branchId, empId: externalId }, data: { engineerId: id } });
+        } else if (previous) {
+          await tx.lystlocAttendance.updateMany({ where: { branchId, empId: previous }, data: { engineerId: null } });
+        }
         await recordAuditEvent(tx as unknown as PrismaClient, { branchId, actorRef: actor.actorRef,
-          action: 'lystloc.mapping', subjectRef: 'engineer:' + id, outcome: 'succeeded' });
+          action: 'lystloc.mapping', subjectRef: 'engineer:' + id, outcome: 'succeeded',
+          metadata: { before: previous, after: externalId } });
       });
       res.json({ success: true });
+    } catch (err) { next(err); }
+  });
+
+  // ── Lystloc Field Attendance, Staff Links & Customers (4753d79..50d67d0) ──
+  router.get('/api/lystloc/attendance', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const branch = getAuthorizedBranch(req)!;
+      const isAdmin = branch.permissions.includes('*') || branch.permissions.includes('admin:write');
+      const day = typeof req.query.date === 'string' && req.query.date ? req.query.date : undefined;
+      res.json(serializeJson({
+        ...(await getAttendanceBoard(prisma, BigInt(branch.branchId), day, isAdmin)),
+        configured: Boolean(process.env.LYSTLOC_API_KEY?.trim()),
+        liveAuthorized: isLystlocLiveAuthorized(),
+      }));
+    } catch (err) { next(err); }
+  });
+
+  router.post('/api/lystloc/attendance/refresh', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const body = (req.body ?? {}) as { date?: unknown };
+      const day = typeof body.date === 'string' ? body.date : undefined;
+      const transport = isLystlocLiveAuthorized()
+        ? new LiveLystlocHttpTransport()
+        : new SimulatedLystlocTransport();
+      const result = await refreshLystlocAttendance(prisma, branchId, transport, day);
+      await recordAuditEvent(prisma, {
+        branchId,
+        actorRef: getActor(req).actorRef,
+        action: 'lystloc.attendance.refresh',
+        subjectRef: `${result.day}: employees=${result.employees}`,
+        outcome: 'succeeded',
+      });
+      res.json(serializeJson(result));
+    } catch (err) { next(err); }
+  });
+
+  router.post('/api/lystloc/live/refresh', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const transport = isLystlocLiveAuthorized()
+        ? new LiveLystlocHttpTransport()
+        : new SimulatedLystlocTransport();
+      const result = await syncLystlocLiveTracking(prisma, branchId, transport);
+      await recordAuditEvent(prisma, {
+        branchId,
+        actorRef: getActor(req).actorRef,
+        action: 'lystloc.live.refresh',
+        subjectRef: `moved=${result.moved}, ok=${result.ok}`,
+        outcome: result.ok ? 'succeeded' : 'failed',
+      });
+      res.json(serializeJson(result));
+    } catch (err) { next(err); }
+  });
+
+  router.get('/api/lystloc/staff', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branch = getAuthorizedBranch(req)!;
+      const branchId = BigInt(branch.branchId);
+      let liveEmps: Array<{ empId: string; name: string }> | undefined;
+      if (req.query.refresh === '1' && isLystlocLiveAuthorized()) {
+        try {
+          const raw = await new LiveLystlocHttpTransport().dayRaw(simulationDay());
+          liveEmps = raw.employees.map(e => ({ empId: e.empId, name: e.name }));
+        } catch {
+          // keep local staff directory usable if live lookup is temporarily unreachable
+        }
+      }
+      res.json(serializeJson({
+        ...(await getLystlocStaffDirectory(prisma, branchId, liveEmps)),
+        liveAuthorized: isLystlocLiveAuthorized(),
+        canWrite: branch.permissions.includes('*') || branch.permissions.includes('masters:write'),
+      }));
+    } catch (err) { next(err); }
+  });
+
+  router.put('/api/lystloc/staff/:empId', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const parsed = z.object({ engineerId: z.coerce.bigint().positive().nullable() }).parse(req.body ?? {});
+      const out = await linkLystlocStaff(
+        prisma,
+        branchId,
+        String(req.params.empId),
+        parsed.engineerId,
+        getActor(req).actorRef,
+      );
+      res.json(serializeJson(out));
+    } catch (err) { next(err); }
+  });
+
+  router.get('/api/lystloc/mapping-history', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      res.json(serializeJson({ items: await getLystlocMappingHistory(prisma, branchId) }));
+    } catch (err) { next(err); }
+  });
+
+  router.get('/api/lystloc/customers', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branch = getAuthorizedBranch(req)!;
+      res.json(serializeJson({
+        ...(await listLystlocCustomers(prisma, BigInt(branch.branchId), {
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+          linked: typeof req.query.linked === 'string' ? req.query.linked : '',
+          page: Number(req.query.page) || 1,
+        })),
+        configured: Boolean(process.env.LYSTLOC_API_KEY?.trim()),
+        liveAuthorized: isLystlocLiveAuthorized(),
+        canSync: branch.permissions.includes('*') || branch.permissions.includes('integrations:sync'),
+        canLink: branch.permissions.includes('*') || branch.permissions.includes('masters:write'),
+      }));
+    } catch (err) { next(err); }
+  });
+
+  router.post('/api/lystloc/customers/refresh', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const transport = isLystlocLiveAuthorized()
+        ? new LiveLystlocHttpTransport()
+        : new SimulatedLystlocTransport();
+      const result = await syncLystlocCustomers(prisma, branchId, transport);
+      res.json(serializeJson(result));
+    } catch (err) { next(err); }
+  });
+
+  router.get('/api/lystloc/customers/:id/contacts', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'customerId');
+      const transport = isLystlocLiveAuthorized()
+        ? new LiveLystlocHttpTransport()
+        : new SimulatedLystlocTransport();
+      res.json(serializeJson(await getLystlocCustomerContacts(prisma, branchId, transport, id, req.query.refresh === '1')));
+    } catch (err) { next(err); }
+  });
+
+  router.put('/api/lystloc/customers/:id/site', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'customerId');
+      const parsed = z.object({
+        siteId: z.coerce.bigint().positive().nullable(),
+        usePin: z.boolean().optional().default(false),
+      }).parse(req.body ?? {});
+      res.json(serializeJson(await linkLystlocCustomerToSite(
+        prisma,
+        branchId,
+        id,
+        parsed.siteId,
+        parsed.usePin,
+        getActor(req).actorRef,
+      )));
     } catch (err) { next(err); }
   });
 

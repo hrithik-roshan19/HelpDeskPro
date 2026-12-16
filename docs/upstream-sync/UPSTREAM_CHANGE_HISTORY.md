@@ -24,6 +24,15 @@
 ## 2026-12-10 — Initial Baseline Reconciliation & Incremental Sync (`2b0eb5a` -> `4feae4e`)
 - Mapped `C:\Users\ritik\Downloads\Zoho-Desk-and-FSM-architecture-main` to `2b0eb5a`; integrated `e3a6420` attachment guards (`c5b4652`).
 
+## 2026-12-16 | fa63038 through 50d67d0 (Field Attendance, Staff Mapping, Lystloc Customers & lt_record Fallback)
+
+- Fetched and ported `4753d79`, `03e668e`, and `50d67d0` into Prisma/Express/React:
+  - Additive migration `202612160006_lystloc_live` (`LystlocAttendance`, `LystlocEmployee`, `LystlocCustomer`, `LystlocCustomerContact`, `Engineer.lastAddress`; `15` migrations, `81` PostgreSQL tables).
+  - `src/server/services/lystlocFieldService.ts` + `/api/lystloc/*` routes in `masters.ts`: Attendance board (`Present`/`Checked out`/`Absent`, multiple Lystloc time formats, top-level + nested `checkins[]`, PII-stripped admin `raw`), manual Staff Mapping with preview + branch lock + duplicate `409` check + `AuditEvent` history, Lystloc Customers & Contacts + Site linking, and `v1.0/get/lt_record` per-employee fallback on `Invalid Input`.
+  - `src/client/views/LystlocFieldView.tsx` + `LiveMapView` (`MapsAndTravelViews.tsx`): 3-tab Field Attendance & Lystloc page, attendance status dots, `Refresh from Lystloc`, and unmapped engineer empty-state protection.
+- Live Lystloc probes confirmed `v1.1/checkins/day` works (`HTTP 200`, `11` employees), while `v1.0/get/lt_record` (`Invalid Input`) and `v1.1/get/customer_details` (`Your API key do not match`) remain blocked by provider key/endpoint permissions.
+- Passed **28/28** suites (**43/43** tests, `0` failed, `0` skipped), `typecheck`, `prisma validate/generate`, `vite build`, and `npm audit` (`0` vulnerabilities).
+
 ## 2026-12-16 | 0e39591 through fa63038 (Lystloc Live Read-Only + Engineer Performance & Live Map Completion)
 
 - Reviewed `c9c3316`, `6f72aae`, and `fa63038`. Applied assignment tracking (`CallEngineer.assigned_at`, `202612160005`), `engineerPerformance.ts`, `TodayDashboardView.tsx` performance panel, and simulated visit review in `f595c60` / `760d2ee` (`809488d`).

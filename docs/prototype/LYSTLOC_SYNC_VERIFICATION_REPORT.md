@@ -1,4 +1,4 @@
-﻿# Lystloc synchronization verification | 16 December 2026
+# Lystloc synchronization verification | 16 December 2026
 
 The development environment verified live read-only Lystloc connectivity (`LYSTLOC_MODE=live-readonly`, `LYSTLOC_LIVE_AUTHORIZED=true`):
 

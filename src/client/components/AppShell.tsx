@@ -7,6 +7,7 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  CalendarCheck,
   CalendarClock,
   ChevronDown,
   ChevronUp,
@@ -80,6 +81,7 @@ export type NavViewId =
   | 'my-jobs'
   | 'dropdown-options'
   | 'live-map'
+  | 'lystloc-field'
   | 'travel-allowance';
 
 export type SidebarBadges = {
@@ -110,6 +112,7 @@ const NAV_ICONS: Record<NavViewId, LucideIcon> = {
   engineers: Wrench,
   'service-zones': MapIcon,
   'live-map': Navigation,
+  'lystloc-field': CalendarCheck,
   agents: UserCog,
   'ticket-categories': FolderTree,
   'diagnostic-questions': HelpCircle,
@@ -161,6 +164,7 @@ const NAV_GROUPS: Array<{
       { id: 'engineers', label: 'Engineers & Skills', perm: 'masters:read' },
       { id: 'service-zones', label: 'Service Zones', perm: 'masters:read' },
       { id: 'live-map', label: 'Live Map', perm: 'masters:read' },
+      { id: 'lystloc-field', label: 'Field Attendance & Lystloc', perm: 'reports:read' },
       { id: 'agents', label: 'Legacy Agents', perm: 'masters:read' },
     ],
   },
@@ -220,6 +224,7 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'my-jobs': 'My Jobs & Notifications',
   'dropdown-options': 'Dropdown Options',
   'live-map': 'Live Map & Field Tracking',
+  'lystloc-field': 'Field Attendance & Lystloc',
   'travel-allowance': 'Travel Allowance & Claims',
 };
 

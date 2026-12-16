@@ -62,7 +62,7 @@ test('PostgreSQL 18 integration: schema, FKs, isolation, Unicode, dates, synthet
     FROM information_schema.tables
     WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'
   `;
-  assert.equal(tableRows.length, 77);
+  assert.equal(tableRows.length, 81);
 
   const fkRows = await client.$queryRaw<Array<{ cnt: bigint }>>`
     SELECT COUNT(*) AS cnt

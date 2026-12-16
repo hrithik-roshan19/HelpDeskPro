@@ -301,7 +301,7 @@ export type LocationPointInput = {
   recordedAt: string;
 };
 
-async function saveEngineerPoints(
+export async function saveEngineerPoints(
   prisma: PrismaClient,
   branchId: bigint,
   engineerId: bigint,
@@ -551,7 +551,7 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
   const dayEnd = new Date(dayStart.getTime() + 86_400_000);
   const nowMs = Date.now();
 
-  const [engineers, calls, allBranchSites] = await Promise.all([
+  const [engineers, calls, allBranchSites, attendanceRows] = await Promise.all([
     prisma.engineer.findMany({
       where: { branchId, isDeleted: false, status: 'Active' },
       orderBy: { displayName: 'asc' },
@@ -562,12 +562,14 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
         designation: true,
         baseZone: true,
         baseLabel: true,
+        lystlocId: true,
         lastLatitude: true,
         lastLongitude: true,
         lastAccuracyM: true,
         lastSpeedKmh: true,
         lastSeenAt: true,
         lastSource: true,
+        lastAddress: true,
       },
     }),
     prisma.serviceCall.findMany({
@@ -600,6 +602,10 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
         customerId: true,
       },
     }),
+    prisma.lystlocAttendance.findMany({
+      where: { branchId, day: targetDate, engineerId: { not: null } },
+      select: { engineerId: true, status: true, firstIn: true, lastOut: true },
+    }),
   ]);
 
   const siteIds = [...new Set(calls.map(c => c.siteId))];
@@ -629,6 +635,7 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
     workingHoursOnly: process.env.LYSTLOC_WORKING_HOURS_ONLY !== 'false',
     engineers: engineers.map(e => {
       const ageMin = e.lastSeenAt ? Math.round((nowMs - e.lastSeenAt.getTime()) / 60_000) : null;
+      const att = attendanceRows.find(a => a.engineerId === e.id);
       return {
         ...e,
         lastLatitude: e.lastLatitude !== null ? Number(e.lastLatitude) : null,
@@ -637,6 +644,7 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
         isLive: Boolean(e.lastSeenAt && e.lastSource !== 'Simulated' && nowMs - e.lastSeenAt.getTime() <= LIVE_MINUTES * 60_000),
         ageMinutes: ageMin,
         trailPointsToday: trailCountMap.get(e.id.toString()) ?? 0,
+        attendance: att ? { status: att.status, firstIn: att.firstIn, lastOut: att.lastOut } : null,
       };
     }),
     sites: allBranchSites.map(s => ({

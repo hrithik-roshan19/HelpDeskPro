@@ -16,11 +16,34 @@ import { useAuth } from '../lib/authContext.tsx';
 
 export function LiveMapView() {
   const { branchId, reqCtx } = useAuth();
+  const qc = useQueryClient();
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedEngId, setSelectedEngId] = useState<string | null>(null);
   const [focusPoint, setFocusPoint] = useState<LatLng | null>(null);
   const [engSearch, setEngSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'live' | 'stale' | 'offline'>('all');
+  const [lyMsg, setLyMsg] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
+
+  const refreshLystlocMut = useMutation({
+    mutationFn: () =>
+      apiFetch<{ ok: boolean; employees: number; moved: number; blockedReason?: string | null }>(
+        reqCtx,
+        '/api/lystloc/live/refresh',
+        { method: 'POST', body: JSON.stringify({}) },
+      ),
+    onSuccess: (d) => {
+      if (!d.ok) {
+        setLyMsg({
+          tone: 'warn',
+          text: d.blockedReason || 'Live GPS (v1.0/get/lt_record) is unavailable for this API key. Verified site check-ins remain active.',
+        });
+      } else {
+        setLyMsg({ tone: 'ok', text: `Lystloc live tracking synced (${d.employees} staff, ${d.moved} new GPS point(s)).` });
+        void qc.invalidateQueries({ queryKey: [branchId, 'maps-live'] });
+      }
+    },
+    onError: (e: Error) => setLyMsg({ tone: 'warn', text: e.message }),
+  });
 
   const liveQ = useQuery({
     queryKey: [branchId, 'maps-live', date],
@@ -39,9 +62,12 @@ export function LiveMapView() {
           lastSpeedKmh: number | null;
           lastSeenAt: string | null;
           lastSource: string | null;
+          lastAddress?: string;
+          lystlocId?: string | null;
           isLive: boolean;
           ageMinutes: number | null;
           trailPointsToday: number;
+          attendance?: { status: string; firstIn: string | null; lastOut: string | null } | null;
         }>;
         sites?: Array<{
           id: string;
@@ -206,7 +232,7 @@ export function LiveMapView() {
             OpenStreetMap + Leaflet | Lystloc Mode: <span className="mono font-medium">{liveQ.data?.lystlocMode ?? 'simulated'}</span> | GPS points from engineer app &amp; authorized trackers
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="date"
             aria-label="Tracking date"
@@ -214,11 +240,32 @@ export function LiveMapView() {
             value={date}
             onChange={e => setDate(e.target.value)}
           />
+          <button
+            type="button"
+            className="hd-btn text-xs"
+            disabled={refreshLystlocMut.isPending}
+            onClick={() => refreshLystlocMut.mutate()}
+          >
+            {refreshLystlocMut.isPending ? 'Syncing Lystloc...' : 'Refresh from Lystloc'}
+          </button>
           <button type="button" className="hd-btn text-xs" onClick={() => liveQ.refetch()}>
             Refresh
           </button>
         </div>
       </div>
+
+      {lyMsg && (
+        <div className={`rounded-xl border p-3 text-xs flex items-center justify-between gap-2 ${lyMsg.tone === 'ok' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+          <span>{lyMsg.text}</span>
+          <button type="button" className="underline text-xs" onClick={() => setLyMsg(null)}>Dismiss</button>
+        </div>
+      )}
+
+      {engineers.length > 0 && liveCount === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+          No live GPS fixes are active right now ({engineers.filter(e => !e.lystlocId).length} unmapped engineer(s)). Verified site check-ins are tracked under Field Attendance &amp; Lystloc; historical check-ins are not shown as live GPS markers.
+        </div>
+      )}
 
       {liveQ.isError && (
         <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-700 flex items-center justify-between gap-2">
@@ -309,8 +356,26 @@ export function LiveMapView() {
                 {filteredEngineers.map(e => (
                   <tr key={e.id} className="border-b border-[var(--border)] last:border-0">
                     <td className="py-2 pr-3">
-                      <div className="font-medium">{e.displayName}</div>
-                      <div className="text-[11px] text-[var(--text-secondary)]">{e.baseZone || e.designation || '-'}</div>
+                      <div className="font-medium flex items-center gap-1.5">
+                        <span>{e.displayName}</span>
+                        {e.attendance && (
+                          <span
+                            title={`Lystloc Attendance: ${e.attendance.status}`}
+                            className={`inline-block w-2 h-2 rounded-full ${
+                              e.attendance.status === 'Present'
+                                ? 'bg-emerald-600'
+                                : e.attendance.status === 'Checked out'
+                                  ? 'bg-red-500'
+                                  : 'bg-slate-400'
+                            }`}
+                          />
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        {e.baseZone || e.designation || '-'}
+                        {e.lastAddress ? ` | ${e.lastAddress}` : ''}
+                        {!e.lystlocId ? ' | Unmapped' : ''}
+                      </div>
                     </td>
                     <td className="py-2 pr-3">
                       <Badge tone={e.isLive ? 'success' : e.lastSeenAt ? 'warning' : 'neutral'}>

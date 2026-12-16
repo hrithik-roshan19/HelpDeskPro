@@ -1,5 +1,6 @@
 import { isLystlocLiveAuthorized, LiveLystlocHttpTransport, SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
-import { ingestLiveLystlocVisits, ingestSimulatedVisits, purgeExpiredLocations } from '../services/mapsTrackingService.ts';
+import { ingestSimulatedVisits, purgeExpiredLocations } from '../services/mapsTrackingService.ts';
+import { refreshLystlocAttendance } from '../services/lystlocFieldService.ts';
 import type { PrismaClient, Prisma } from '../../generated/prisma/client.ts';
 import { istDateString } from '../utils/calendar.ts';
 import { isErpNextLiveAuthorized } from '../integrations/erpnextClient.ts';
@@ -124,8 +125,7 @@ export async function processJob(
     } else if (job.kind === 'lystloc_sync') {
       if (isLystlocLiveAuthorized()) {
         const day = istDateString(now);
-        const raw = await new LiveLystlocHttpTransport().dayRaw(day);
-        const ingested = await ingestLiveLystlocVisits(prisma, job.branchId, raw.points);
+        const att = await refreshLystlocAttendance(prisma, job.branchId, new LiveLystlocHttpTransport(), day);
         const purged = process.env.LYSTLOC_RETENTION_ENFORCE === 'true'
           ? await purgeExpiredLocations(prisma, job.branchId, undefined, now)
           : { deleted: 0 };
@@ -133,9 +133,8 @@ export async function processJob(
           simulated: false,
           mode: 'live-readonly',
           date: day,
-          employeesReturned: raw.employees.length,
-          sitePointsFetched: raw.points.length,
-          ...ingested,
+          employeesReturned: att.employees,
+          sitePointsIngested: att.visitsIngested,
           purgedRows: purged.deleted,
         };
       } else if (process.env.LYSTLOC_MODE === 'simulated') {
