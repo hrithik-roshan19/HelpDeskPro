@@ -85,15 +85,35 @@ test(
         ],
       });
 
-      await prisma.chargeRate.create({
-        data: {
-          branchId: branch.id,
-          lineType: 'service',
-          name: 'Diagnostic Inspection Fee',
-          unit: 'Visit',
-          rate: 750,
-          isActive: true,
-        },
+      await prisma.chargeRate.createMany({
+        data: [
+          {
+            branchId: branch.id,
+            lineType: 'service',
+            itemCode: 'SVC-001',
+            name: 'Preventive Maintenance Visit',
+            unit: 'Visit',
+            rate: 1500,
+            isActive: true,
+          },
+          {
+            branchId: branch.id,
+            lineType: 'service',
+            name: 'Diagnostic Inspection Fee',
+            unit: 'Visit',
+            rate: 750,
+            isActive: true,
+          },
+          {
+            branchId: branch.id,
+            lineType: 'Material',
+            itemCode: 'PRT-001',
+            name: 'Fuser Assembly Unit',
+            unit: 'Nos',
+            rate: 4200,
+            isActive: true,
+          },
+        ],
       });
 
       const priceBook = await prisma.priceBook.create({

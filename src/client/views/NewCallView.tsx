@@ -26,6 +26,7 @@ type CatalogServiceItem = {
   unit: string;
   rate: number;
   pricingConfigured?: boolean;
+  pricingStatus?: 'configured' | 'zero_authorized' | 'missing';
   taxRate: number;
   source: 'rate_card' | 'erpnext_service';
 };
@@ -39,6 +40,7 @@ type CatalogPartItem = {
   unit: string;
   rate: number;
   pricingConfigured?: boolean;
+  pricingStatus?: 'configured' | 'zero_authorized' | 'missing';
   taxRate: number;
 };
 
@@ -47,6 +49,7 @@ type CatalogResponse = {
   parts: CatalogPartItem[];
   priceBooks: Array<{ id: string; code: string; name: string; currency: string; isDefault: boolean }>;
   categories: Array<{ id: string; name: string; parentId: string | null; estHours: string | null }>;
+  canOverridePricing?: boolean;
   chargeTypes: string[];
   ticketSources: string[];
   defaultTaxRate: number;
@@ -73,6 +76,9 @@ type EditableLine = {
   unitRate: number;
   taxRate: number;
   discountPct: number;
+  catalogRate?: number;
+  pricingStatus?: 'configured' | 'zero_authorized' | 'manual_override' | 'missing';
+  overrideReason?: string;
 };
 
 type EditableTask = {
@@ -449,6 +455,8 @@ export function NewCallView(props: {
   };
 
   const addServiceLine = (svc?: CatalogServiceItem) => {
+    const rate = svc?.rate ?? 0;
+    const status = svc?.pricingStatus ?? (svc?.pricingConfigured ? (rate > 0 ? 'configured' : 'zero_authorized') : 'missing');
     setServiceLines(prev => [
       ...prev,
       {
@@ -459,7 +467,10 @@ export function NewCallView(props: {
         description: svc?.description ?? '',
         unit: svc?.unit ?? 'Visit',
         qty: 1,
-        unitRate: svc?.rate ?? 0,
+        unitRate: rate,
+        catalogRate: rate,
+        pricingStatus: status,
+        overrideReason: '',
         taxRate: svc?.taxRate ?? catalog?.defaultTaxRate ?? 18,
         discountPct: 0,
       },
@@ -467,6 +478,8 @@ export function NewCallView(props: {
   };
 
   const addPartLine = (part?: CatalogPartItem) => {
+    const rate = part?.rate ?? 0;
+    const status = part?.pricingStatus ?? (part?.pricingConfigured ? (rate > 0 ? 'configured' : 'zero_authorized') : 'missing');
     setPartLines(prev => [
       ...prev,
       {
@@ -477,7 +490,10 @@ export function NewCallView(props: {
         description: part ? `${part.itemGroup}${part.brand ? ` | ${part.brand}` : ''}` : '',
         unit: part?.unit ?? 'Nos',
         qty: 1,
-        unitRate: part?.rate ?? 0,
+        unitRate: rate,
+        catalogRate: rate,
+        pricingStatus: status,
+        overrideReason: '',
         taxRate: part?.taxRate ?? catalog?.defaultTaxRate ?? 18,
         discountPct: 0,
       },
@@ -573,6 +589,23 @@ export function NewCallView(props: {
     props.onClearResume();
   };
 
+  const isChargeableCall =
+    effectiveCoverage === 'Chargeable'
+    && chargeType !== 'Free (AMC)'
+    && chargeType !== 'Free (Warranty)';
+
+  const unresolvedPricingLines = useMemo(
+    () =>
+      [...serviceLines, ...partLines].filter(l => {
+        if (!l.itemName.trim()) return false;
+        const overridden =
+          l.pricingStatus === 'manual_override'
+          || (l.pricingStatus === 'missing' && l.unitRate > 0);
+        return l.pricingStatus === 'missing' && !overridden;
+      }),
+    [serviceLines, partLines],
+  );
+
   const submitCall = async (mode: 'draft' | 'create') => {
     if (submitting) return;
     if (mode === 'create') {
@@ -586,6 +619,17 @@ export function NewCallView(props: {
       }
       if (coverageOverride && !coverageOverrideReason.trim()) {
         notify('Coverage override reason is required', 'err');
+        return;
+      }
+      if (isChargeableCall && unresolvedPricingLines.length > 0) {
+        notify('Cannot finalize a chargeable call with unresolved pricing. Configure Rate Card pricing, authorize a price override, or save as Draft.', 'err');
+        return;
+      }
+      const missingOverrideReason = [...serviceLines, ...partLines].find(
+        l => l.itemName.trim() && l.pricingStatus === 'manual_override' && !l.overrideReason?.trim(),
+      );
+      if (missingOverrideReason) {
+        notify(`Price override reason is required for "${missingOverrideReason.itemName}"`, 'err');
         return;
       }
     }
@@ -1284,10 +1328,44 @@ export function NewCallView(props: {
                         type="number"
                         min={0}
                         step="0.01"
+                        readOnly={!catalog?.canOverridePricing && (line.pricingStatus === 'configured' || line.pricingStatus === 'zero_authorized')}
                         className="hd-input text-xs mono"
                         value={line.unitRate}
-                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, unitRate: Number(e.target.value) || 0 } : x)))}
+                        onChange={e => {
+                          const val = Number(e.target.value) || 0;
+                          setServiceLines(prev =>
+                            prev.map((x, i) => {
+                              if (i !== idx) return x;
+                              const baseRate = x.catalogRate ?? 0;
+                              const isOverride = Math.abs(val - baseRate) > 0.005;
+                              return {
+                                ...x,
+                                unitRate: val,
+                                pricingStatus: isOverride ? 'manual_override' : (baseRate > 0 ? 'configured' : 'missing'),
+                              };
+                            }),
+                          );
+                        }}
                       />
+                      <div className="mt-0.5 text-[10px]">
+                        {line.pricingStatus === 'configured' && <span className="text-emerald-700">Configured</span>}
+                        {line.pricingStatus === 'zero_authorized' && <span className="text-sky-700">Zero Authorized</span>}
+                        {line.pricingStatus === 'manual_override' && <span className="text-amber-700">Override</span>}
+                        {(!line.pricingStatus || line.pricingStatus === 'missing') && (
+                          <span className="text-red-600 font-medium">Price Missing</span>
+                        )}
+                      </div>
+                      {line.pricingStatus === 'manual_override' && (
+                        <input
+                          type="text"
+                          required
+                          aria-label={`Override reason for ${line.itemName}`}
+                          className="hd-input mt-1 text-[10px]"
+                          placeholder="Override reason *"
+                          value={line.overrideReason ?? ''}
+                          onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, overrideReason: e.target.value } : x)))}
+                        />
+                      )}
                     </td>
                     <td className="py-1.5 pr-2">
                       <input
@@ -1419,10 +1497,44 @@ export function NewCallView(props: {
                         type="number"
                         min={0}
                         step="0.01"
+                        readOnly={!catalog?.canOverridePricing && (line.pricingStatus === 'configured' || line.pricingStatus === 'zero_authorized')}
                         className="hd-input text-xs mono"
                         value={line.unitRate}
-                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, unitRate: Number(e.target.value) || 0 } : x)))}
+                        onChange={e => {
+                          const val = Number(e.target.value) || 0;
+                          setPartLines(prev =>
+                            prev.map((x, i) => {
+                              if (i !== idx) return x;
+                              const baseRate = x.catalogRate ?? 0;
+                              const isOverride = Math.abs(val - baseRate) > 0.005;
+                              return {
+                                ...x,
+                                unitRate: val,
+                                pricingStatus: isOverride ? 'manual_override' : (baseRate > 0 ? 'configured' : 'missing'),
+                              };
+                            }),
+                          );
+                        }}
                       />
+                      <div className="mt-0.5 text-[10px]">
+                        {line.pricingStatus === 'configured' && <span className="text-emerald-700">Configured</span>}
+                        {line.pricingStatus === 'zero_authorized' && <span className="text-sky-700">Zero Authorized</span>}
+                        {line.pricingStatus === 'manual_override' && <span className="text-amber-700">Override</span>}
+                        {(!line.pricingStatus || line.pricingStatus === 'missing') && (
+                          <span className="text-red-600 font-medium">Price Missing</span>
+                        )}
+                      </div>
+                      {line.pricingStatus === 'manual_override' && (
+                        <input
+                          type="text"
+                          required
+                          aria-label={`Override reason for ${line.itemName}`}
+                          className="hd-input mt-1 text-[10px]"
+                          placeholder="Override reason *"
+                          value={line.overrideReason ?? ''}
+                          onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, overrideReason: e.target.value } : x)))}
+                        />
+                      )}
                     </td>
                     <td className="py-1.5 pr-2">
                       <input
@@ -1460,6 +1572,13 @@ export function NewCallView(props: {
           </table>
         </div>
       </section>
+
+      {isChargeableCall && unresolvedPricingLines.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <strong>Pricing Attention Required:</strong> {unresolvedPricingLines.length} chargeable line item(s) have missing pricing (
+          {unresolvedPricingLines.map(l => l.itemName).join(', ')}). Configure Rate Card pricing, enter an authorized price override with reason, or save as Draft.
+        </div>
+      )}
 
       {/* 10. Financial Summary (Right-aligned on desktop) */}
       <div className="flex justify-end">

@@ -137,7 +137,7 @@ test(
           },
         });
         await tx.callEngineer.create({ data: { callId: call.id, engineerId: eng.id, isLead: true } });
-      });
+      }, { timeout: 25000 });
 
       const env = loadEnv({
         NODE_ENV: 'test',

@@ -96,6 +96,12 @@ export function SearchableCombobox(props: {
               setOpen(true);
             }
           }}
+          onClick={() => {
+            if (!disabled && !open) {
+              setQuery('');
+              setOpen(true);
+            }
+          }}
           onChange={e => {
             setQuery(e.target.value);
             if (!open) setOpen(true);

@@ -5,6 +5,7 @@ import { RecordSidebar } from '../components/RecordSidebar.tsx';
 import { ApiError, apiFetch, todayIstDate } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { Field, FormLabel, Badge, formatInr, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
+import { SearchableCombobox } from '../components/SearchableCombobox.tsx';
 
 type Phase2Tab = 'dispatch' | 'calendar' | 'kanban' | 'calls' | 'rate-card' | 'my-jobs';
 
@@ -194,10 +195,15 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
   const [invoiceRefInput, setInvoiceRefInput] = useState('');
   const [paymentStatusInput, setPaymentStatusInput] = useState('Paid');
 
-  // Rate card creation state
+  // Rate card creation & editing state
+  const [editingRateId, setEditingRateId] = useState<string | null>(null);
+  const [rateSearch, setRateSearch] = useState('');
+  const [rateItemCode, setRateItemCode] = useState('');
   const [rateName, setRateName] = useState('');
   const [rateLineType, setRateLineType] = useState('Labour');
   const [rateUnitPrice, setRateUnitPrice] = useState('500');
+  const [rateTaxOverride, setRateTaxOverride] = useState('');
+  const [rateZeroAuth, setRateZeroAuth] = useState(false);
   const [rateUnit, setRateUnit] = useState('per visit');
   const [defaultTaxInput, setDefaultTaxInput] = useState('18');
   const [trackLinkUrl, setTrackLinkUrl] = useState<string | null>(null);
@@ -232,7 +238,11 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
 
   const rateCardQuery = useQuery({
     queryKey: [branchId, 'phase2-rate-card'],
-    queryFn: () => apiFetch<{ items: ChargeRateRow[]; defaultTaxRate: number }>(reqCtx, '/api/rate-card'),
+    queryFn: () => apiFetch<{
+      items: Array<ChargeRateRow & { itemCode?: string | null; taxRate?: string | null; isZeroAuthorized?: boolean }>;
+      catalogItems?: Array<{ itemCode: string; itemName: string; itemGroup: string; brand: string; kind: 'Service' | 'Material'; hasConfiguredRate: boolean }>;
+      defaultTaxRate: number;
+    }>(reqCtx, '/api/rate-card'),
     enabled: Boolean(branchId) && (tab === 'rate-card' || selectedCallId !== null),
   });
 
@@ -465,23 +475,65 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
     }
   };
 
-  const handleCreateRate = async (e: React.FormEvent) => {
+  const resetRateForm = () => {
+    setEditingRateId(null);
+    setRateItemCode('');
+    setRateName('');
+    setRateLineType('Labour');
+    setRateUnitPrice('500');
+    setRateTaxOverride('');
+    setRateZeroAuth(false);
+    setRateUnit('per visit');
+  };
+
+  const handleSaveRate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiFetch(reqCtx, '/api/rate-card', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: rateName,
-          lineType: rateLineType,
-          rate: Number(rateUnitPrice),
-          unit: rateUnit,
-        }),
-      });
-      notify('Rate card item added', 'ok');
-      setRateName('');
-      await qc.invalidateQueries({ queryKey: [branchId, 'phase2-rate-card'] });
+      const payload = {
+        name: rateName.trim(),
+        itemCode: rateItemCode.trim() || null,
+        lineType: rateLineType,
+        rate: Number(rateUnitPrice),
+        taxRate: rateTaxOverride.trim() ? Number(rateTaxOverride) : null,
+        isZeroAuthorized: rateZeroAuth,
+        unit: rateUnit.trim(),
+      };
+      if (editingRateId) {
+        await apiFetch(reqCtx, `/api/rate-card/${editingRateId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        notify('Rate card item updated', 'ok');
+      } else {
+        await apiFetch(reqCtx, '/api/rate-card', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        notify('Rate card item added', 'ok');
+      }
+      resetRateForm();
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: [branchId, 'phase2-rate-card'] }),
+        qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] }),
+      ]);
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Failed to add rate card item', 'err');
+      notify(err instanceof ApiError ? err.message : 'Failed to save rate card item', 'err');
+    }
+  };
+
+  const handleToggleRateActive = async (id: string, currentActive: boolean) => {
+    try {
+      await apiFetch(reqCtx, `/api/rate-card/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ isActive: !currentActive }),
+      });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: [branchId, 'phase2-rate-card'] }),
+        qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] }),
+      ]);
+      notify(`Rate card item ${!currentActive ? 'activated' : 'deactivated'}`, 'ok');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Failed to update rate status', 'err');
     }
   };
 
@@ -769,17 +821,23 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
 
       {/* RATE CARD & GST */}
       {tab === 'rate-card' && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+        <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
           <div className="hd-card p-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                Standard Charge Rate Card
-              </h3>
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Standard Charge Rate Card
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  {(rateCardQuery.data?.items ?? []).length} configured rates | {(rateCardQuery.data?.catalogItems ?? []).filter(c => !c.hasConfiguredRate).length} catalog items unpriced
+                </p>
+              </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[var(--text-secondary)]">Default GST %</span>
                 <input
                   type="number"
                   step="0.01"
+                  aria-label="Default GST %"
                   value={defaultTaxInput}
                   onChange={e => setDefaultTaxInput(e.target.value)}
                   className="hd-input w-20 text-xs"
@@ -789,40 +847,132 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                 </button>
               </div>
             </div>
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
-                <tr>
-                  <th className="py-2 pr-3">Name</th>
-                  <th className="py-2 pr-3">Line Type</th>
-                  <th className="py-2 pr-3">Rate (₹)</th>
-                  <th className="py-2 pr-3">Unit</th>
-                  <th className="py-2 pr-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {(rateCardQuery.data?.items ?? []).map(r => (
-                  <tr key={r.id}>
-                    <td className="py-2 pr-3 font-medium">{r.name}</td>
-                    <td className="py-2 pr-3">{r.lineType}</td>
-                    <td className="py-2 pr-3 mono">{formatInr(r.rate)}</td>
-                    <td className="py-2 pr-3">{r.unit}</td>
-                    <td className="py-2 pr-3">
-                      <Badge tone={r.isActive ? 'success' : 'neutral'}>{r.isActive ? 'Active' : 'Inactive'}</Badge>
-                    </td>
+            <input
+              type="text"
+              aria-label="Search Rate Card"
+              placeholder="Filter configured rates by name, item code, or type..."
+              className="hd-input text-xs"
+              value={rateSearch}
+              onChange={e => setRateSearch(e.target.value)}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="py-2 pr-3">Name / Code</th>
+                    <th className="py-2 pr-3">Line Type</th>
+                    <th className="py-2 pr-3">Rate (₹)</th>
+                    <th className="py-2 pr-3">Unit</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {(rateCardQuery.data?.items ?? [])
+                    .filter(r => {
+                      const q = rateSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${r.name} ${r.itemCode ?? ''} ${r.lineType}`.toLowerCase().includes(q);
+                    })
+                    .map(r => (
+                      <tr key={r.id}>
+                        <td className="py-2 pr-3">
+                          <div className="font-medium">{r.name}</div>
+                          {r.itemCode && <div className="mono text-[10px] text-[var(--text-secondary)]">{r.itemCode}</div>}
+                        </td>
+                        <td className="py-2 pr-3">{r.lineType}</td>
+                        <td className="py-2 pr-3 mono">
+                          {formatInr(r.rate)}
+                          {Number(r.rate) === 0 && r.isZeroAuthorized && (
+                            <span className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                              Zero Authorized
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-3">{r.unit}</td>
+                        <td className="py-2 pr-3">
+                          <Badge tone={r.isActive ? 'success' : 'neutral'}>{r.isActive ? 'Active' : 'Inactive'}</Badge>
+                        </td>
+                        <td className="py-2 text-right space-x-2">
+                          <button
+                            type="button"
+                            className="text-[11px] font-medium text-[#0f6e56] hover:underline"
+                            onClick={() => {
+                              setEditingRateId(r.id);
+                              setRateItemCode(r.itemCode ?? '');
+                              setRateName(r.name);
+                              setRateLineType(r.lineType);
+                              setRateUnitPrice(String(Number(r.rate)));
+                              setRateTaxOverride(r.taxRate ? String(Number(r.taxRate)) : '');
+                              setRateZeroAuth(Boolean(r.isZeroAuthorized));
+                              setRateUnit(r.unit);
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="text-[11px] font-medium text-[var(--text-secondary)] hover:underline"
+                            onClick={() => void handleToggleRateActive(r.id, r.isActive)}
+                          >
+                            {r.isActive ? 'Deactivate' : 'Activate'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  {(rateCardQuery.data?.items ?? []).length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-4 text-center text-[var(--text-secondary)]">
+                        No Rate Card items configured yet. Select a service/part or add a custom rate on the right.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          <form onSubmit={handleCreateRate} className="hd-card p-3 space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-              Add Rate Card Item
-            </h3>
+          <form onSubmit={handleSaveRate} className="hd-card p-3 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                {editingRateId ? 'Edit Rate Card Item' : 'Add Rate Card Item'}
+              </h3>
+              {editingRateId && (
+                <button type="button" className="text-[11px] text-[var(--text-secondary)] hover:underline" onClick={resetRateForm}>
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <div className="space-y-2">
+              <Field label="Link Catalog Service / Part (Optional)">
+                <SearchableCombobox
+                  id="rc-catalog-item"
+                  ariaLabel="Link Catalog Service or Part"
+                  value={rateItemCode}
+                  placeholder="Search services & spare parts..."
+                  emptyText="No matching catalog items."
+                  options={(rateCardQuery.data?.catalogItems ?? []).map(c => ({
+                    value: c.itemCode,
+                    label: c.itemName,
+                    sublabel: `${c.itemCode} | ${c.itemGroup}`,
+                    badge: c.hasConfiguredRate ? 'Priced' : 'Unpriced',
+                    keywords: `${c.itemCode} ${c.itemGroup} ${c.brand}`,
+                  }))}
+                  onChange={code => {
+                    setRateItemCode(code);
+                    const found = (rateCardQuery.data?.catalogItems ?? []).find(c => c.itemCode === code);
+                    if (found) {
+                      setRateName(found.itemName.slice(0, 100));
+                      setRateLineType(found.kind === 'Service' ? 'Special service' : 'Material');
+                      setRateUnit(found.kind === 'Service' ? 'per visit' : 'Nos');
+                    }
+                  }}
+                />
+              </Field>
               <Field label="Item name (e.g. Standard Visit)" required>
                 <input
                   type="text"
+                  required
                   placeholder="Item name (e.g. Standard Visit)"
                   value={rateName}
                   onChange={e => setRateName(e.target.value)}
@@ -830,7 +980,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                 />
               </Field>
               <Field label="Line type" required>
-                <select value={rateLineType} onChange={e => setRateLineType(e.target.value)} className="hd-select w-full text-xs">
+                <select aria-label="Rate Line Type" value={rateLineType} onChange={e => setRateLineType(e.target.value)} className="hd-select w-full text-xs">
                   <option value="Visit charge">Visit charge</option>
                   <option value="Special service">Special service</option>
                   <option value="Labour">Labour</option>
@@ -841,26 +991,53 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   <option value="Discount">Discount</option>
                 </select>
               </Field>
-              <Field label="Rate ₹" required>
-                <input
-                  type="number"
-                  step="0.01"
-                  placeholder="Rate ₹"
-                  value={rateUnitPrice}
-                  onChange={e => setRateUnitPrice(e.target.value)}
-                  className="hd-input w-full text-xs"
-                />
-              </Field>
-              <Field label="Unit (per visit / per hour)" required>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Rate ₹" required>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    placeholder="Rate ₹"
+                    value={rateUnitPrice}
+                    onChange={e => setRateUnitPrice(e.target.value)}
+                    className="hd-input w-full text-xs"
+                  />
+                </Field>
+                <Field label="GST % (Optional)">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="50"
+                    placeholder={`Default ${rateCardQuery.data?.defaultTaxRate ?? 18}%`}
+                    value={rateTaxOverride}
+                    onChange={e => setRateTaxOverride(e.target.value)}
+                    className="hd-input w-full text-xs"
+                  />
+                </Field>
+              </div>
+              <Field label="Unit (per visit / per hour / Nos)" required>
                 <input
                   type="text"
+                  required
                   placeholder="Unit (per visit / per hour)"
                   value={rateUnit}
                   onChange={e => setRateUnit(e.target.value)}
                   className="hd-input w-full text-xs"
                 />
               </Field>
-              <button type="submit" className="hd-btn hd-btn-primary w-full text-xs">Add Rate Item</button>
+              <label className="flex items-center gap-2 text-xs pt-1">
+                <input
+                  type="checkbox"
+                  checked={rateZeroAuth}
+                  onChange={e => setRateZeroAuth(e.target.checked)}
+                />
+                <span>Authorize ₹0.00 (Explicit Zero-Price Item)</span>
+              </label>
+              <button type="submit" className="hd-btn hd-btn-primary w-full text-xs">
+                {editingRateId ? 'Update Rate Item' : 'Add Rate Item'}
+              </button>
             </div>
           </form>
         </div>

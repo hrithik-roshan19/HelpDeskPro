@@ -2,7 +2,7 @@ import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
-import { BadRequestError, ConflictError, NotFoundError } from '../errors.ts';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { evaluateTicketCoverage } from '../services/coverageService.ts';
 import { getOptionsSnapshot } from '../services/selectOptionsService.ts';
 import { createServiceCall } from '../services/serviceCallService.ts';
@@ -40,6 +40,7 @@ const lineItemInputSchema = z.object({
   unitRate: z.coerce.number().min(0).max(10_000_000),
   taxRate: z.coerce.number().min(0).max(50).default(18),
   discountPct: z.coerce.number().min(0).max(100).default(0),
+  overrideReason: z.string().trim().max(500).default(''),
 });
 
 const taskInputSchema = z.object({
@@ -163,52 +164,87 @@ export function createCreateCallRouter(deps: {
       }
 
       const defaultTaxRate = Number(taxSetting?.value ?? 18) || 18;
+      const rateByCode = new Map<string, typeof rates[number]>();
+      const rateByName = new Map<string, typeof rates[number]>();
+      for (const r of rates) {
+        if (r.itemCode) rateByCode.set(r.itemCode.trim().toLowerCase(), r);
+        rateByName.set(r.name.trim().toLowerCase(), r);
+      }
+
       const rateServices = rates
         .filter(r => r.lineType !== 'Material')
-        .map(r => ({
-          id: `rate-${r.id}`,
-          code: `RC-${r.id}`,
-          name: r.name,
-          description: `${r.lineType} (${r.unit})`,
-          unit: r.unit || 'per visit',
-          rate: Number(r.rate),
-          pricingConfigured: Number(r.rate) > 0,
-          taxRate: defaultTaxRate,
-          source: 'rate_card' as const,
-        }));
+        .map(r => {
+          const numRate = Number(r.rate);
+          const pricingStatus = numRate > 0 ? 'configured' : r.isZeroAuthorized ? 'zero_authorized' : 'missing';
+          return {
+            id: `rate-${r.id}`,
+            code: r.itemCode || `RC-${r.id}`,
+            name: r.name,
+            description: `${r.lineType} (${r.unit})`,
+            unit: r.unit || 'per visit',
+            rate: numRate,
+            pricingConfigured: pricingStatus !== 'missing',
+            pricingStatus,
+            taxRate: r.taxRate !== null && r.taxRate !== undefined ? Number(r.taxRate) : defaultTaxRate,
+            source: 'rate_card' as const,
+          };
+        });
 
-      const seenSvcNames = new Set(rateServices.map(s => s.name.trim().toLowerCase()));
+      const seenSvcKeys = new Set([
+        ...rateServices.map(s => s.name.trim().toLowerCase()),
+        ...rateServices.map(s => s.code.trim().toLowerCase()),
+      ]);
       const erpServices = serviceItems
-        .filter(it => !seenSvcNames.has(it.itemName.trim().toLowerCase()))
-        .map(it => ({
-          id: `erp-${it.id}`,
+        .filter(it => !seenSvcKeys.has(it.itemName.trim().toLowerCase()) && !seenSvcKeys.has(it.itemCode.trim().toLowerCase()))
+        .map(it => {
+          const matched = rateByCode.get(it.itemCode.trim().toLowerCase()) ?? rateByName.get(it.itemName.trim().toLowerCase());
+          const numRate = matched ? Number(matched.rate) : 0;
+          const pricingStatus = matched
+            ? (numRate > 0 ? 'configured' : matched.isZeroAuthorized ? 'zero_authorized' : 'missing')
+            : 'missing';
+          return {
+            id: `erp-${it.id}`,
+            code: it.itemCode,
+            name: it.itemName,
+            description: `Service (${it.itemCode})`,
+            unit: matched?.unit || 'Visit',
+            rate: numRate,
+            pricingConfigured: pricingStatus !== 'missing',
+            pricingStatus,
+            taxRate: matched?.taxRate !== null && matched?.taxRate !== undefined ? Number(matched.taxRate) : defaultTaxRate,
+            source: 'erpnext_service' as const,
+          };
+        });
+
+      const parts = partItems.map(it => {
+        const matched = rateByCode.get(it.itemCode.trim().toLowerCase()) ?? rateByName.get(it.itemName.trim().toLowerCase());
+        const numRate = matched ? Number(matched.rate) : 0;
+        const pricingStatus = matched
+          ? (numRate > 0 ? 'configured' : matched.isZeroAuthorized ? 'zero_authorized' : 'missing')
+          : 'missing';
+        return {
+          id: `part-${it.id}`,
           code: it.itemCode,
           name: it.itemName,
-          description: `Service (${it.itemCode})`,
-          unit: 'Visit',
-          rate: 0,
-          pricingConfigured: false,
-          taxRate: defaultTaxRate,
-          source: 'erpnext_service' as const,
-        }));
+          itemGroup: it.itemGroup ?? 'General',
+          brand: it.brand ?? '',
+          unit: matched?.unit || 'Nos',
+          rate: numRate,
+          pricingConfigured: pricingStatus !== 'missing',
+          pricingStatus,
+          taxRate: matched?.taxRate !== null && matched?.taxRate !== undefined ? Number(matched.taxRate) : defaultTaxRate,
+        };
+      });
 
-      const parts = partItems.map(it => ({
-        id: `part-${it.id}`,
-        code: it.itemCode,
-        name: it.itemName,
-        itemGroup: it.itemGroup ?? 'General',
-        brand: it.brand ?? '',
-        unit: 'Nos',
-        rate: 0,
-        pricingConfigured: false,
-        taxRate: defaultTaxRate,
-      }));
+      const branchGrant = getAuthorizedBranch(req)!;
+      const canOverridePricing = branchGrant.permissions.some(p => p === '*' || p === 'admin:write' || p === 'masters:write');
 
       res.json(serializeJson({
         services: [...rateServices, ...erpServices],
         parts,
         priceBooks,
         categories,
+        canOverridePricing,
         chargeTypes: optionsSnap.editable.chargeTypes?.visible ?? ['Visit charge', 'Quoted'],
         ticketSources: optionsSnap.editable.ticketSources?.visible ?? ['Phone', 'Email', 'WhatsApp', 'Portal', 'Walk-in', 'Field'],
         defaultTaxRate,
@@ -352,7 +388,46 @@ export function createCreateCallRouter(deps: {
         body.adjustmentAmount,
       );
 
+      const branchGrant = getAuthorizedBranch(req)!;
+      const canOverridePricing = branchGrant.permissions.some(p => p === '*' || p === 'admin:write' || p === 'masters:write');
+
       const result = await prisma.$transaction(async tx => {
+        const activeRates = await tx.chargeRate.findMany({ where: { branchId, isActive: true } });
+        const rateByCode = new Map<string, typeof activeRates[number]>();
+        const rateByName = new Map<string, typeof activeRates[number]>();
+        for (const r of activeRates) {
+          if (r.itemCode) rateByCode.set(r.itemCode.trim().toLowerCase(), r);
+          rateByName.set(r.name.trim().toLowerCase(), r);
+        }
+
+        const linePricingMeta = body.lineItems.map(l => {
+          const matched =
+            (l.itemCode ? rateByCode.get(l.itemCode.trim().toLowerCase()) : undefined)
+            ?? rateByName.get(l.itemName.trim().toLowerCase());
+          const catalogConfigured = Boolean(matched && (Number(matched.rate) > 0 || matched.isZeroAuthorized));
+          const catalogRate = matched ? Number(matched.rate) : 0;
+          const isManualOverride = catalogConfigured
+            ? Math.abs(l.unitRate - catalogRate) > 0.005
+            : l.unitRate > 0;
+
+          if (isManualOverride) {
+            if (!canOverridePricing) {
+              throw new ForbiddenError('Price override requires Rate Card / Master write permission');
+            }
+            if (!l.overrideReason.trim()) {
+              throw new BadRequestError(`Price override reason is required for "${l.itemName}"`);
+            }
+            return { pricingStatus: 'manual_override' as const, overrideReason: l.overrideReason.trim() };
+          }
+          if (catalogConfigured) {
+            return {
+              pricingStatus: Number(matched!.rate) > 0 ? ('configured' as const) : ('zero_authorized' as const),
+              overrideReason: '',
+            };
+          }
+          return { pricingStatus: 'missing' as const, overrideReason: '' };
+        });
+
         const customer = body.customerId
           ? await tx.customer.findFirst({ where: { id: body.customerId, branchId, isDeleted: false } })
           : null;
@@ -377,6 +452,20 @@ export function createCreateCallRouter(deps: {
           };
         } else if (body.coverageOverride) {
           coverageResult = { coverageType: body.coverageOverride, amcContractId: null };
+        }
+
+        const isChargeableCall =
+          coverageResult.coverageType === 'Chargeable'
+          && body.chargeType !== 'Free (AMC)'
+          && body.chargeType !== 'Free (Warranty)';
+        if (body.mode === 'create' && isChargeableCall) {
+          const unresolvedIdx = linePricingMeta.findIndex(m => m.pricingStatus === 'missing');
+          if (unresolvedIdx >= 0) {
+            const unresolvedName = body.lineItems[unresolvedIdx]?.itemName ?? 'line item';
+            throw new BadRequestError(
+              `Cannot finalize chargeable call with unresolved pricing for "${unresolvedName}". Configure Rate Card pricing, authorize a price override with reason, or save as Draft.`,
+            );
+          }
         }
 
         let slaPreview: Awaited<ReturnType<typeof previewSlaDeadlines>> | null = null;
@@ -508,8 +597,19 @@ export function createCreateCallRouter(deps: {
               lineSubtotal: new Prisma.Decimal(l.lineSubtotal.toFixed(2)),
               lineTax: new Prisma.Decimal(l.lineTax.toFixed(2)),
               lineTotal: new Prisma.Decimal(l.lineTotal.toFixed(2)),
+              pricingStatus: linePricingMeta[l.sortOrder]?.pricingStatus ?? 'configured',
+              overrideReason: linePricingMeta[l.sortOrder]?.overrideReason ?? '',
               sortOrder: l.sortOrder,
             })),
+          });
+        }
+        if (linePricingMeta.some(m => m.pricingStatus === 'manual_override')) {
+          await recordAuditEvent(tx as unknown as PrismaClient, {
+            branchId,
+            action: 'create_call.price_override',
+            actorRef: actor.actorRef,
+            subjectRef: ticketNumber ?? localId,
+            outcome: 'succeeded',
           });
         }
 

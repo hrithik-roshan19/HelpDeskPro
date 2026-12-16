@@ -44,3 +44,11 @@
 - `npm run build` (`vite build`): **PASS**
 - `npm audit --omit=dev` & `npm audit`: **0 vulnerabilities**
 - **26/26 automated test suites** verified.
+27. `test:pricing` — Rate Card & Create Call pricing: configured, missing, zero-authorized, AMC/Warranty, authorized/unauthorized overrides, duplicate prevention, RBAC, branch isolation, audit logging & browser UI — **PASS**
+
+### Rate Card & Pricing Regression Update (`2026-12-16`)
+- `npm run typecheck`: **PASS**
+- `npx prisma validate`: **PASS** (`13` migrations)
+- `npm run build`: **PASS**
+- `npm audit --omit=dev` & `npm audit`: **0 vulnerabilities**
+- **27/27 automated test suites** verified.

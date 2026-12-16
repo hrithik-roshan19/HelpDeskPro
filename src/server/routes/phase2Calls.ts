@@ -1,7 +1,7 @@
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
-import { getAuthorizedBranch, requireBranchAccess } from '../authorize.ts';
+import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import {
   APPROVAL_METHODS,
@@ -298,11 +298,29 @@ export function createPhase2CallsRouter(deps: {
   router.get('/api/rate-card', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
-      const [items, taxSetting] = await Promise.all([
+      const [items, erpItems, taxSetting] = await Promise.all([
         prisma.chargeRate.findMany({ where: { branchId }, orderBy: [{ lineType: 'asc' }, { name: 'asc' }] }),
+        prisma.erpnextItem.findMany({
+          where: { branchId, isDeleted: false, disabled: false },
+          select: { id: true, itemCode: true, itemName: true, itemGroup: true, brand: true },
+          orderBy: { itemName: 'asc' },
+        }),
         prisma.appSetting.findUnique({ where: { key: 'default_tax_rate' } }),
       ]);
-      res.json(serializeJson({ items, defaultTaxRate: Number(taxSetting?.value ?? 18) }));
+      const configuredCodes = new Set(items.filter(i => i.itemCode).map(i => i.itemCode!.trim().toLowerCase()));
+      const catalogItems = erpItems.map(it => ({
+        itemCode: it.itemCode,
+        itemName: it.itemName,
+        itemGroup: it.itemGroup ?? 'General',
+        brand: it.brand ?? '',
+        kind: ['service', 'services'].includes((it.itemGroup ?? '').trim().toLowerCase()) ? 'Service' : 'Material',
+        hasConfiguredRate: configuredCodes.has(it.itemCode.trim().toLowerCase()),
+      }));
+      res.json(serializeJson({
+        items,
+        catalogItems,
+        defaultTaxRate: Number(taxSetting?.value ?? 18),
+      }));
     } catch (err) {
       next(err);
     }
@@ -311,24 +329,53 @@ export function createPhase2CallsRouter(deps: {
   router.post('/api/rate-card', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
       const body = z.object({
         lineType: z.enum(CHARGE_LINE_TYPES),
+        itemCode: z.string().trim().max(191).nullable().optional(),
         name: z.string().trim().min(1).max(100),
         unit: z.string().trim().min(1).max(32).default('per visit'),
         rate: z.coerce.number().min(0),
+        taxRate: z.coerce.number().min(0).max(50).nullable().optional(),
+        isZeroAuthorized: z.boolean().default(false),
         isActive: z.boolean().default(true),
       }).parse(req.body);
-      const dup = await prisma.chargeRate.findFirst({ where: { branchId, name: { equals: body.name, mode: 'insensitive' } } });
-      if (dup) throw new ConflictError(`Rate '${body.name}' already exists`);
-      const rateItem = await prisma.chargeRate.create({
-        data: {
+
+      if (body.rate === 0 && !body.isZeroAuthorized) {
+        throw new BadRequestError('Zero-price Rate Card items require explicit zero-price authorization (isZeroAuthorized=true)');
+      }
+
+      const normCode = body.itemCode?.trim() || null;
+      const dupName = await prisma.chargeRate.findFirst({ where: { branchId, name: { equals: body.name, mode: 'insensitive' } } });
+      if (dupName) throw new ConflictError(`Rate '${body.name}' already exists`);
+      if (normCode) {
+        const dupCode = await prisma.chargeRate.findFirst({ where: { branchId, itemCode: { equals: normCode, mode: 'insensitive' } } });
+        if (dupCode) throw new ConflictError(`Rate for item code '${normCode}' already exists`);
+      }
+
+      const rateItem = await prisma.$transaction(async tx => {
+        const created = await tx.chargeRate.create({
+          data: {
+            branchId,
+            lineType: body.lineType,
+            itemCode: normCode,
+            name: body.name,
+            unit: body.unit,
+            rate: new Prisma.Decimal(body.rate.toFixed(2)),
+            taxRate: body.taxRate !== null && body.taxRate !== undefined ? new Prisma.Decimal(body.taxRate.toFixed(2)) : null,
+            isZeroAuthorized: body.isZeroAuthorized,
+            isActive: body.isActive,
+            updatedBy: actor.userId,
+          },
+        });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
           branchId,
-          lineType: body.lineType,
-          name: body.name,
-          unit: body.unit,
-          rate: new Prisma.Decimal(body.rate.toFixed(2)),
-          isActive: body.isActive,
-        },
+          action: 'rate_card.create',
+          actorRef: actor.actorRef,
+          subjectRef: normCode ?? body.name,
+          outcome: 'succeeded',
+        });
+        return created;
       });
       res.status(201).json(serializeJson({ rate: rateItem }));
     } catch (err) {
@@ -336,13 +383,93 @@ export function createPhase2CallsRouter(deps: {
     }
   });
 
+  router.put('/api/rate-card/:id', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'rateId');
+      const actor = getActor(req);
+      const existing = await prisma.chargeRate.findFirst({ where: { id, branchId } });
+      if (!existing) throw new NotFoundError('Rate card item not found');
+
+      const body = z.object({
+        lineType: z.enum(CHARGE_LINE_TYPES).optional(),
+        itemCode: z.string().trim().max(191).nullable().optional(),
+        name: z.string().trim().min(1).max(100).optional(),
+        unit: z.string().trim().min(1).max(32).optional(),
+        rate: z.coerce.number().min(0).optional(),
+        taxRate: z.coerce.number().min(0).max(50).nullable().optional(),
+        isZeroAuthorized: z.boolean().optional(),
+        isActive: z.boolean().optional(),
+      }).parse(req.body);
+
+      const nextRate = body.rate !== undefined ? body.rate : Number(existing.rate);
+      const nextZeroAuth = body.isZeroAuthorized !== undefined ? body.isZeroAuthorized : existing.isZeroAuthorized;
+      if (nextRate === 0 && !nextZeroAuth) {
+        throw new BadRequestError('Zero-price Rate Card items require explicit zero-price authorization (isZeroAuthorized=true)');
+      }
+
+      if (body.name && body.name.toLowerCase() !== existing.name.toLowerCase()) {
+        const dupName = await prisma.chargeRate.findFirst({
+          where: { branchId, id: { not: id }, name: { equals: body.name, mode: 'insensitive' } },
+        });
+        if (dupName) throw new ConflictError(`Rate '${body.name}' already exists`);
+      }
+      const nextCode = body.itemCode !== undefined ? (body.itemCode?.trim() || null) : existing.itemCode;
+      if (nextCode && nextCode.toLowerCase() !== (existing.itemCode ?? '').toLowerCase()) {
+        const dupCode = await prisma.chargeRate.findFirst({
+          where: { branchId, id: { not: id }, itemCode: { equals: nextCode, mode: 'insensitive' } },
+        });
+        if (dupCode) throw new ConflictError(`Rate for item code '${nextCode}' already exists`);
+      }
+
+      const updated = await prisma.$transaction(async tx => {
+        const row = await tx.chargeRate.update({
+          where: { id },
+          data: {
+            ...(body.lineType !== undefined ? { lineType: body.lineType } : {}),
+            ...(body.itemCode !== undefined ? { itemCode: nextCode } : {}),
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.unit !== undefined ? { unit: body.unit } : {}),
+            ...(body.rate !== undefined ? { rate: new Prisma.Decimal(body.rate.toFixed(2)) } : {}),
+            ...(body.taxRate !== undefined ? { taxRate: body.taxRate !== null ? new Prisma.Decimal(body.taxRate.toFixed(2)) : null } : {}),
+            ...(body.isZeroAuthorized !== undefined ? { isZeroAuthorized: body.isZeroAuthorized } : {}),
+            ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+            updatedBy: actor.userId,
+          },
+        });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          action: 'rate_card.update',
+          actorRef: actor.actorRef,
+          subjectRef: nextCode ?? row.name,
+          outcome: 'succeeded',
+        });
+        return row;
+      });
+      res.json(serializeJson({ rate: updated }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.put('/api/rate-card/settings/tax-rate', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
     try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
       const body = z.object({ defaultTaxRate: z.coerce.number().min(0).max(50) }).parse(req.body);
-      await prisma.appSetting.upsert({
-        where: { key: 'default_tax_rate' },
-        create: { key: 'default_tax_rate', value: String(body.defaultTaxRate) },
-        update: { value: String(body.defaultTaxRate) },
+      await prisma.$transaction(async tx => {
+        await tx.appSetting.upsert({
+          where: { key: 'default_tax_rate' },
+          create: { key: 'default_tax_rate', value: String(body.defaultTaxRate) },
+          update: { value: String(body.defaultTaxRate) },
+        });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          action: 'rate_card.tax_rate_update',
+          actorRef: actor.actorRef,
+          subjectRef: `${body.defaultTaxRate}%`,
+          outcome: 'succeeded',
+        });
       });
       res.json({ defaultTaxRate: body.defaultTaxRate });
     } catch (err) {
