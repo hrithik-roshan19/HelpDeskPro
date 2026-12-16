@@ -1,0 +1,396 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { chromium, firefox, webkit } from '@playwright/test';
+import request from 'supertest';
+import { connect as connectDb } from '../src/migration/mysql.ts';
+import { createApp } from '../src/server/app.ts';
+import { hashPassword } from '../src/server/auth.ts';
+import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
+import { StructuredLogger } from '../src/server/logger.ts';
+import { seedStageBPrototypeDefaults } from '../src/server/seed/stageBSeed.ts';
+
+loadLocalEnvFile();
+process.env.ERPNEXT_MODE = 'simulated';
+process.env.ERPNEXT_LIVE_AUTHORIZED = 'false';
+process.env.LYSTLOC_MODE = 'simulated';
+process.env.WHATSAPP_MODE = 'simulated';
+process.env.EMAIL_MODE = 'simulated';
+
+const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
+const testDbUrl = resolveTestDatabaseUrl(process.env);
+const distExists = existsSync(resolve('dist/client/index.html'));
+const canRun = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl) && distExists;
+
+const WIDTHS = [360, 390, 768, 960, 1024, 1280, 1440, 1920];
+
+test(
+  'Create Call redesign: catalog separation, customer context, financial recalculation, draft->create lifecycle, and cross-browser responsive UI',
+  { skip: !canRun },
+  async () => {
+    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
+    const attachDir = mkdtempSync(join(tmpdir(), 'hd-cc-attach-'));
+    const shotDir = resolve('reports/ui-repair/screenshots/create-call');
+    mkdirSync(shotDir, { recursive: true });
+
+    let server: import('node:http').Server | null = null;
+    try {
+      await prisma.$executeRawUnsafe(
+        'TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ServiceCall", "Ticket", "number_sequences", "ChargeRate", "PriceBook", "ErpnextSyncLog" RESTART IDENTITY CASCADE',
+      );
+
+      const tenant = await prisma.tenant.create({ data: { code: 'default' } });
+      const branch = await prisma.branch.create({ data: { tenantId: tenant.id, code: 'DHN' } });
+      const role = await prisma.role.create({ data: { code: 'administrator' } });
+      const perm = await prisma.permission.create({ data: { code: '*' } });
+      await prisma.rolePermission.create({ data: { roleId: role.id, permissionId: perm.id } });
+
+      const user = await prisma.user.create({
+        data: {
+          login: 'cc.admin@example.com',
+          fullName: 'CreateCall Admin',
+          passwordHash: hashPassword('Pass#CC123'),
+          disabled: false,
+          isActive: true,
+        },
+      });
+      await prisma.branchGrant.create({ data: { userId: user.id, branchId: branch.id, roleId: role.id } });
+
+      await seedStageBPrototypeDefaults(prisma, { branchId: branch.id });
+
+      // Seed distinct SERVICE items and Spare Parts items in ErpnextItem + ChargeRate + PriceBook
+      await prisma.erpnextItem.createMany({
+        data: [
+          {
+            branchId: branch.id,
+            itemCode: 'SVC-001',
+            itemName: 'Preventive Maintenance Visit',
+            itemGroup: 'SERVICE',
+          },
+          {
+            branchId: branch.id,
+            itemCode: 'SVC-002',
+            itemName: 'Installation & Commissioning',
+            itemGroup: 'SERVICE',
+          },
+          {
+            branchId: branch.id,
+            itemCode: 'PRT-001',
+            itemName: 'Fuser Assembly Unit',
+            itemGroup: 'Spare Parts',
+            brand: 'Canon',
+          },
+        ],
+      });
+
+      await prisma.chargeRate.create({
+        data: {
+          branchId: branch.id,
+          lineType: 'service',
+          name: 'Diagnostic Inspection Fee',
+          unit: 'Visit',
+          rate: 750,
+          isActive: true,
+        },
+      });
+
+      const priceBook = await prisma.priceBook.create({
+        data: {
+          branchId: branch.id,
+          code: 'PB-STD',
+          name: 'Standard Service Price Book',
+          isDefault: true,
+          isActive: true,
+        },
+      });
+
+      const customer = await prisma.customer.create({
+        data: {
+          branchId: branch.id,
+          erpnextId: 'CUST-BHARAT-01',
+          name: 'Bharat School Lucknow',
+          defaultAddressText: '14 Gomti Nagar, Lucknow',
+        },
+      });
+      const contact = await prisma.contact.create({
+        data: {
+          branchId: branch.id,
+          customerId: customer.id,
+          name: 'Ramesh Verma',
+          phone: '9876543210',
+          email: 'ramesh@bharatschool.edu.in',
+        },
+      });
+      const site = await prisma.site.create({
+        data: {
+          branchId: branch.id,
+          customerId: customer.id,
+          siteCode: 'SITE-BSL-01',
+          siteName: 'Main Academic Block',
+          address: '14 Gomti Nagar',
+          city: 'Lucknow',
+          state: 'Uttar Pradesh',
+          zipCode: '226010',
+          zone: 'Lucknow',
+        },
+      });
+      const asset = await prisma.asset.create({
+        data: {
+          branchId: branch.id,
+          customerId: customer.id,
+          siteId: site.id,
+          assetCode: 'AST-PRN-101',
+          label: 'Canon IR-2625 MFP',
+          serialNumber: 'CN2625-9988',
+          warrantyExpiry: new Date(Date.now() + 60 * 86400_000).toISOString().slice(0, 10),
+        },
+      });
+      await prisma.contract.create({
+        data: {
+          branchId: branch.id,
+          customerId: customer.id,
+          kind: 'AMC',
+          title: 'AMC-2026-01',
+          companyName: 'Bharat School Lucknow',
+          startDate: new Date(Date.now() - 30 * 86400_000),
+          endDate: new Date(Date.now() + 335 * 86400_000),
+          status: 'Active',
+          createdAtUtc: new Date(),
+        },
+      });
+
+      const env = loadEnv({
+        NODE_ENV: 'test',
+        TZ: 'UTC',
+        DATABASE_URL: testDbUrl!,
+        HELPDESK_SESSION_SECRET: process.env.HELPDESK_SESSION_SECRET || 'z'.repeat(64),
+      });
+      const app = createApp({
+        env,
+        prisma,
+        logger: new StructuredLogger('error', line => console.error(line)),
+        attachmentsDir: attachDir,
+        distDir: resolve('dist/client'),
+      });
+
+      const agent = request(app);
+      const loginRes = await agent.post('/api/auth/login').send({
+        login: 'cc.admin@example.com',
+        password: 'Pass#CC123',
+      });
+      assert.equal(loginRes.status, 200);
+
+      const hdr = { Authorization: `Bearer ${loginRes.body.token}`, 'X-Branch-Id': branch.id.toString() };
+
+      // 1. Verify catalog separates SERVICE items + ChargeRates from Spare Parts
+      const catRes = await agent.get('/api/create-call/catalog').set(hdr);
+      assert.equal(catRes.status, 200);
+      const serviceCodes = catRes.body.services.map((s: { code: string }) => s.code);
+      const serviceNames = catRes.body.services.map((s: { name: string }) => s.name);
+      const partCodes = catRes.body.parts.map((p: { code: string }) => p.code);
+      assert.ok(serviceCodes.includes('SVC-001'), 'Catalog services must include ErpnextItem SERVICE');
+      assert.ok(serviceNames.includes('Diagnostic Inspection Fee'), 'Catalog services must include active ChargeRate');
+      assert.ok(!serviceCodes.includes('PRT-001'), 'Catalog services must NOT include Spare Parts');
+      assert.ok(partCodes.includes('PRT-001'), 'Catalog parts must include Spare Parts');
+      assert.ok(!partCodes.includes('SVC-001'), 'Catalog parts must NOT include SERVICE items');
+      assert.ok(catRes.body.priceBooks.some((pb: { code: string }) => pb.code === 'PB-STD'));
+
+      // 2. Verify customer-context loads customer contacts, sites, assets, contracts
+      const ctxRes = await agent.get(`/api/create-call/customer-context/${customer.id}`).set(hdr);
+      assert.equal(ctxRes.status, 200);
+      assert.equal(ctxRes.body.contacts.length, 1);
+      assert.equal(ctxRes.body.sites.length, 1);
+      assert.equal(ctxRes.body.assets.length, 1);
+      assert.equal(ctxRes.body.contracts.length, 1);
+
+      // 3. Verify server-side financial recalculation & negative validation
+      const badRes = await agent.post('/api/create-call/preview-totals').set(hdr).send({
+        lineItems: [{ lineKind: 'service', itemName: 'Bad', qty: -1, unitRate: 100, taxRate: 18, discountPct: 0 }],
+      });
+      assert.equal(badRes.status, 400);
+
+      const previewRes = await agent.post('/api/create-call/preview-totals').set(hdr).send({
+        lineItems: [
+          { lineKind: 'service', itemCode: 'SVC-001', itemName: 'Preventive Maintenance Visit', qty: 1, unitRate: 1500, taxRate: 18, discountPct: 0 },
+          { lineKind: 'part', itemCode: 'PRT-001', itemName: 'Fuser Assembly Unit', qty: 2, unitRate: 4200, taxRate: 18, discountPct: 10 },
+        ],
+        discountType: 'fixed',
+        discountValue: 500,
+        adjustmentAmount: -60,
+      });
+      assert.equal(previewRes.status, 200);
+      // 1500 + (2 * 4200 * 0.9 = 7560) => subtotal 9060; tax = 18% of 9060 = 1630.80; grand = 9060 + 1630.80 - 500 - 60 = 10130.80
+      assert.equal(previewRes.body.subtotalAmount, 9060);
+      assert.equal(previewRes.body.taxAmount, 1630.8);
+      assert.equal(previewRes.body.grandTotal, 10130.8);
+
+      // 4. API Draft -> Resume -> Create Call + Duplicate rejection
+      const draftRes = await agent.post('/api/create-call').set(hdr).send({
+        mode: 'draft',
+        summary: 'Draft API Call',
+        customerId: customer.id.toString(),
+        contactId: contact.id.toString(),
+        contactName: contact.name,
+        email: contact.email,
+        phone: contact.phone,
+        siteId: site.id.toString(),
+        assetIds: [asset.id.toString()],
+        priceBookId: priceBook.id.toString(),
+        lineItems: [
+          { lineKind: 'service', itemCode: 'SVC-001', itemName: 'Preventive Maintenance Visit', qty: 1, unitRate: 1500, taxRate: 18, discountPct: 0 },
+        ],
+        serviceTasks: [{ title: 'Clean optics', instructions: 'Use lint-free cloth', assetId: asset.id.toString() }],
+      });
+      assert.equal(draftRes.status, 200, `draftRes failed: ${JSON.stringify(draftRes.body)}`);
+      const draftLocalId = draftRes.body.ticket.localId;
+
+      const getDraft = await agent.get(`/api/create-call/draft/${draftLocalId}`).set(hdr);
+      assert.equal(getDraft.status, 200, `getDraft failed: ${JSON.stringify(getDraft.body)}`);
+      assert.equal(getDraft.body.ticket.lineItems.length, 1);
+      assert.equal(getDraft.body.ticket.serviceTasks.length, 1);
+
+      const createRes = await agent.post('/api/create-call').set(hdr).send({
+        mode: 'create',
+        draftLocalId,
+        summary: 'API Created Call with Service & Task',
+        priority: 'High',
+        callType: 'Service',
+        customerId: customer.id.toString(),
+        contactId: contact.id.toString(),
+        contactName: contact.name,
+        siteId: site.id.toString(),
+        assetIds: [asset.id.toString()],
+        categoryId: catRes.body.categories[0]?.id ?? null,
+        priceBookId: priceBook.id.toString(),
+        lineItems: [
+          { lineKind: 'service', itemCode: 'SVC-001', itemName: 'Preventive Maintenance Visit', qty: 1, unitRate: 1500, taxRate: 18, discountPct: 0 },
+        ],
+        serviceTasks: [{ title: 'Clean optics', instructions: 'Use lint-free cloth', assetId: asset.id.toString() }],
+        createServiceCall: true,
+      });
+      assert.equal(createRes.status, 201, `createRes failed: ${JSON.stringify(createRes.body)}`);
+      assert.ok(createRes.body.ticket.ticketNumber);
+      assert.ok(createRes.body.serviceCall?.callNo);
+
+      // Duplicate submission rejected
+      const dupRes = await agent.post('/api/create-call').set(hdr).send({
+        mode: 'create',
+        draftLocalId,
+        summary: 'Duplicate attempt',
+        customerId: customer.id.toString(),
+      });
+      assert.equal(dupRes.status, 409);
+
+      // 5. Real Browser Verification (Chromium + Firefox + WebKit + Responsive + Screenshots)
+      server = await new Promise<import('node:http').Server>(res => {
+        const s = app.listen(0, '127.0.0.1', () => res(s));
+      });
+      const port = (server.address() as { port: number }).port;
+      const baseUrl = `http://127.0.0.1:${port}`;
+
+      const chromePath = [
+        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+        'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      ].find(p => existsSync(p));
+
+      const browserTypes = [
+        { name: 'chromium', type: chromium },
+        { name: 'firefox', type: firefox },
+        { name: 'webkit', type: webkit },
+      ];
+
+      for (const b of browserTypes) {
+        let browser: import('@playwright/test').Browser | null = null;
+        try {
+          browser = await b.type.launch({
+            ...(b.name === 'chromium' && chromePath ? { executablePath: chromePath } : {}),
+            headless: true,
+          });
+          const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+          const page = await context.newPage();
+          const pageErrors: string[] = [];
+          const serverErrors: string[] = [];
+          page.on('pageerror', err => pageErrors.push(err.message));
+          page.on('response', r => {
+            if (r.status() >= 500) serverErrors.push(`${r.status()} ${r.url()}`);
+          });
+
+          await page.goto(baseUrl, { waitUntil: 'networkidle' });
+          await page.fill('#login-username', 'cc.admin@example.com');
+          await page.fill('#login-password', 'Pass#CC123');
+          await page.click('button[type="submit"]');
+          await page.waitForSelector('h1:has-text("Create Call")');
+          await page.waitForSelector('select[aria-label="Quick Add Service"] option:has-text("Preventive Maintenance Visit")', { state: 'attached' });
+
+          if (b.name === 'chromium') {
+            await page.screenshot({ path: join(shotDir, '01-full-form-desktop.png'), fullPage: false });
+
+            // Service dropdown
+            await page.locator('select[aria-label="Quick Add Service"]').scrollIntoViewIfNeeded();
+            await page.screenshot({ path: join(shotDir, '02-service-dropdown.png') });
+
+            // Customer, contact, asset
+            const custOpt = await page.locator('#cc-company option:has-text("Bharat School Lucknow")').getAttribute('value');
+            await page.selectOption('#cc-company', custOpt!);
+            await page.waitForSelector('#cc-contact option:has-text("Ramesh Verma")', { state: 'attached' });
+            const contactOpt = await page.locator('#cc-contact option:has-text("Ramesh Verma")').getAttribute('value');
+            await page.selectOption('#cc-contact', contactOpt!);
+            await page.locator('#cc-company').scrollIntoViewIfNeeded();
+            await page.screenshot({ path: join(shotDir, '03-customer-contact-asset.png') });
+
+            // Diagnostics Hindi/Hinglish
+            await page.fill('#cc-summary', 'Fuser overheating & print smudge');
+            await page.fill('#cc-problem', 'प्रिंटर में पेपर जाम और धुंधला प्रिंट आ रहा है');
+            await page.click('button:has-text("Generate Questions")');
+            await page.waitForSelector('input[value*="Printer"]');
+            await page.locator('#cc-problem').scrollIntoViewIfNeeded();
+            await page.screenshot({ path: join(shotDir, '06-diagnostics-hindi.png') });
+
+            // Add Service & Part line items
+            const svcOpt = await page.locator('select[aria-label="Quick Add Service"] option:has-text("Preventive Maintenance Visit")').getAttribute('value');
+            await page.selectOption('select[aria-label="Quick Add Service"]', svcOpt!);
+            const partOpt = await page.locator('select[aria-label="Quick Add Part"] option:has-text("Fuser Assembly Unit")').getAttribute('value');
+            await page.selectOption('select[aria-label="Quick Add Part"]', partOpt!);
+            await page.locator('select[aria-label="Quick Add Service"]').scrollIntoViewIfNeeded();
+            await page.screenshot({ path: join(shotDir, '04-services-parts.png') });
+            await page.locator('text=Grand Total').scrollIntoViewIfNeeded();
+            await page.screenshot({ path: join(shotDir, '05-financial-summary.png') });
+
+            // Save Draft & screenshot
+            await page.click('button:has-text("Save Draft")');
+            await page.waitForSelector('text=Draft saved (');
+            await page.screenshot({ path: join(shotDir, '07-saved-draft.png') });
+
+            // Submit Create Call & screenshot
+            await page.click('#cc-submit-btn');
+            await page.waitForSelector('text=Call Created:');
+            await page.screenshot({ path: join(shotDir, '08-created-call.png') });
+          }
+
+          // Responsive width checks on all widths
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 844 });
+            await page.waitForTimeout(100);
+            const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+            assert.equal(overflow, false, `${b.name} horizontal overflow at width ${width}`);
+            if (b.name === 'chromium' && width === 390) {
+              await page.screenshot({ path: join(shotDir, '09-mobile-390.png'), fullPage: false });
+            }
+          }
+
+          assert.deepEqual(pageErrors, [], `${b.name} page errors: ${pageErrors.join('; ')}`);
+          assert.deepEqual(serverErrors, [], `${b.name} server 5xx errors: ${serverErrors.join('; ')}`);
+          await context.close();
+        } finally {
+          if (browser) await browser.close();
+        }
+      }
+    } finally {
+      if (server) await new Promise<void>(res => server!.close(() => res()));
+      rmSync(attachDir, { recursive: true, force: true });
+      await prisma.$disconnect();
+    }
+  },
+);

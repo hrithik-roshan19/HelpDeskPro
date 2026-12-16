@@ -120,7 +120,7 @@ test(
             },
           });
         }
-      });
+      }, { timeout: 25000 });
 
       const workOrders = Array.from({ length: 250 }, (_, idx) => ({
         record_id: `990${idx + 1}`,

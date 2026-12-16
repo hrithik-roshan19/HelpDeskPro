@@ -107,7 +107,7 @@ test(
     await page.fill('#login-username', 'admin.e2e@example.com');
     await page.fill('#login-password', 'Pass#E2E123');
     await page.click('button[type="submit"]');
-    await page.waitForSelector('text=Register New Call');
+    await page.waitForSelector('h1:has-text("Create Call")');
 
     await page.click('button:has-text("Refresh Master Data")');
     await page.waitForSelector('option:has-text("Bharat School Lucknow")', { state: 'attached' });
@@ -119,29 +119,32 @@ test(
 
     // 2. Hindi/Hinglish diagnostics + Draft save + Completion without duplicate
     await page.click('[data-nav="new-call"]');
-    const bharatVal = await page.locator('#nc-company option:has-text("Bharat School Lucknow")').getAttribute('value');
-    await page.selectOption('#nc-company', bharatVal!);
-    await page.waitForSelector('text=Service address:');
-    await page.fill('#diagnostic-problem', 'प्रिंटर से प्रिंट नहीं निकल रहा');
+    const bharatVal = await page.locator('#cc-company option:has-text("Bharat School Lucknow")').getAttribute('value');
+    await page.selectOption('#cc-company', bharatVal!);
+    await page.fill('#cc-summary', 'Printer not printing');
+    await page.fill('#cc-problem', 'प्रिंटर से प्रिंट नहीं निकल रहा');
     await page.click('button:has-text("Generate Questions")');
-    await page.waitForSelector('text=Detected Printer issue');
+    await page.waitForSelector('input[value*="Printer"]');
 
-    await page.click('button:has-text("Save Draft")');
-    await page.waitForSelector('text=Saved draft ');
+    const [draftResp] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/create-call') && r.request().method() === 'POST'),
+      page.click('button:has-text("Save Draft")'),
+    ]);
+    assert.equal(draftResp.status(), 200, `Draft failed: ${await draftResp.text()}`);
+    await page.waitForSelector('text=Draft saved (');
 
     await page.click('[data-nav="all-tickets"]');
-    await page.waitForSelector('text=Bharat School Lucknow');
+    await page.waitForSelector('table >> text=Bharat School Lucknow');
     await page.click('button:has-text("Resume")');
-    await page.waitForSelector('#nc-service');
-    await page.selectOption('#nc-service', { label: 'Printer Onsite Support' });
+    await page.waitForSelector('text=Loaded draft');
     const [submitResp] = await Promise.all([
-      page.waitForResponse(r => r.url().includes('/submit_ticket.php')),
-      page.click('button:has-text("Create Ticket & Push to FSM")'),
+      page.waitForResponse(r => r.url().includes('/api/create-call') && r.request().method() === 'POST'),
+      page.click('#cc-submit-btn'),
     ]);
     const submitJson = await submitResp.json();
-    assert.equal(submitResp.status(), 200, `Expected 200 on submit_ticket.php, got ${submitResp.status()}: ${JSON.stringify(submitJson)}`);
-    assert.equal(submitJson.zoho?.synced, true, `Expected native synced=true, got: ${JSON.stringify(submitJson)}`);
-    await page.waitForSelector('text=Created ');
+    assert.equal(submitResp.status(), 201, `Expected 201 on /api/create-call, got ${submitResp.status()}: ${JSON.stringify(submitJson)}`);
+    assert.ok(submitJson.ticket?.ticketNumber, `Expected ticketNumber, got: ${JSON.stringify(submitJson)}`);
+    await page.waitForSelector('text=Call Created:');
 
     // 3. Call Planner + Show/Hide persistence + Convert to Call
     await page.click('[data-nav="planner"]');

@@ -30,6 +30,7 @@
     "test:maps": "node --test tests/mapsTracking.pg.test.ts",
     "test:upstreamLatest": "node --test tests/upstreamParityLatest.pg.test.ts",
     "test:finalQa": "node --test tests/finalQaVerification.pg.test.ts",
+    "test:createCall": "node --test tests/createCallRedesign.pg.test.ts",
     "test:auth": "node --test tests/devAuth.pg.test.ts",
     "seed:dev": "node src/server/seed/devSeed.ts",
     "test:api": "node --test tests/api.pg.test.ts",

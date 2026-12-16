@@ -192,6 +192,28 @@ model Ticket {
   slaSnapshot           Json?                @map("sla_snapshot")
   closedBy              BigInt?              @map("closed_by")
   cancellationReason    String?              @map("cancellation_reason") @db.Text
+  callType              String?              @map("call_type") @db.VarChar(32)
+  dueDate               DateTime?            @map("due_date") @db.Date
+  placeOfSupply         String?              @map("place_of_supply") @db.VarChar(64)
+  billingAddressText    String?              @map("billing_address_text") @db.Text
+  mobile                String?              @db.VarChar(32)
+  preferredDate1        DateTime?            @map("preferred_date_1") @db.Date
+  preferredDate2        DateTime?            @map("preferred_date_2") @db.Date
+  preferredTime         String?              @map("preferred_time") @db.VarChar(32)
+  preferenceNote        String?              @map("preference_note") @db.Text
+  whatsappCustomer      Boolean              @default(false) @map("whatsapp_customer")
+  whatsappFeedback      Boolean              @default(false) @map("whatsapp_feedback")
+  additionalNotes       String?              @map("additional_notes") @db.Text
+  priceBookId           BigInt?              @map("price_book_id")
+  subtotalAmount        Decimal?             @map("subtotal_amount") @db.Decimal(12, 2)
+  taxAmount             Decimal?             @map("tax_amount") @db.Decimal(12, 2)
+  discountType          String?              @map("discount_type") @db.VarChar(16)
+  discountValue         Decimal?             @map("discount_value") @db.Decimal(12, 2)
+  discountAmount        Decimal?             @map("discount_amount") @db.Decimal(12, 2)
+  adjustmentAmount      Decimal?             @map("adjustment_amount") @db.Decimal(12, 2)
+  grandTotal            Decimal?             @map("grand_total") @db.Decimal(12, 2)
+  lineItems             TicketLineItem[]
+  serviceTasks          TicketServiceTask[]
 
   @@unique([branchId, id])
   @@unique([branchId, localId])
@@ -1664,4 +1686,57 @@ model EmailTemplate {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([branchId, createdBy])
+}
+
+model PriceBook {
+  id        BigInt   @id @default(autoincrement())
+  branchId  BigInt   @map("branch_id")
+  code      String   @db.VarChar(40)
+  name      String   @db.VarChar(120)
+  currency  String   @default("INR") @db.VarChar(8)
+  isDefault Boolean  @default(false) @map("is_default")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([branchId, code])
+  @@index([branchId, isActive])
+}
+
+model TicketLineItem {
+  id           BigInt   @id @default(autoincrement())
+  branchId     BigInt   @map("branch_id")
+  ticketId     BigInt   @map("ticket_id")
+  ticket       Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  lineKind     String   @map("line_kind") @db.VarChar(16)
+  itemCode     String   @default("") @map("item_code") @db.VarChar(80)
+  itemName     String   @map("item_name") @db.VarChar(200)
+  description  String   @default("") @db.Text
+  unit         String   @default("Nos") @db.VarChar(32)
+  qty          Decimal  @default(1) @db.Decimal(10, 2)
+  unitRate     Decimal  @default(0) @map("unit_rate") @db.Decimal(12, 2)
+  taxRate      Decimal  @default(18) @map("tax_rate") @db.Decimal(5, 2)
+  discountPct  Decimal  @default(0) @map("discount_pct") @db.Decimal(5, 2)
+  lineSubtotal Decimal  @default(0) @map("line_subtotal") @db.Decimal(12, 2)
+  lineTax      Decimal  @default(0) @map("line_tax") @db.Decimal(12, 2)
+  lineTotal    Decimal  @default(0) @map("line_total") @db.Decimal(12, 2)
+  sortOrder    Int      @default(0) @map("sort_order")
+
+  @@index([branchId, ticketId])
+}
+
+model TicketServiceTask {
+  id           BigInt   @id @default(autoincrement())
+  branchId     BigInt   @map("branch_id")
+  ticketId     BigInt   @map("ticket_id")
+  ticket       Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  title        String   @db.VarChar(200)
+  instructions String   @default("") @db.Text
+  assetId      BigInt?  @map("asset_id")
+  serviceRef   String   @default("") @map("service_ref") @db.VarChar(120)
+  sortOrder    Int      @default(0) @map("sort_order")
+  status       String   @default("Pending") @db.VarChar(24)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([branchId, ticketId])
 }

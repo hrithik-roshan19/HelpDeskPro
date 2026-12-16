@@ -1,26 +1,99 @@
-import { RequiredIndicator } from '../components/ui/Primitives.tsx';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, apiDownloadBlob, apiFetch, todayIstDate } from '../lib/api.ts';
+import { ChevronDown, ChevronUp, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { Badge, Field, FormLabel, formatInr } from '../components/ui/Primitives.tsx';
+import { ApiError, apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import {
   DIAGNOSTIC_TEMPLATES,
-  buildAutoSummary,
-  diagnosticQuestionsFor,
+  detectDiagnosticIssue,
   generateDiagnosticSet,
-  reconcileDiagnosticQuestions,
+  type DiagnosticItem,
 } from '../lib/diagnostics.ts';
 import type {
   AgentRow,
-  AmcContract,
-  ChargeLine,
   FsmDataResponse,
   TicketAttachment,
   TicketEntry,
 } from '../lib/types.ts';
 
-function newBatchId(): string {
+type CatalogServiceItem = {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  unit: string;
+  rate: number;
+  taxRate: number;
+  source: 'rate_card' | 'erpnext_service';
+};
+
+type CatalogPartItem = {
+  id: string;
+  code: string;
+  name: string;
+  itemGroup: string;
+  brand: string;
+  unit: string;
+  rate: number;
+  taxRate: number;
+};
+
+type CatalogResponse = {
+  services: CatalogServiceItem[];
+  parts: CatalogPartItem[];
+  priceBooks: Array<{ id: string; code: string; name: string; currency: string; isDefault: boolean }>;
+  categories: Array<{ id: string; name: string; parentId: string | null; estHours: string | null }>;
+  chargeTypes: string[];
+  ticketSources: string[];
+  defaultTaxRate: number;
+  indianStates: string[];
+  flags: { whatsappEnabled: boolean; whatsappMode: string };
+};
+
+type CustomerContextResponse = {
+  customer: { id: string; name: string; defaultAddressText: string | null; gstin: string | null };
+  contacts: Array<{ id: string; name: string; phone: string; whatsapp: string | null; email?: string | null; designation: string | null; isPrimary: boolean }>;
+  sites: Array<{ id: string; siteCode: string; siteName: string; address: string; city: string; state: string; zipCode: string; zone: string }>;
+  assets: Array<{ id: string; assetCode: string; label: string; category: string; siteId: string; serialNumber: string | null; warrantyEnd: string | null; warrantyStatus: string | null }>;
+  contracts: Array<{ id: string; contractCode: string; kind: string; title: string | null; startDate: string; endDate: string; status: string | null }>;
+};
+
+type EditableLine = {
+  key: string;
+  lineKind: 'service' | 'part';
+  itemCode: string;
+  itemName: string;
+  description: string;
+  unit: string;
+  qty: number;
+  unitRate: number;
+  taxRate: number;
+  discountPct: number;
+};
+
+type EditableTask = {
+  key: string;
+  title: string;
+  instructions: string;
+  assetId: string;
+  serviceRef: string;
+};
+
+function makeBatchId(): string {
   return `batch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function calcLine(line: EditableLine) {
+  const grossPaise = Math.round(Math.max(0, line.qty) * Math.max(0, line.unitRate) * 100);
+  const discPaise = Math.round((grossPaise * Math.min(100, Math.max(0, line.discountPct))) / 100);
+  const subPaise = Math.max(0, grossPaise - discPaise);
+  const taxPaise = Math.round((subPaise * Math.min(50, Math.max(0, line.taxRate))) / 100);
+  return {
+    subtotal: subPaise / 100,
+    tax: taxPaise / 100,
+    total: (subPaise + taxPaise) / 100,
+  };
 }
 
 export function NewCallView(props: {
@@ -28,40 +101,103 @@ export function NewCallView(props: {
   onClearResume: () => void;
   onTicketSaved: (localId: string) => void;
 }) {
-  const { branchId, reqCtx, notify } = useAuth();
+  const { branchId, reqCtx, can, notify } = useAuth();
   const qc = useQueryClient();
 
-  const [existingLocalId, setExistingLocalId] = useState<string>('');
-  const [ticketBadge, setTicketBadge] = useState<string>('NEW CALL');
-  const [batchId, setBatchId] = useState<string>(() => newBatchId());
-  const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
+  // ── Section 1: Call Summary ──
+  const [draftLocalId, setDraftLocalId] = useState<string | null>(null);
+  const [summary, setSummary] = useState('');
+  const [priority, setPriority] = useState<'Low' | 'Medium' | 'High' | 'Critical'>('Medium');
+  const [callType, setCallType] = useState('Service');
+  const [dueDate, setDueDate] = useState('');
+  const [source, setSource] = useState('Phone');
+  const [createServiceCall, setCreateServiceCall] = useState(true);
 
-  const [companyId, setCompanyId] = useState('');
-  const [companyName, setCompanyName] = useState('');
+  // ── Section 2: Contact Details ──
+  const [companySearch, setCompanySearch] = useState('');
+  const [customerId, setCustomerId] = useState('');
+  const [contactSearch, setContactSearch] = useState('');
   const [contactId, setContactId] = useState('');
   const [contactName, setContactName] = useState('');
-  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [serviceId, setServiceId] = useState('');
-  const [serviceName, setServiceName] = useState('');
-  const [territoryId, setTerritoryId] = useState('');
-  const [amcId, setAmcId] = useState('');
-  const [agent, setAgent] = useState('');
-  const [priority, setPriority] = useState<'Low' | 'Medium' | 'High' | 'Critical'>('Medium');
-  const [scheduledDate, setScheduledDate] = useState('');
+  const [phone, setPhone] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [assignedAgentId, setAssignedAgentId] = useState('');
+  const [agentName, setAgentName] = useState('');
 
-  const [problemDesc, setProblemDesc] = useState('');
-  const [diagType, setDiagType] = useState('');
-  const [diagHint, setDiagHint] = useState('');
-  const [diagQuestions, setDiagQuestions] = useState<Array<{ q: string; a: string; custom: boolean }>>([]);
-  const [summary, setSummary] = useState('');
-  const [manualSummary, setManualSummary] = useState(false);
+  // ── Section 3: Asset & Coverage ──
+  const [siteId, setSiteId] = useState('');
+  const [assetIds, setAssetIds] = useState<string[]>([]);
+  const [categoryId, setCategoryId] = useState('');
+  const [coverageOverride, setCoverageOverride] = useState('');
+  const [coverageOverrideReason, setCoverageOverrideReason] = useState('');
+  const [chargeType, setChargeType] = useState('Visit charge');
+  const [showQuickSite, setShowQuickSite] = useState(false);
+  const [qsName, setQsName] = useState('');
+  const [qsAddress, setQsAddress] = useState('');
+  const [qsCity, setQsCity] = useState('');
+  const [qsState, setQsState] = useState('Uttarakhand');
+  const [qsPin, setQsPin] = useState('');
+  const [qsZone, setQsZone] = useState('Dehradun');
 
-  const [charges, setCharges] = useState<ChargeLine[]>([]);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [lastSaveNotice, setLastSaveNotice] = useState<string | null>(null);
-  const [refreshingFsm, setRefreshingFsm] = useState(false);
+  // ── Section 4: Address ──
+  const [territoryName, setTerritoryName] = useState('');
+  const [serviceAddressText, setServiceAddressText] = useState('');
+  const [billingAddressText, setBillingAddressText] = useState('');
+  const [placeOfSupply, setPlaceOfSupply] = useState('Uttarakhand');
+
+  // ── Section 5: Customer Preference ──
+  const [preferredDate1, setPreferredDate1] = useState('');
+  const [preferredDate2, setPreferredDate2] = useState('');
+  const [preferredTime, setPreferredTime] = useState('');
+  const [preferenceNote, setPreferenceNote] = useState('');
+
+  // ── Section 6: Diagnostics ──
+  const [diagOpen, setDiagOpen] = useState(true);
+  const [description, setDescription] = useState('');
+  const [device, setDevice] = useState('');
+  const [questions, setQuestions] = useState<DiagnosticItem[]>(
+    (DIAGNOSTIC_TEMPLATES.Printer ?? []).map((q, idx) => ({ n: idx + 1, q, a: '' })),
+  );
+  const [customQ, setCustomQ] = useState('');
+
+  // ── Section 7: Notifications ──
+  const [whatsappCustomer, setWhatsappCustomer] = useState(false);
+  const [whatsappFeedback, setWhatsappFeedback] = useState(false);
+
+  // ── Section 8, 9, 10: Services, Parts, Financial Summary ──
+  const [priceBookId, setPriceBookId] = useState('');
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [partSearch, setPartSearch] = useState('');
+  const [serviceLines, setServiceLines] = useState<EditableLine[]>([]);
+  const [partLines, setPartLines] = useState<EditableLine[]>([]);
+  const [discountType, setDiscountType] = useState<'percent' | 'fixed'>('percent');
+  const [discountValue, setDiscountValue] = useState('0');
+  const [adjustmentAmount, setAdjustmentAmount] = useState('0');
+
+  // ── Section 11: Service Tasks ──
+  const [serviceTasks, setServiceTasks] = useState<EditableTask[]>([]);
+
+  // ── Section 12: Notes & Attachments ──
+  const [additionalNotes, setAdditionalNotes] = useState('');
+  const [batchId, setBatchId] = useState(makeBatchId);
+  const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [dragOver, setDragOver] = useState(false);
+
+  // ── Submission & Feedback ──
+  const [submitting, setSubmitting] = useState<'draft' | 'create' | null>(null);
+  const [refreshingMaster, setRefreshingMaster] = useState(false);
+  const [createdBanner, setCreatedBanner] = useState<{ ticketNo: string; callNo?: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // ── Queries ──
+  const catalogQuery = useQuery({
+    queryKey: [branchId, 'create-call-catalog'],
+    queryFn: () => apiFetch<CatalogResponse>(reqCtx, '/api/create-call/catalog'),
+    enabled: Boolean(branchId),
+  });
 
   const fsmQuery = useQuery({
     queryKey: [branchId, 'fsm-data'],
@@ -75,942 +211,1464 @@ export function NewCallView(props: {
     enabled: Boolean(branchId),
   });
 
-  const recentQuery = useQuery({
-    queryKey: [branchId, 'recent-tickets'],
-    queryFn: () => apiFetch<TicketEntry[]>(reqCtx, '/tickets.json'),
-    enabled: Boolean(branchId),
+  const customerCtxQuery = useQuery({
+    queryKey: [branchId, 'create-call-customer-ctx', customerId],
+    queryFn: () => apiFetch<CustomerContextResponse>(reqCtx, `/api/create-call/customer-context/${customerId}`),
+    enabled: Boolean(branchId && customerId),
   });
 
-  const amcForCompanyQuery = useQuery({
-    queryKey: [branchId, 'amc', companyId],
-    queryFn: () =>
-      apiFetch<{ amc: AmcContract[] }>(reqCtx, `/amc.json?company_id=${encodeURIComponent(companyId)}`),
-    enabled: Boolean(branchId && companyId),
-  });
-
-  const duplicateQuery = useQuery({
-    queryKey: [branchId, 'duplicate-check', companyId, summary.slice(0, 60)],
-    queryFn: () =>
-      apiFetch<{
-        open: Array<{ local_id: string; ticket_no: string; summary: string; status: string }>;
-        recent: Array<{ local_id: string; ticket_no: string; summary: string }>;
-      }>(
-        reqCtx,
-        `/duplicate-check.json?company_id=${encodeURIComponent(companyId)}&summary=${encodeURIComponent(summary.slice(0, 120))}`,
-      ),
-    enabled: Boolean(branchId && companyId),
-  });
-
+  const catalog = catalogQuery.data;
   const fsm = fsmQuery.data;
-  const selectedCompany = useMemo(
-    () => fsm?.companies.find(c => c.id === companyId) ?? null,
-    [fsm, companyId],
-  );
-  const companyContacts = useMemo(
-    () => (fsm?.contacts ?? []).filter(c => !companyId || c.company_id === companyId),
-    [fsm, companyId],
-  );
-  const activeAmcs = useMemo(
-    () => (amcForCompanyQuery.data?.amc ?? []).filter(a => a.status === 'active' || a.status === 'expiring_soon'),
-    [amcForCompanyQuery.data],
-  );
+  const custCtx = customerCtxQuery.data;
 
-  const loadEntryIntoForm = (entry: TicketEntry) => {
-    setExistingLocalId(entry.local_id);
-    setTicketBadge(entry.ticket.ticket_id || entry.local_id);
-    if (entry.batch_id) setBatchId(entry.batch_id);
-    setCompanyId(entry.company_id || '');
-    setCompanyName(entry.ticket.company || '');
-    setContactId(entry.contact_id || '');
-    setContactName(entry.ticket.full_name || '');
-    setPhone(entry.ticket.phone || '');
-    setEmail(entry.ticket.email || '');
-    setServiceName(entry.ticket.service || '');
-    setAgent(entry.ticket.assigned_agent || '');
-    const p = entry.ticket.priority;
-    if (p === 'Low' || p === 'Medium' || p === 'High' || p === 'Critical') {
-      setPriority(p);
-    }
-    setAmcId(entry.amc_id || '');
-    setSummary(entry.ticket.summary || '');
-    setManualSummary(Boolean(entry.ticket.summary));
-    if (entry.ticket.diagnostics) {
-      try {
-        const parsed = JSON.parse(entry.ticket.diagnostics) as Array<{
-          q?: string;
-          a?: string;
-          equipment_type?: string;
-          reported_problem?: string;
-          kind?: string;
-        }>;
-        if (Array.isArray(parsed)) {
-          const rp = parsed.find(i => i.reported_problem)?.reported_problem ?? '';
-          const eq = parsed.find(i => i.equipment_type)?.equipment_type ?? '';
-          setProblemDesc(rp);
-          setDiagType(eq);
-          setDiagQuestions(
-            parsed
-              .filter(i => i.kind !== 'problem_description' && (i.q || i.a))
-              .map(i => ({ q: i.q ?? '', a: i.a ?? '', custom: true })),
-          );
-        }
-      } catch {
-        // Ignore non-JSON legacy notes
-      }
-    }
-    apiFetch<{ success: boolean; ticket?: { attachments?: TicketAttachment[] } }>(
-      reqCtx,
-      `/ticket-detail.json?id=${encodeURIComponent(entry.local_id)}`,
-    )
-      .then(d => {
-        if (d.ticket?.attachments) setAttachments(d.ticket.attachments);
-      })
-      .catch(() => {});
-  };
-
+  // Set default priceBookId & chargeType when catalog loads
   useEffect(() => {
-    if (props.resumeTicket) loadEntryIntoForm(props.resumeTicket);
+    if (catalog?.priceBooks.length && !priceBookId) {
+      const def = catalog.priceBooks.find(p => p.isDefault) ?? catalog.priceBooks[0]!;
+      setPriceBookId(def.id);
+    }
+    if (catalog?.chargeTypes.length && !catalog.chargeTypes.includes(chargeType)) {
+      setChargeType(catalog.chargeTypes[0]!);
+    }
+  }, [catalog, priceBookId, chargeType]);
+
+  // Resume Draft if provided
+  useEffect(() => {
+    if (!props.resumeTicket) return;
+    const t = props.resumeTicket;
+    setDraftLocalId(t.local_id);
+    apiFetch<{ ticket: Record<string, unknown> }>(reqCtx, `/api/create-call/draft/${encodeURIComponent(t.local_id)}`)
+      .then(res => {
+        const tk = res.ticket as Record<string, unknown>;
+        setSummary(String(tk.summary ?? ''));
+        setCallType(String(tk.callType ?? 'Service'));
+        if (tk.customerId) setCustomerId(String(tk.customerId));
+        if (tk.contactId) setContactId(String(tk.contactId));
+        setContactName(String(tk.contactName ?? ''));
+        setEmail(String(tk.email ?? ''));
+        setPhone(String(tk.phone ?? ''));
+        setMobile(String(tk.mobile ?? ''));
+        if (tk.serviceSiteId) setSiteId(String(tk.serviceSiteId));
+        if (tk.categoryId) setCategoryId(String(tk.categoryId));
+        setDescription(String(tk.description ?? ''));
+        setAdditionalNotes(String(tk.additionalNotes ?? ''));
+        const items = (tk.lineItems as Array<Record<string, unknown>> | undefined) ?? [];
+        setServiceLines(
+          items
+            .filter(i => i.lineKind === 'service')
+            .map((i, idx) => ({
+              key: `svc-res-${idx}`,
+              lineKind: 'service',
+              itemCode: String(i.itemCode ?? ''),
+              itemName: String(i.itemName ?? ''),
+              description: String(i.description ?? ''),
+              unit: String(i.unit ?? 'Visit'),
+              qty: Number(i.qty ?? 1),
+              unitRate: Number(i.unitRate ?? 0),
+              taxRate: Number(i.taxRate ?? 18),
+              discountPct: Number(i.discountPct ?? 0),
+            })),
+        );
+        setPartLines(
+          items
+            .filter(i => i.lineKind === 'part')
+            .map((i, idx) => ({
+              key: `part-res-${idx}`,
+              lineKind: 'part',
+              itemCode: String(i.itemCode ?? ''),
+              itemName: String(i.itemName ?? ''),
+              description: String(i.description ?? ''),
+              unit: String(i.unit ?? 'Nos'),
+              qty: Number(i.qty ?? 1),
+              unitRate: Number(i.unitRate ?? 0),
+              taxRate: Number(i.taxRate ?? 18),
+              discountPct: Number(i.discountPct ?? 0),
+            })),
+        );
+        const tasks = (tk.serviceTasks as Array<Record<string, unknown>> | undefined) ?? [];
+        setServiceTasks(
+          tasks.map((st, idx) => ({
+            key: `task-res-${idx}`,
+            title: String(st.title ?? ''),
+            instructions: String(st.instructions ?? ''),
+            assetId: st.assetId ? String(st.assetId) : '',
+            serviceRef: String(st.serviceRef ?? ''),
+          })),
+        );
+        setAttachments((tk.attachments as TicketAttachment[] | undefined) ?? []);
+        notify(`Loaded draft ${t.local_id}`, 'ok');
+      })
+      .catch(() => {
+        setSummary(t.ticket?.summary ?? '');
+        setDescription(t.ticket?.description ?? '');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.resumeTicket]);
 
-  useEffect(() => {
-    if (manualSummary) return;
-    const auto = buildAutoSummary({
-      problemDescription: problemDesc,
-      equipmentType: diagType,
-      questions: diagQuestions,
-    });
-    if (auto) setSummary(auto);
-  }, [problemDesc, diagType, diagQuestions, manualSummary]);
+  // Filtered Companies & Contacts
+  const filteredCompanies = useMemo(() => {
+    const all = fsm?.companies ?? [];
+    const q = companySearch.trim().toLowerCase();
+    if (!q) return all.slice(0, 100);
+    return all.filter(c => c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)).slice(0, 100);
+  }, [fsm?.companies, companySearch]);
 
-  const resetForm = () => {
-    props.onClearResume();
-    setExistingLocalId('');
-    setTicketBadge('NEW CALL');
-    setBatchId(newBatchId());
-    setAttachments([]);
-    setCompanyId('');
-    setCompanyName('');
+  const filteredContacts = useMemo(() => {
+    const all = custCtx?.contacts ?? [];
+    const q = contactSearch.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(c => c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q));
+  }, [custCtx?.contacts, contactSearch]);
+
+  const filteredAssets = useMemo(() => {
+    const all = custCtx?.assets ?? [];
+    if (!siteId) return all;
+    return all.filter(a => a.siteId === siteId);
+  }, [custCtx?.assets, siteId]);
+
+  const filteredServices = useMemo(() => {
+    const all = catalog?.services ?? [];
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(s => s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q));
+  }, [catalog?.services, serviceSearch]);
+
+  const filteredParts = useMemo(() => {
+    const all = catalog?.parts ?? [];
+    const q = partSearch.trim().toLowerCase();
+    if (!q) return all.slice(0, 120);
+    return all.filter(p => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.itemGroup.toLowerCase().includes(q)).slice(0, 120);
+  }, [catalog?.parts, partSearch]);
+
+  // Auto-determined coverage preview from customer assets/AMCs
+  const autoCoverage = useMemo(() => {
+    const now = Date.now();
+    const selectedAssets = (custCtx?.assets ?? []).filter(a => assetIds.includes(a.id));
+    const hasValidWarranty = selectedAssets.some(a => a.warrantyEnd && new Date(a.warrantyEnd).getTime() >= now);
+    if (hasValidWarranty) return 'Warranty';
+    const hasActiveAmc = (custCtx?.contracts ?? []).some(
+      c => (c.status === 'Active' || new Date(c.endDate).getTime() >= now),
+    );
+    if (hasActiveAmc) return 'AMC';
+    return 'Chargeable';
+  }, [custCtx?.assets, custCtx?.contracts, assetIds]);
+
+  const effectiveCoverage = coverageOverride || autoCoverage;
+
+  // Live Financial Summary Calculation (mirrors server paise arithmetic)
+  const financials = useMemo(() => {
+    const allLines = [...serviceLines, ...partLines];
+    let subPaise = 0;
+    let taxPaise = 0;
+    for (const l of allLines) {
+      const c = calcLine(l);
+      subPaise += Math.round(c.subtotal * 100);
+      taxPaise += Math.round(c.tax * 100);
+    }
+    const dVal = Math.max(0, Number(discountValue) || 0);
+    const discPaise =
+      discountType === 'percent'
+        ? Math.round((subPaise * Math.min(100, dVal)) / 100)
+        : Math.min(subPaise, Math.round(dVal * 100));
+    const adjPaise = Math.round((Number(adjustmentAmount) || 0) * 100);
+    const grandPaise = Math.max(0, subPaise + taxPaise - discPaise + adjPaise);
+    return {
+      subtotal: subPaise / 100,
+      tax: taxPaise / 100,
+      discount: discPaise / 100,
+      adjustment: adjPaise / 100,
+      grandTotal: grandPaise / 100,
+    };
+  }, [serviceLines, partLines, discountType, discountValue, adjustmentAmount]);
+
+  // ── Handlers ──
+  const handleRefreshMasterData = async () => {
+    setRefreshingMaster(true);
+    try {
+      const [freshFsm] = await Promise.all([
+        apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json?refresh=1'),
+        catalogQuery.refetch(),
+      ]);
+      qc.setQueryData([branchId, 'fsm-data'], freshFsm);
+      notify(`Master data refreshed (${freshFsm.companies.length} companies, ${freshFsm.services.length} services)`, 'ok');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Master data refresh failed', 'err');
+    } finally {
+      setRefreshingMaster(false);
+    }
+  };
+
+  const handleSelectCompany = (id: string) => {
+    setCustomerId(id);
     setContactId('');
     setContactName('');
-    setPhone('');
     setEmail('');
-    setServiceId('');
-    setServiceName('');
-    setTerritoryId('');
-    setAmcId('');
-    setAgent('');
-    setPriority('Medium');
-    setScheduledDate('');
-    setProblemDesc('');
-    setDiagType('');
-    setDiagHint('');
-    setDiagQuestions([]);
-    setSummary('');
-    setManualSummary(false);
-    setCharges([]);
-    setFormError(null);
-  };
-
-  const handleRefreshFsm = async () => {
-    setRefreshingFsm(true);
-    try {
-      const fresh = await apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json?refresh=1');
-      qc.setQueryData([branchId, 'fsm-data'], fresh);
-      notify(`Loaded ${fresh.companies.length} companies from master cache`);
-    } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Failed to refresh master data cache', 'err');
-    } finally {
-      setRefreshingFsm(false);
-    }
-  };
-
-  const handleCompanySelect = (id: string) => {
-    setCompanyId(id);
+    setPhone('');
+    setMobile('');
+    setSiteId('');
+    setAssetIds([]);
+    setTerritoryName('');
     const comp = fsm?.companies.find(c => c.id === id);
-    setCompanyName(comp?.name ?? '');
-    const matchingContacts = (fsm?.contacts ?? []).filter(c => c.company_id === id);
-    if (matchingContacts.length === 1) {
-      setContactId(matchingContacts[0].id);
-      setContactName(matchingContacts[0].name);
-      setPhone(matchingContacts[0].phone ?? '');
-      setEmail(matchingContacts[0].email ?? '');
+    if (comp) {
+      setServiceAddressText(comp.address_text || '');
+      setBillingAddressText(comp.address_text || '');
     } else {
-      setContactId('');
-      setContactName('');
-      setPhone('');
-      setEmail('');
+      setServiceAddressText('');
+      setBillingAddressText('');
     }
-    setAmcId('');
   };
 
-  const handleContactSelect = (id: string) => {
+  const handleSelectContact = (id: string) => {
     setContactId(id);
-    const c = fsm?.contacts.find(x => x.id === id);
-    setContactName(c?.name ?? '');
-    setPhone(c?.phone ?? '');
-    setEmail(c?.email ?? '');
-  };
-
-  const handleServiceSelect = (id: string) => {
-    setServiceId(id);
-    const svc = fsm?.services.find(s => s.id === id);
-    setServiceName(svc?.name ?? '');
-    if (svc && /amc|warranty|contract/i.test(svc.name) && activeAmcs.length === 1) {
-      setAmcId(activeAmcs[0].id);
+    const ct = custCtx?.contacts.find(c => c.id === id);
+    if (ct) {
+      setContactName(ct.name);
+      setPhone(ct.phone || '');
+      setMobile(ct.whatsapp || ct.phone || '');
+      if (ct.email) setEmail(ct.email);
     }
   };
 
-  const handleGenerateQuestions = () => {
-    const generated = generateDiagnosticSet(problemDesc, diagQuestions);
-    setDiagType(generated.type);
-    setDiagHint(generated.hint);
-    setDiagQuestions(generated.questions);
+  const handleSelectSite = (id: string) => {
+    setSiteId(id);
+    setAssetIds([]);
+    const st = custCtx?.sites.find(s => s.id === id);
+    if (st) {
+      setTerritoryName(st.zone || '');
+      setServiceAddressText([st.address, st.city, st.state, st.zipCode].filter(Boolean).join(', '));
+      if (st.state) setPlaceOfSupply(st.state);
+    }
   };
 
-  const handleEquipmentChange = (nextType: string) => {
-    setDiagType(nextType);
-    const base = nextType ? diagnosticQuestionsFor(nextType, '') : [];
-    setDiagQuestions(prev => reconcileDiagnosticQuestions(base, prev));
-    setDiagHint(nextType ? `Loaded ${nextType} diagnostic template.` : '');
-  };
-
-  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const fd = new FormData();
-    fd.append('batch_id', batchId);
-    fd.append('file', file);
-    if (existingLocalId) fd.append('local_id', existingLocalId);
+  const handleSaveQuickSite = async () => {
+    if (!customerId || !qsName.trim() || !qsAddress.trim() || !qsCity.trim() || !qsPin.trim()) {
+      notify('Site name, street address, city, and 6-digit PIN are required', 'err');
+      return;
+    }
     try {
-      const res = await apiFetch<{ success: boolean; file?: TicketAttachment; error?: string }>(
+      const res = await apiFetch<{ site: { id: string; siteCode: string; siteName: string; zone: string; address: string; city: string; state: string; zipCode: string } }>(
+        reqCtx,
+        '/api/sites',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            customerId,
+            siteName: qsName.trim(),
+            address: qsAddress.trim(),
+            city: qsCity.trim(),
+            state: qsState.trim(),
+            zipCode: qsPin.trim(),
+            zone: qsZone.trim() || 'Dehradun',
+            geofenceM: 200,
+          }),
+        },
+      );
+      setShowQuickSite(false);
+      setQsName('');
+      setQsAddress('');
+      setQsCity('');
+      setQsPin('');
+      await customerCtxQuery.refetch();
+      setSiteId(res.site.id);
+      setTerritoryName(res.site.zone);
+      setServiceAddressText(`${res.site.address}, ${res.site.city}, ${res.site.state} ${res.site.zipCode}`);
+      notify(`Created site ${res.site.siteCode}`, 'ok');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Quick site creation failed', 'err');
+    }
+  };
+
+  const addServiceLine = (svc?: CatalogServiceItem) => {
+    setServiceLines(prev => [
+      ...prev,
+      {
+        key: `svc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        lineKind: 'service',
+        itemCode: svc?.code ?? '',
+        itemName: svc?.name ?? '',
+        description: svc?.description ?? '',
+        unit: svc?.unit ?? 'Visit',
+        qty: 1,
+        unitRate: svc?.rate ?? 0,
+        taxRate: svc?.taxRate ?? catalog?.defaultTaxRate ?? 18,
+        discountPct: 0,
+      },
+    ]);
+  };
+
+  const addPartLine = (part?: CatalogPartItem) => {
+    setPartLines(prev => [
+      ...prev,
+      {
+        key: `part-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        lineKind: 'part',
+        itemCode: part?.code ?? '',
+        itemName: part?.name ?? '',
+        description: part ? `${part.itemGroup}${part.brand ? ` | ${part.brand}` : ''}` : '',
+        unit: part?.unit ?? 'Nos',
+        qty: 1,
+        unitRate: part?.rate ?? 0,
+        taxRate: part?.taxRate ?? catalog?.defaultTaxRate ?? 18,
+        discountPct: 0,
+      },
+    ]);
+  };
+
+  const handleGenerateDiagnostics = () => {
+    const gen = generateDiagnosticSet(`${summary} ${description}`, questions);
+    const items = gen.questions.map((q, idx) => ({ n: idx + 1, q: q.q, a: q.a, custom: q.custom }));
+    setQuestions(items);
+    if (!device && gen.type) setDevice(gen.type);
+    notify(`Generated ${items.length} diagnostic questions${gen.type ? ` (${gen.type})` : ''}`, 'ok');
+  };
+
+  const handleFilesSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadBusy(true);
+    setUploadProgress(15);
+    try {
+      const fd = new FormData();
+      fd.append('batch_id', batchId);
+      for (const f of Array.from(files)) fd.append('files', f);
+      setUploadProgress(55);
+      const res = await apiFetch<{ success: boolean; attachments?: TicketAttachment[]; file?: TicketAttachment; error?: string }>(
         reqCtx,
         '/upload',
         { method: 'POST', body: fd },
       );
-      if (res.file) {
-        setAttachments(prev => [...prev, res.file!]);
-        notify(`Uploaded ${res.file.original_name}`);
-      } else {
-        notify(res.error ?? 'Upload failed', 'err');
-      }
+      const added = res.attachments ?? (res.file ? [res.file] : []);
+      setAttachments(prev => [...prev, ...added]);
+      setUploadProgress(100);
+      notify(`Uploaded ${added.length} file(s)`, 'ok');
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'File upload rejected', 'err');
+      notify(err instanceof Error ? err.message : 'File upload failed', 'err');
     } finally {
-      e.target.value = '';
+      setUploadBusy(false);
+      window.setTimeout(() => setUploadProgress(0), 400);
     }
   };
 
   const handleRemoveAttachment = async (attId: number) => {
     try {
-      const res = await apiFetch<{ success: boolean; error?: string }>(reqCtx, '/attachment-delete', {
+      await apiFetch(reqCtx, '/attachment-delete', {
         method: 'POST',
-        body: JSON.stringify({ id: attId, batch_id: batchId }),
+        body: JSON.stringify({ id: String(attId), batch_id: batchId }),
       });
-      if (!res.success) {
-        notify(res.error ?? 'Cannot delete attachment', 'warn');
-        return;
-      }
       setAttachments(prev => prev.filter(a => a.id !== attId));
-      notify('Attachment removed');
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Failed to remove attachment', 'err');
+      notify(err instanceof Error ? err.message : 'Could not remove attachment', 'err');
     }
   };
 
-  const handleSubmit = async (isDraft: boolean) => {
-    setFormError(null);
-    setLastSaveNotice(null);
-    if (!summary.trim() && !problemDesc.trim()) {
-      setFormError('Describe the problem or provide a call summary first.');
-      return;
+  const resetForm = (force = false) => {
+    const dirty = Boolean(summary || description || customerId || serviceLines.length || partLines.length || serviceTasks.length);
+    if (!force && dirty && !window.confirm('Clear all entered Create Call fields?')) return;
+    setDraftLocalId(null);
+    setSummary('');
+    setPriority('Medium');
+    setCallType('Service');
+    setDueDate('');
+    setSource('Phone');
+    setCustomerId('');
+    setContactId('');
+    setContactName('');
+    setEmail('');
+    setPhone('');
+    setMobile('');
+    setAssignedAgentId('');
+    setAgentName('');
+    setSiteId('');
+    setAssetIds([]);
+    setCategoryId('');
+    setCoverageOverride('');
+    setCoverageOverrideReason('');
+    setTerritoryName('');
+    setServiceAddressText('');
+    setBillingAddressText('');
+    setPreferredDate1('');
+    setPreferredDate2('');
+    setPreferredTime('');
+    setPreferenceNote('');
+    setDescription('');
+    setDevice('');
+    setServiceLines([]);
+    setPartLines([]);
+    setDiscountValue('0');
+    setAdjustmentAmount('0');
+    setServiceTasks([]);
+    setAdditionalNotes('');
+    setAttachments([]);
+    setBatchId(makeBatchId());
+    setCreatedBanner(null);
+    props.onClearResume();
+  };
+
+  const submitCall = async (mode: 'draft' | 'create') => {
+    if (submitting) return;
+    if (mode === 'create') {
+      if (!summary.trim()) {
+        notify('Call Summary is required', 'err');
+        return;
+      }
+      if (!customerId) {
+        notify('Company / Customer is required to create a call', 'err');
+        return;
+      }
+      if (coverageOverride && !coverageOverrideReason.trim()) {
+        notify('Coverage override reason is required', 'err');
+        return;
+      }
     }
 
-    const diagItems = diagQuestions
-      .filter(q => q.q.trim() || q.a.trim())
-      .map((q, idx) => ({
-        n: idx + 1,
-        q: q.q.trim(),
-        choice: '',
-        a: q.a.trim(),
-        equipment_type: diagType,
-        ...(idx === 0 && problemDesc.trim() ? { reported_problem: problemDesc.trim() } : {}),
-      }));
-    if (!diagItems.length && problemDesc.trim()) {
-      diagItems.push({
-        n: 0,
-        q: '',
-        choice: '',
-        a: '',
-        equipment_type: diagType,
-        reported_problem: problemDesc.trim(),
-      });
-    }
-
-    setSubmitting(true);
+    setSubmitting(mode);
     try {
+      const allLineItems = [...serviceLines, ...partLines].filter(l => l.itemName.trim());
       const res = await apiFetch<{
-        success: boolean;
-        local_id?: string;
-        ticket?: { ticket_id?: string };
-        draft?: boolean;
-        error?: string;
-        zoho?: { synced: boolean; record_uid?: string; error?: string };
-      }>(reqCtx, '/submit_ticket.php', {
+        ticket: { localId: string; ticketNumber: string | null };
+        serviceCall?: { callNo?: string } | null;
+      }>(reqCtx, '/api/create-call', {
         method: 'POST',
         body: JSON.stringify({
-          is_draft: isDraft,
-          existing_local_id: existingLocalId,
-          company_id: companyId,
-          company_name: companyName || selectedCompany?.name || '',
-          contact_id: contactId,
-          contact_name: contactName,
-          phone,
-          email,
-          service_id: serviceId,
-          service_name: serviceName,
-          service_address_id: selectedCompany?.service_address_id ?? '',
-          billing_address_id: selectedCompany?.billing_address_id ?? '',
-          address_text: selectedCompany?.address_text ?? '',
-          territory_id: territoryId,
-          amc_id: amcId,
-          agent,
+          mode,
+          draftLocalId: draftLocalId ?? undefined,
+          summary: summary.trim(),
           priority,
-          summary: summary.trim() || problemDesc.trim(),
-          batch_id: batchId,
-          diagnostics: JSON.stringify(diagItems),
-          charge_lines: charges.filter(c => c.service_id).length
-            ? JSON.stringify(charges.filter(c => c.service_id))
-            : '',
+          callType,
+          dueDate: dueDate || null,
+          source,
+          customerId: customerId || null,
+          contactId: contactId || null,
+          contactName,
+          email,
+          phone,
+          mobile,
+          assignedAgentId: assignedAgentId || null,
+          agentName,
+          siteId: siteId || null,
+          assetIds,
+          categoryId: categoryId || null,
+          coverageOverride: coverageOverride || null,
+          coverageOverrideReason: coverageOverrideReason.trim(),
+          chargeType,
+          territoryName,
+          serviceAddressText,
+          billingAddressText,
+          placeOfSupply,
+          preferredDate1: preferredDate1 || null,
+          preferredDate2: preferredDate2 || null,
+          preferredTime,
+          preferenceNote,
+          description,
+          device,
+          diagnostics: questions.map(q => ({ question: q.q, answer: q.a })),
+          whatsappCustomer,
+          whatsappFeedback,
+          priceBookId: priceBookId || null,
+          lineItems: allLineItems.map(({ key: _k, ...rest }) => rest),
+          discountType,
+          discountValue: Number(discountValue) || 0,
+          adjustmentAmount: Number(adjustmentAmount) || 0,
+          serviceTasks: serviceTasks
+            .filter(t => t.title.trim())
+            .map(t => ({
+              title: t.title.trim(),
+              instructions: t.instructions.trim(),
+              assetId: t.assetId || null,
+              serviceRef: t.serviceRef,
+            })),
+          additionalNotes,
+          batchId,
+          createServiceCall,
         }),
       });
 
-      if (!res.success) {
-        setFormError(res.error ?? 'Could not save call.');
-        return;
-      }
+      setDraftLocalId(res.ticket.localId);
+      qc.invalidateQueries({ queryKey: [branchId, 'tickets'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'tickets-list'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'native-tickets'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'today'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'native-dashboard'] });
+      props.onTicketSaved(res.ticket.localId);
 
-      const ticketNo = res.ticket?.ticket_id ?? res.local_id ?? '';
-      if (res.local_id) {
-        setExistingLocalId(res.local_id);
-        setTicketBadge(ticketNo);
-        props.onTicketSaved(res.local_id);
-      }
-      await qc.invalidateQueries({ queryKey: [branchId] });
-
-      if (isDraft) {
-        notify(`Saved draft ${ticketNo}`);
+      if (mode === 'draft') {
+        notify(`Draft saved (${res.ticket.localId})`, 'ok');
       } else {
-        const zMsg = `Created ${ticketNo} in HelpDesk Pro`;
-        resetForm();
-        setLastSaveNotice(zMsg);
-        notify(zMsg, 'ok');
+        const ticketNo = res.ticket.ticketNumber ?? res.ticket.localId;
+        const callNo = res.serviceCall?.callNo;
+        setCreatedBanner({ ticketNo, callNo });
+        notify(`Created call ${ticketNo}${callNo ? ` & ${callNo}` : ''}`, 'ok');
       }
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : 'Save failed.');
+      const msg = err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Submission failed';
+      notify(msg, 'err');
     } finally {
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
-  const answeredCount = diagQuestions.filter(q => q.q.trim() && q.a.trim()).length;
-  const diagPct = diagQuestions.length ? Math.round((answeredCount / diagQuestions.length) * 100) : 0;
+  const servicesCount = catalog?.services.length ?? 0;
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px] items-start">
-      <div className="space-y-3">
-        <section className="hd-card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
-                1. Caller &amp; Customer
-              </span>
-              {existingLocalId && (
-                <span className="rounded bg-[var(--bg-warning)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-warning)]">
-                  Editing {ticketBadge}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleRefreshFsm}
-              disabled={refreshingFsm}
-              className="hd-btn text-xs py-1 px-2.5"
-            >
-              {refreshingFsm ? 'Refreshing…' : 'Refresh Master Data'}
-            </button>
-          </div>
-
-          <div className="p-4 space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="nc-company" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Company <RequiredIndicator />
-                </label>
-                <select
-                  id="nc-company" required aria-required="true"
-                  className="hd-select"
-                  value={companyId}
-                  onChange={e => handleCompanySelect(e.target.value)}
-                >
-                  <option value="">Select company ({fsm?.companies.length ?? 0} cached)</option>
-                  {(fsm?.companies ?? []).map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                {selectedCompany ? (
-                  <p
-                    className={[
-                      'mt-1 text-[11px]',
-                      selectedCompany.service_address_id ? 'text-[var(--text-success)]' : 'text-[var(--text-danger)]',
-                    ].join(' ')}
-                  >
-                    {selectedCompany.address_text
-                      ? `Service address: ${selectedCompany.address_text}`
-                      : 'No service address mapped.'}
-                  </p>
-                ) : (
-                  <input
-                    aria-label="Company name fallback"
-                    type="text"
-                    className="hd-input mt-1.5"
-                    value={companyName}
-                    onChange={e => setCompanyName(e.target.value)}
-                    placeholder="Or type company name for draft..."
-                  />
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="nc-contact" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Contact Person <RequiredIndicator />
-                </label>
-                <select
-                  id="nc-contact" required aria-required="true"
-                  className="hd-select"
-                  value={contactId}
-                  onChange={e => handleContactSelect(e.target.value)}
-                >
-                  <option value="">
-                    {companyId ? `Select contact (${companyContacts.length})` : 'Select company first'}
-                  </option>
-                  {companyContacts.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  aria-label="Contact name"
-                  type="text"
-                  className="hd-input mt-1.5"
-                  value={contactName}
-                  onChange={e => setContactName(e.target.value)}
-                  placeholder="Contact name"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="nc-phone" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Phone
-                </label>
-                <input
-                  id="nc-phone"
-                  type="tel"
-                  className="hd-input"
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                  placeholder="+91 ..."
-                />
-              </div>
-              <div>
-                <label htmlFor="nc-email" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Email
-                </label>
-                <input
-                  id="nc-email"
-                  type="email"
-                  className="hd-input"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  placeholder="caller@company.com"
-                />
-              </div>
-            </div>
-
-            {duplicateQuery.data && duplicateQuery.data.open.length > 0 && (
-              <div className="rounded-lg border border-[var(--text-warning)] bg-[var(--bg-warning)] px-3 py-2 text-xs text-[var(--text-warning)]">
-                <strong>Possible duplicate open call(s):</strong>{' '}
-                {duplicateQuery.data.open.map(o => `${o.ticket_no}: ${o.summary}`).join(' | ')}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label htmlFor="nc-service" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Service Type <RequiredIndicator />
-                </label>
-                <select
-                  id="nc-service" required aria-required="true"
-                  className="hd-select"
-                  value={serviceId}
-                  onChange={e => handleServiceSelect(e.target.value)}
-                >
-                  <option value="">Select service</option>
-                  {(fsm?.services ?? []).map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="nc-amc" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  AMC / Warranty Coverage
-                </label>
-                <select
-                  id="nc-amc"
-                  className="hd-select"
-                  value={amcId}
-                  onChange={e => setAmcId(e.target.value)}
-                >
-                  <option value="">None / Out of AMC</option>
-                  {(amcForCompanyQuery.data?.amc ?? []).map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.contract_ref || `AMC #${a.id}`} ({a.status ?? 'active'})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="nc-territory" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Territory
-                </label>
-                <select
-                  id="nc-territory"
-                  className="hd-select"
-                  value={territoryId}
-                  onChange={e => setTerritoryId(e.target.value)}
-                >
-                  <option value="">Default branch territory</option>
-                  {(fsm?.territories ?? []).map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <span className="block text-[11px] text-[var(--text-secondary)] mb-1">Priority</span>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(['Low', 'Medium', 'High', 'Critical'] as const).map(p => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setPriority(p)}
-                      className={[
-                        'rounded-lg border py-1.5 text-xs font-medium transition-colors',
-                        priority === p
-                          ? p === 'Critical'
-                            ? 'border-[#e24b4a] bg-[#fcebeb] text-[#a32d2d]'
-                            : p === 'High'
-                              ? 'border-[#d85a30] bg-[#faece7] text-[#993c1d]'
-                              : p === 'Medium'
-                                ? 'border-[#ba7517] bg-[#faeeda] text-[#854f0b]'
-                                : 'border-[#639922] bg-[#eaf3de] text-[#3b6d11]'
-                          : 'border-[var(--border-md)] bg-white text-[var(--text-secondary)]',
-                      ].join(' ')}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="nc-agent" className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Assign Agent / Engineer
-                </label>
-                <select
-                  id="nc-agent"
-                  className="hd-select"
-                  value={agent}
-                  onChange={e => setAgent(e.target.value)}
-                >
-                  <option value="">Unassigned</option>
-                  {(agentsQuery.data ?? []).map(a => (
-                    <option key={a.name} value={a.name}>
-                      {a.name} ({a.role})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="hd-card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
-            <span className="text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
-              2. Diagnostics (English / Hindi / Hinglish)
-            </span>
-            <span className="text-xs text-[var(--text-secondary)]">
-              {diagQuestions.length ? `${answeredCount} / ${diagQuestions.length} answered` : 'Describe problem'}
-            </span>
-          </div>
-
-          <div className="p-4 space-y-3">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                id="diagnostic-problem"
-                type="text"
-                className="hd-input flex-1"
-                value={problemDesc}
-                onChange={e => setProblemDesc(e.target.value)}
-                placeholder="e.g. Printer print nahi nikal raha / प्रिंटर काम नहीं कर रहा / Laptop bahut slow hai"
-              />
-              <button
-                type="button"
-                onClick={handleGenerateQuestions}
-                className="hd-btn hd-btn-primary whitespace-nowrap"
-              >
-                Generate Questions
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="diagnostic-type" className="text-[11px] text-[var(--text-secondary)]">
-                Equipment:
-              </label>
-              <select
-                id="diagnostic-type"
-                className="hd-select max-w-[200px]"
-                value={diagType}
-                onChange={e => handleEquipmentChange(e.target.value)}
-              >
-                <option value="">Auto-detect</option>
-                {Object.keys(DIAGNOSTIC_TEMPLATES).map(eq => (
-                  <option key={eq} value={eq}>
-                    {eq}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => setDiagQuestions(prev => [...prev, { q: '', a: '', custom: true }])}
-                className="hd-btn text-xs py-1"
-              >
-                + Add custom question
-              </button>
-            </div>
-
-            {diagHint && <p className="text-xs font-medium text-[var(--text-info)]">{diagHint}</p>}
-
-            {diagQuestions.length > 0 && (
-              <div className="space-y-2">
-                {diagQuestions.map((item, idx) => (
-                  <div key={idx} className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5">
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--bg-info)] text-[10px] font-semibold text-[var(--accent)]">
-                        {idx + 1}
-                      </span>
-                      {item.custom ? (
-                        <input
-                          type="text"
-                          className="hd-input flex-1 text-xs"
-                          value={item.q}
-                          placeholder="Custom diagnostic question"
-                          onChange={e =>
-                            setDiagQuestions(prev =>
-                              prev.map((q, i) => (i === idx ? { ...q, q: e.target.value } : q)),
-                            )
-                          }
-                        />
-                      ) : (
-                        <span className="flex-1 text-xs font-medium">{item.q}</span>
-                      )}
-                      {item.custom && (
-                        <button
-                          type="button"
-                          onClick={() => setDiagQuestions(prev => prev.filter((_, i) => i !== idx))}
-                          className="text-[11px] text-[var(--text-danger)] hover:underline"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                    <textarea
-                      className="hd-textarea text-xs min-h-[48px]"
-                      value={item.a}
-                      placeholder="Customer answer..."
-                      onChange={e =>
-                        setDiagQuestions(prev =>
-                          prev.map((q, i) => (i === idx ? { ...q, a: e.target.value } : q)),
-                        )
-                      }
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label htmlFor="nc-summary" className="text-[11px] font-medium text-[var(--text-secondary)]">
-                  Ticket Summary {!problemDesc.trim() && <RequiredIndicator />}
-                </label>
-                {manualSummary && (
-                  <button
-                    type="button"
-                    onClick={() => setManualSummary(false)}
-                    className="text-[11px] text-[var(--accent)] hover:underline"
-                  >
-                    Rebuild from diagnostics
-                  </button>
-                )}
-              </div>
-              <textarea
-                id="nc-summary" required={!problemDesc.trim()} aria-required={!problemDesc.trim()}
-                className="hd-textarea min-h-[82px]"
-                value={summary}
-                onChange={e => {
-                  setManualSummary(true);
-                  setSummary(e.target.value);
-                }}
-                placeholder="Complete issue summary for service ticket..."
-              />
-            </div>
-          </div>
-        </section>
-
-        <section className="hd-card p-4 space-y-4">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
-                3. Attachments &amp; Charges
-              </span>
-              <span className="mono text-[11px] text-[var(--text-secondary)]">{batchId}</span>
-            </div>
-            <input
-              type="file"
-              aria-label="Upload ticket attachment"
-              onChange={handleUploadFile}
-              className="block w-full text-xs text-[var(--text-secondary)]"
-            />
-            {attachments.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {attachments.map(att => (
-                  <div
-                    key={att.id}
-                    className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-2.5 py-1 text-xs"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => void apiDownloadBlob(reqCtx, att.url, att.original_name)}
-                      className="text-[var(--accent)] hover:underline"
-                    >
-                      {att.original_name}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleRemoveAttachment(att.id)}
-                      className="text-[var(--text-danger)] font-bold"
-                      aria-label={`Remove ${att.original_name}`}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-[var(--border)] pt-3">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Estimated Service Charges</span>
-              <button
-                type="button"
-                onClick={() =>
-                  setCharges(prev => [...prev, { service_id: serviceId, quantity: 1, list_price: 0 }])
-                }
-                className="hd-btn text-xs py-1"
-              >
-                + Add charge line
-              </button>
-            </div>
-            {charges.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_80px_110px_auto] mb-2">
-                <select
-                  className="hd-select text-xs"
-                  value={line.service_id}
-                  onChange={e => {
-                    const s = fsm?.services.find(x => x.id === e.target.value);
-                    setCharges(prev =>
-                      prev.map((c, i) =>
-                        i === idx
-                          ? { ...c, service_id: e.target.value, list_price: s?.price ?? c.list_price }
-                          : c,
-                      ),
-                    );
-                  }}
-                >
-                  <option value="">Select service</option>
-                  {(fsm?.services ?? []).map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  className="hd-input text-xs"
-                  value={line.quantity}
-                  onChange={e =>
-                    setCharges(prev =>
-                      prev.map((c, i) => (i === idx ? { ...c, quantity: Number(e.target.value) || 1 } : c)),
-                    )
-                  }
-                />
-                <input
-                  type="number"
-                  min={0}
-                  className="hd-input text-xs"
-                  value={line.list_price}
-                  onChange={e =>
-                    setCharges(prev =>
-                      prev.map((c, i) => (i === idx ? { ...c, list_price: Number(e.target.value) || 0 } : c)),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={() => setCharges(prev => prev.filter((_, i) => i !== idx))}
-                  className="hd-btn hd-btn-danger text-xs py-1"
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {formError && (
-          <div role="alert" className="rounded-xl border border-[var(--text-danger)] bg-[var(--bg-danger)] px-4 py-2.5 text-xs text-[var(--text-danger)]">
-            {formError}
-          </div>
-        )}
-        {lastSaveNotice && (
-          <div className="rounded-xl border border-[var(--accent)] bg-[var(--bg-info)] px-4 py-2.5 text-xs text-[var(--accent-dark)]">
-            {lastSaveNotice}
-          </div>
-        )}
-
-        <div className="hd-card flex flex-wrap items-center gap-2 p-3">
+    <div className="space-y-4 pb-24">
+      {/* Top Bar */}
+      <div className="hd-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold">Create Call</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Native PostgreSQL ticket &amp; service call registration with Rate Card, ERPNext catalog, SLA &amp; diagnostics
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={servicesCount > 0 ? 'success' : 'warning'}>
+            {catalogQuery.isLoading
+              ? 'Loading catalog...'
+              : `${servicesCount} Services | ${catalog?.parts.length ?? 0} Parts`}
+          </Badge>
           <button
             type="button"
-            disabled={submitting}
-            onClick={() => void handleSubmit(true)}
-            className="hd-btn"
+            className="hd-btn text-xs inline-flex items-center gap-1.5"
+            disabled={refreshingMaster}
+            onClick={() => void handleRefreshMasterData()}
           >
-            Save Draft
-          </button>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => void handleSubmit(false)}
-            className="hd-btn hd-btn-primary"
-          >
-            {submitting ? 'Submitting…' : 'Create Ticket & Push to FSM'}
-          </button>
-          <button type="button" onClick={resetForm} className="hd-btn hd-btn-danger ml-auto">
-            Clear Form
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingMaster ? 'animate-spin' : ''}`} />
+            {refreshingMaster ? 'Refreshing...' : 'Refresh Master Data'}
           </button>
         </div>
       </div>
 
-      <aside className="space-y-3 lg:sticky lg:top-4">
-        <div className="hd-card p-4 space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-info)] font-semibold text-[var(--accent)]">
-              {(contactName || companyName || 'NC').slice(0, 2).toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold truncate">{contactName || 'Caller preview'}</div>
-              <div className="text-xs text-[var(--text-secondary)] truncate">
-                {companyName || selectedCompany?.name || 'No company selected'}
-              </div>
-            </div>
-          </div>
-
-          <div className="text-xs space-y-1 border-t border-[var(--border)] pt-2">
-            <div className="flex justify-between">
-              <span className="text-[var(--text-secondary)]">Date (IST)</span>
-              <span>{scheduledDate || todayIstDate()}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[var(--text-secondary)]">Priority</span>
-              <span className="font-medium">{priority}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[var(--text-secondary)]">Diagnostics</span>
-              <span className="font-medium">{diagPct}%</span>
-            </div>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded bg-[var(--bg-secondary)]">
-            <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${diagPct}%` }} />
-          </div>
-        </div>
-
-        <div className="hd-card p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] mb-2">
-            Recent Calls &amp; Drafts
-          </h2>
-          <div className="space-y-2 max-h-[360px] overflow-y-auto">
-            {(recentQuery.data ?? []).slice(0, 8).map(t => {
-              const isDraft = t.zoho?.status === 'draft';
-              return (
-                <button
-                  key={t.local_id}
-                  type="button"
-                  onClick={() => {
-                    props.onClearResume();
-                    loadEntryIntoForm(t);
-                  }}
-                  className="w-full rounded-lg border border-[var(--border)] p-2.5 text-left hover:bg-[var(--bg-secondary)]"
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="mono font-medium text-[var(--accent)]">{t.ticket.ticket_id ?? t.local_id}</span>
-                    <span
-                      className={[
-                        'rounded px-1.5 py-0.5 text-[10px] font-medium',
-                        isDraft
-                          ? 'bg-[var(--bg-warning)] text-[var(--text-warning)]'
-                          : 'bg-[var(--bg-info)] text-[var(--accent)]',
-                      ].join(' ')}
-                    >
-                      {isDraft ? 'Draft' : t.local_status}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xs font-medium truncate">{t.ticket.company || 'No company'}</div>
-                  <div className="text-[11px] text-[var(--text-secondary)] truncate">{t.ticket.summary}</div>
-                </button>
-              );
-            })}
-            {(recentQuery.data ?? []).length === 0 && (
-              <p className="text-xs text-[var(--text-secondary)]">No recent tickets yet in this branch.</p>
+      {createdBanner && (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <strong>Call Created:</strong> <span className="mono font-semibold">{createdBanner.ticketNo}</span>
+            {createdBanner.callNo && (
+              <>
+                {' '}| Linked Service Call: <span className="mono font-semibold">{createdBanner.callNo}</span>
+              </>
             )}
           </div>
+          <button type="button" className="hd-btn text-xs" onClick={() => resetForm(true)}>
+            Create Another Call
+          </button>
         </div>
-      </aside>
+      )}
+
+      {catalogQuery.isError && (
+        <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-700 flex items-center justify-between gap-2">
+          <span>Unable to load services &amp; parts catalog: {(catalogQuery.error as Error)?.message}</span>
+          <button type="button" className="hd-btn text-xs" onClick={() => catalogQuery.refetch()}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* 1. Call Summary */}
+      <section className="hd-card p-4 space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+          Call Summary
+        </h3>
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <div className="md:col-span-2">
+            <FormLabel required htmlFor="cc-summary">Summary</FormLabel>
+            <input
+              id="cc-summary"
+              required
+              aria-required="true"
+              className="hd-input text-xs"
+              placeholder="Concise summary of the customer call or work request..."
+              value={summary}
+              onChange={e => setSummary(e.target.value)}
+            />
+          </div>
+          <Field label="Priority" required>
+            <select
+              aria-label="Priority"
+              className="hd-select text-xs"
+              value={priority}
+              onChange={e => setPriority(e.target.value as typeof priority)}
+            >
+              <option value="Low">Low (P4)</option>
+              <option value="Medium">Medium (P3)</option>
+              <option value="High">High (P2)</option>
+              <option value="Critical">Critical (P1)</option>
+            </select>
+          </Field>
+          <Field label="Type" required>
+            <select
+              aria-label="Type"
+              className="hd-select text-xs"
+              value={callType}
+              onChange={e => setCallType(e.target.value)}
+            >
+              {['Service', 'Complaint', 'AMC', 'Warranty', 'Installation', 'Inspection'].map(t => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Due Date">
+            <input
+              type="date"
+              aria-label="Due Date"
+              className="hd-input text-xs"
+              value={dueDate}
+              onChange={e => setDueDate(e.target.value)}
+            />
+          </Field>
+          <Field label="Source" required>
+            <select
+              aria-label="Source"
+              className="hd-select text-xs"
+              value={source}
+              onChange={e => setSource(e.target.value)}
+            >
+              {(catalog?.ticketSources ?? ['Phone', 'Email', 'WhatsApp', 'Portal', 'Walk-in', 'Field']).map(s => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </Field>
+          <div className="md:col-span-2 flex items-end pb-1">
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={createServiceCall}
+                onChange={e => setCreateServiceCall(e.target.checked)}
+              />
+              <span>Create linked Service Call for Dispatch &amp; Planner (when site &amp; category are selected)</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Contact Details */}
+      <section className="hd-card p-4 space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+          Contact Details
+        </h3>
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <FormLabel required htmlFor="cc-company">Company (ERPNext Master)</FormLabel>
+            <div className="relative mb-1.5">
+              <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-[var(--text-secondary)]" />
+              <input
+                type="text"
+                aria-label="Search Company"
+                className="hd-input text-xs pl-8"
+                placeholder="Search synchronized companies..."
+                value={companySearch}
+                onChange={e => setCompanySearch(e.target.value)}
+              />
+            </div>
+            <select
+              id="cc-company"
+              required
+              aria-required="true"
+              className="hd-select text-xs"
+              value={customerId}
+              onChange={e => handleSelectCompany(e.target.value)}
+            >
+              <option value="">Select company...</option>
+              {filteredCompanies.map(c => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <FormLabel htmlFor="cc-contact">Contact</FormLabel>
+            <input
+              type="text"
+              aria-label="Search Contact"
+              className="hd-input text-xs mb-1.5"
+              placeholder="Filter contacts for selected company..."
+              value={contactSearch}
+              onChange={e => setContactSearch(e.target.value)}
+              disabled={!customerId}
+            />
+            <select
+              id="cc-contact"
+              className="hd-select text-xs"
+              value={contactId}
+              onChange={e => handleSelectContact(e.target.value)}
+              disabled={!customerId}
+            >
+              <option value="">{customerId ? 'Select contact or enter manually...' : 'Select a company first'}</option>
+              {filteredContacts.map(ct => (
+                <option key={ct.id} value={ct.id}>
+                  {ct.name} ({ct.phone}){ct.isPrimary ? ' [Primary]' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <Field label="Assign Agent / Engineer">
+            <select
+              aria-label="Assign Agent / Engineer"
+              className="hd-select text-xs"
+              value={agentName}
+              onChange={e => {
+                setAssignedAgentId('');
+                setAgentName(e.target.value);
+              }}
+            >
+              <option value="">Unassigned</option>
+              {(agentsQuery.data ?? []).map(a => (
+                <option key={a.name} value={a.name}>{a.name}</option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Caller Name">
+            <input className="hd-input text-xs" value={contactName} onChange={e => setContactName(e.target.value)} placeholder="Contact person" />
+          </Field>
+          <Field label="Email">
+            <input type="email" className="hd-input text-xs" value={email} onChange={e => setEmail(e.target.value)} placeholder="email@company.com" />
+          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Phone">
+              <input className="hd-input text-xs" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Phone" />
+            </Field>
+            <Field label="Mobile">
+              <input className="hd-input text-xs" value={mobile} onChange={e => setMobile(e.target.value)} placeholder="Mobile" />
+            </Field>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Asset and Coverage + 4. Address */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="hd-card p-4 space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+            Asset and Coverage
+          </h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Service Category">
+              <select aria-label="Service Category" className="hd-select text-xs" value={categoryId} onChange={e => setCategoryId(e.target.value)}>
+                <option value="">Select category...</option>
+                {(catalog?.categories ?? []).map(cat => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Charge Type">
+              <select aria-label="Charge Type" className="hd-select text-xs" value={chargeType} onChange={e => setChargeType(e.target.value)}>
+                {(catalog?.chargeTypes ?? ['Visit charge', 'Quoted']).map(ct => (
+                  <option key={ct} value={ct}>{ct}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+              Assets ({filteredAssets.length} available{siteId ? ' at selected site' : ''})
+            </div>
+            <div className="max-h-32 overflow-y-auto rounded border border-[var(--border)] p-2 space-y-1 text-xs">
+              {!customerId && <div className="text-[var(--text-secondary)]">Select a company to load assets.</div>}
+              {customerId && filteredAssets.length === 0 && (
+                <div className="text-[var(--text-secondary)]">No assets mapped for this selection.</div>
+              )}
+              {filteredAssets.map(a => {
+                const checked = assetIds.includes(a.id);
+                return (
+                  <label key={a.id} className="flex items-center justify-between gap-2 py-0.5">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={e => {
+                          if (e.target.checked) setAssetIds(prev => [...prev, a.id]);
+                          else setAssetIds(prev => prev.filter(x => x !== a.id));
+                        }}
+                      />
+                      <span className="mono font-medium">{a.assetCode}</span>
+                      <span>{a.label} ({a.category})</span>
+                    </span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">
+                      {a.warrantyEnd ? `War: ${a.warrantyEnd.slice(0, 10)}` : 'No War'}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span>Auto-Determined Coverage:</span>
+              <Badge tone={effectiveCoverage === 'Chargeable' ? 'warning' : 'success'}>
+                {effectiveCoverage} {coverageOverride ? '(Overridden)' : '(Auto)'}
+              </Badge>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <select
+                aria-label="Coverage Override"
+                className="hd-select text-xs"
+                value={coverageOverride}
+                onChange={e => setCoverageOverride(e.target.value)}
+              >
+                <option value="">Use Auto Coverage ({autoCoverage})</option>
+                <option value="Warranty">Override: Warranty</option>
+                <option value="AMC">Override: AMC</option>
+                <option value="Chargeable">Override: Chargeable</option>
+              </select>
+              {coverageOverride && (
+                <input
+                  type="text"
+                  required
+                  aria-required="true"
+                  className="hd-input text-xs"
+                  placeholder="Mandatory override reason *"
+                  value={coverageOverrideReason}
+                  onChange={e => setCoverageOverrideReason(e.target.value)}
+                />
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className="hd-card p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Address</h3>
+            {customerId && can('masters:write') && (
+              <button type="button" className="text-[11px] font-medium text-[#0f6e56] hover:underline" onClick={() => setShowQuickSite(v => !v)}>
+                {showQuickSite ? 'Hide Quick Site' : '+ Quick Site'}
+              </button>
+            )}
+          </div>
+
+          {showQuickSite && customerId && (
+            <div className="rounded border border-[#0f6e56]/40 bg-[var(--bg-secondary)] p-2.5 space-y-2 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <input className="hd-input text-xs" placeholder="Site Name *" value={qsName} onChange={e => setQsName(e.target.value)} />
+                <input className="hd-input text-xs" placeholder="Street Address *" value={qsAddress} onChange={e => setQsAddress(e.target.value)} />
+                <input className="hd-input text-xs" placeholder="City *" value={qsCity} onChange={e => setQsCity(e.target.value)} />
+                <input className="hd-input text-xs" placeholder="6-digit PIN *" value={qsPin} onChange={e => setQsPin(e.target.value)} />
+                <input className="hd-input text-xs" placeholder="State" value={qsState} onChange={e => setQsState(e.target.value)} />
+                <input className="hd-input text-xs" placeholder="Zone" value={qsZone} onChange={e => setQsZone(e.target.value)} />
+              </div>
+              <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => void handleSaveQuickSite()}>
+                Save Quick Site
+              </button>
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Site">
+              <select aria-label="Site" className="hd-select text-xs" value={siteId} onChange={e => handleSelectSite(e.target.value)} disabled={!customerId}>
+                <option value="">Select site...</option>
+                {(custCtx?.sites ?? []).map(s => (
+                  <option key={s.id} value={s.id}>{s.siteCode} - {s.siteName} ({s.city})</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Territory / Service Zone">
+              <input className="hd-input text-xs" value={territoryName} onChange={e => setTerritoryName(e.target.value)} placeholder="Auto from site zone" />
+            </Field>
+          </div>
+          <Field label="Service Address">
+            <textarea rows={2} className="hd-input text-xs" value={serviceAddressText} onChange={e => setServiceAddressText(e.target.value)} />
+          </Field>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <FormLabel htmlFor="cc-billing-addr">Billing Address</FormLabel>
+              <button
+                type="button"
+                className="text-[11px] font-medium text-[#0f6e56] hover:underline"
+                onClick={() => setBillingAddressText(serviceAddressText)}
+              >
+                Same as Service Address
+              </button>
+            </div>
+            <textarea id="cc-billing-addr" rows={2} className="hd-input text-xs" value={billingAddressText} onChange={e => setBillingAddressText(e.target.value)} />
+          </div>
+          <Field label="Place of Supply">
+            <select aria-label="Place of Supply" className="hd-select text-xs" value={placeOfSupply} onChange={e => setPlaceOfSupply(e.target.value)}>
+              {(catalog?.indianStates ?? ['Uttarakhand', 'Delhi', 'Maharashtra', 'Karnataka']).map(st => (
+                <option key={st} value={st}>{st}</option>
+              ))}
+            </select>
+          </Field>
+        </section>
+      </div>
+
+      {/* 5. Customer Preference & 7. Notifications */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="hd-card p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Customer Preference</h3>
+            <span className="text-[11px] text-[var(--text-secondary)]">Advisory for Planner &amp; Dispatch</span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Preferred Date 1">
+              <input type="date" className="hd-input text-xs" value={preferredDate1} onChange={e => setPreferredDate1(e.target.value)} />
+            </Field>
+            <Field label="Preferred Date 2">
+              <input type="date" className="hd-input text-xs" value={preferredDate2} onChange={e => setPreferredDate2(e.target.value)} />
+            </Field>
+            <Field label="Preferred Time">
+              <input type="time" className="hd-input text-xs" value={preferredTime} onChange={e => setPreferredTime(e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Preference Note">
+            <input className="hd-input text-xs" placeholder="Gate pass / site coordinator timing notes..." value={preferenceNote} onChange={e => setPreferenceNote(e.target.value)} />
+          </Field>
+        </section>
+
+        <section className="hd-card p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Notifications</h3>
+            <Badge tone="neutral">WhatsApp: {catalog?.flags.whatsappMode ?? 'simulated'}</Badge>
+          </div>
+          <div className="space-y-2 text-xs">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={whatsappCustomer} onChange={e => setWhatsappCustomer(e.target.checked)} />
+              <span>WhatsApp Customer (ticket logged &amp; visit updates — simulated when external provider disabled)</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={whatsappFeedback} onChange={e => setWhatsappFeedback(e.target.checked)} />
+              <span>WhatsApp Feedback (share post-resolution feedback link)</span>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      {/* 6. Diagnostics (Collapsible) */}
+      <section className="hd-card p-4 space-y-3">
+        <button
+          type="button"
+          className="w-full flex items-center justify-between border-b border-[var(--border)] pb-2 text-left"
+          onClick={() => setDiagOpen(v => !v)}
+        >
+          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+            Diagnostics (English, Hindi &amp; Hinglish)
+          </span>
+          {diagOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
+
+        {diagOpen && (
+          <div className="space-y-3">
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="md:col-span-2">
+                <FormLabel htmlFor="cc-problem">Describe Problem (English / Hindi / Hinglish)</FormLabel>
+                <textarea
+                  id="cc-problem"
+                  rows={2}
+                  className="hd-input text-xs"
+                  placeholder="e.g. NVR offline hai aur camera no signal dikha raha hai..."
+                  value={description}
+                  onChange={e => setDescription(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Field label="Detected Device / System">
+                  <input className="hd-input text-xs" value={device} onChange={e => setDevice(e.target.value)} placeholder="Auto-detected or manual" />
+                </Field>
+                <button type="button" className="hd-btn w-full text-xs" onClick={handleGenerateDiagnostics}>
+                  Generate Questions
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              {questions.map((q, idx) => (
+                <div key={q.n} className="rounded border border-[var(--border)] p-2 text-xs space-y-1">
+                  <div className="font-medium">{q.q}</div>
+                  <input
+                    className="hd-input text-xs"
+                    placeholder="Diagnostic answer..."
+                    value={q.a}
+                    onChange={e =>
+                      setQuestions(prev => prev.map((item, i) => (i === idx ? { ...item, a: e.target.value } : item)))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="hd-input text-xs flex-1 min-w-[200px]"
+                placeholder="Add custom diagnostic question..."
+                value={customQ}
+                onChange={e => setCustomQ(e.target.value)}
+              />
+              <button
+                type="button"
+                className="hd-btn text-xs"
+                onClick={() => {
+                  if (!customQ.trim()) return;
+                  setQuestions(prev => [...prev, { n: prev.length + 1, q: customQ.trim(), a: '', custom: true }]);
+                  setCustomQ('');
+                }}
+              >
+                Add Custom Question
+              </button>
+              <button
+                type="button"
+                className="hd-btn text-xs"
+                onClick={() => {
+                  const answered = questions.filter(q => q.a.trim()).map(q => `${q.q}: ${q.a}`).join(' | ');
+                  if (!summary.trim() && (device || description)) {
+                    setSummary(`${device ? `${device}: ` : ''}${description.slice(0, 90) || 'Service Call'}`);
+                  }
+                  if (answered) setAdditionalNotes(prev => (prev ? `${prev}\n${answered}` : answered));
+                }}
+              >
+                Generate Issue Summary
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 8. Services Table */}
+      <section className="hd-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Services</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Select Price Book" className="hd-select text-xs w-56" value={priceBookId} onChange={e => setPriceBookId(e.target.value)}>
+              {(catalog?.priceBooks ?? []).map(pb => (
+                <option key={pb.id} value={pb.id}>{pb.name} ({pb.currency})</option>
+              ))}
+            </select>
+            <button type="button" className="hd-btn text-xs inline-flex items-center gap-1" onClick={() => addServiceLine()}>
+              <Plus className="h-3.5 w-3.5" /> Add New Service Line
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            aria-label="Search Service"
+            className="hd-input text-xs w-64"
+            placeholder="Search configured services..."
+            value={serviceSearch}
+            onChange={e => setServiceSearch(e.target.value)}
+          />
+          <select
+            aria-label="Quick Add Service"
+            className="hd-select text-xs flex-1 min-w-[220px]"
+            value=""
+            onChange={e => {
+              const svc = catalog?.services.find(s => s.id === e.target.value);
+              if (svc) addServiceLine(svc);
+            }}
+          >
+            <option value="">
+              {servicesCount > 0 ? 'Select service to add line...' : 'No services configured (configure Rate Card or sync ERPNext SERVICE items)'}
+            </option>
+            {filteredServices.map(s => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.code}) — {formatInr(s.rate)} / {s.unit}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {servicesCount === 0 && !catalogQuery.isLoading && (
+          <div className="rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+            <span>No active services found in Rate Card or ERPNext SERVICE items. Add items in Rate Card or sync ERPNext items.</span>
+            <button type="button" className="hd-btn text-xs" onClick={() => void handleRefreshMasterData()}>
+              Refresh Master Data
+            </button>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <th className="py-1.5 pr-2">Service</th>
+                <th className="py-1.5 pr-2">Description</th>
+                <th className="py-1.5 pr-2 w-20">Qty</th>
+                <th className="py-1.5 pr-2 w-28">Unit Rate (₹)</th>
+                <th className="py-1.5 pr-2 w-20">Tax %</th>
+                <th className="py-1.5 pr-2 w-20">Disc %</th>
+                <th className="py-1.5 pr-2 text-right">Line Amount</th>
+                <th className="py-1.5 w-10"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {serviceLines.map((line, idx) => {
+                const c = calcLine(line);
+                return (
+                  <tr key={line.key} className="border-b border-[var(--border)] last:border-0">
+                    <td className="py-1.5 pr-2">
+                      <input
+                        className="hd-input text-xs"
+                        value={line.itemName}
+                        placeholder="Service name"
+                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, itemName: e.target.value } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        className="hd-input text-xs"
+                        value={line.description}
+                        placeholder="Description"
+                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0.01}
+                        step="0.01"
+                        className="hd-input text-xs mono"
+                        value={line.qty}
+                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, qty: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        className="hd-input text-xs mono"
+                        value={line.unitRate}
+                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, unitRate: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        className="hd-input text-xs mono"
+                        value={line.taxRate}
+                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, taxRate: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        className="hd-input text-xs mono"
+                        value={line.discountPct}
+                        onChange={e => setServiceLines(prev => prev.map((x, i) => (i === idx ? { ...x, discountPct: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2 text-right mono font-medium">{formatInr(c.total)}</td>
+                    <td className="py-1.5 text-right">
+                      <button type="button" aria-label="Remove service line" className="text-red-600 p-1" onClick={() => setServiceLines(prev => prev.filter((_, i) => i !== idx))}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {serviceLines.length === 0 && (
+                <tr><td colSpan={8} className="py-3 text-center text-[var(--text-secondary)]">No service lines added yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* 9. Parts Table */}
+      <section className="hd-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Parts</h3>
+            <p className="text-[11px] text-[var(--text-secondary)]">Synchronized ERPNext spare/hardware items (no stock deduction or ERPNext invoice created here)</p>
+          </div>
+          <button type="button" className="hd-btn text-xs inline-flex items-center gap-1" onClick={() => addPartLine()}>
+            <Plus className="h-3.5 w-3.5" /> Add New Part Line
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            aria-label="Search Part / Item"
+            className="hd-input text-xs w-64"
+            placeholder="Search spare parts by name, code, group..."
+            value={partSearch}
+            onChange={e => setPartSearch(e.target.value)}
+          />
+          <select
+            aria-label="Quick Add Part"
+            className="hd-select text-xs flex-1 min-w-[220px]"
+            value=""
+            onChange={e => {
+              const part = catalog?.parts.find(p => p.id === e.target.value);
+              if (part) addPartLine(part);
+            }}
+          >
+            <option value="">Select part / item to add line...</option>
+            {filteredParts.map(p => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.code} | {p.itemGroup})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <th className="py-1.5 pr-2">Part / Item</th>
+                <th className="py-1.5 pr-2">Description</th>
+                <th className="py-1.5 pr-2 w-20">Qty</th>
+                <th className="py-1.5 pr-2 w-20">Unit</th>
+                <th className="py-1.5 pr-2 w-28">Unit Rate (₹)</th>
+                <th className="py-1.5 pr-2 w-20">Tax %</th>
+                <th className="py-1.5 pr-2 w-20">Disc %</th>
+                <th className="py-1.5 pr-2 text-right">Line Amount</th>
+                <th className="py-1.5 w-10"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {partLines.map((line, idx) => {
+                const c = calcLine(line);
+                return (
+                  <tr key={line.key} className="border-b border-[var(--border)] last:border-0">
+                    <td className="py-1.5 pr-2">
+                      <input
+                        className="hd-input text-xs"
+                        value={line.itemName}
+                        placeholder="Part name"
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, itemName: e.target.value } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        className="hd-input text-xs"
+                        value={line.description}
+                        placeholder="Description"
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0.01}
+                        step="0.01"
+                        className="hd-input text-xs mono"
+                        value={line.qty}
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, qty: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        className="hd-input text-xs"
+                        value={line.unit}
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        className="hd-input text-xs mono"
+                        value={line.unitRate}
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, unitRate: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        className="hd-input text-xs mono"
+                        value={line.taxRate}
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, taxRate: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        className="hd-input text-xs mono"
+                        value={line.discountPct}
+                        onChange={e => setPartLines(prev => prev.map((x, i) => (i === idx ? { ...x, discountPct: Number(e.target.value) || 0 } : x)))}
+                      />
+                    </td>
+                    <td className="py-1.5 pr-2 text-right mono font-medium">{formatInr(c.total)}</td>
+                    <td className="py-1.5 text-right">
+                      <button type="button" aria-label="Remove part line" className="text-red-600 p-1" onClick={() => setPartLines(prev => prev.filter((_, i) => i !== idx))}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {partLines.length === 0 && (
+                <tr><td colSpan={9} className="py-3 text-center text-[var(--text-secondary)]">No parts added yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* 10. Financial Summary (Right-aligned on desktop) */}
+      <div className="flex justify-end">
+        <section className="hd-card p-4 w-full lg:w-96 space-y-2 text-xs">
+          <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+            <h3 className="font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Financial Summary</h3>
+            <span className="text-[11px] text-[var(--text-secondary)]">Estimated (Server-Verified)</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Sub Total</span>
+            <span className="mono font-medium">{formatInr(financials.subtotal)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span>Tax Amount</span>
+            <span className="mono font-medium">{formatInr(financials.tax)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span>Discount</span>
+            <div className="flex items-center gap-1">
+              <select aria-label="Discount Type" className="hd-select text-[11px] w-16" value={discountType} onChange={e => setDiscountType(e.target.value as 'percent' | 'fixed')}>
+                <option value="percent">%</option>
+                <option value="fixed">₹</option>
+              </select>
+              <input
+                type="number"
+                aria-label="Discount Value"
+                min={0}
+                step="0.01"
+                className="hd-input text-xs mono w-20 text-right"
+                value={discountValue}
+                onChange={e => setDiscountValue(e.target.value)}
+              />
+              <span className="mono w-20 text-right">-{formatInr(financials.discount)}</span>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span>Adjustment (₹)</span>
+            <input
+              type="number"
+              aria-label="Adjustment Amount"
+              step="0.01"
+              className="hd-input text-xs mono w-24 text-right"
+              value={adjustmentAmount}
+              onChange={e => setAdjustmentAmount(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-between border-t border-[var(--border)] pt-2 text-sm font-bold text-[#0f6e56]">
+            <span>Grand Total</span>
+            <span className="mono">{formatInr(financials.grandTotal)}</span>
+          </div>
+        </section>
+      </div>
+
+      {/* 11. Service Tasks + 12. Notes & Attachments */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="hd-card p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">Service Tasks</h3>
+            <button
+              type="button"
+              className="hd-btn text-xs inline-flex items-center gap-1"
+              onClick={() =>
+                setServiceTasks(prev => [...prev, { key: `tsk-${Date.now()}`, title: '', instructions: '', assetId: assetIds[0] ?? '', serviceRef: '' }])
+              }
+            >
+              <Plus className="h-3.5 w-3.5" /> Add New Line
+            </button>
+          </div>
+          <div className="space-y-2 text-xs">
+            {serviceTasks.map((t, idx) => (
+              <div key={t.key} className="rounded border border-[var(--border)] p-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="mono text-[11px] font-semibold">Task #{idx + 1}</span>
+                  <button type="button" className="text-red-600 text-[11px]" onClick={() => setServiceTasks(prev => prev.filter((_, i) => i !== idx))}>
+                    Remove
+                  </button>
+                </div>
+                <input
+                  className="hd-input text-xs"
+                  placeholder="Task description *"
+                  value={t.title}
+                  onChange={e => setServiceTasks(prev => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))}
+                />
+                <input
+                  className="hd-input text-xs"
+                  placeholder="Engineer instructions / checklist notes"
+                  value={t.instructions}
+                  onChange={e => setServiceTasks(prev => prev.map((x, i) => (i === idx ? { ...x, instructions: e.target.value } : x)))}
+                />
+              </div>
+            ))}
+            {serviceTasks.length === 0 && <div className="text-[var(--text-secondary)]">No service tasks added.</div>}
+          </div>
+        </section>
+
+        <section className="hd-card p-4 space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)] border-b border-[var(--border)] pb-2">
+            Notes and Attachments
+          </h3>
+          <Field label="Additional Notes">
+            <textarea rows={2} className="hd-input text-xs" value={additionalNotes} onChange={e => setAdditionalNotes(e.target.value)} placeholder="Internal coordination or customer notes..." />
+          </Field>
+
+          <div
+            onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={e => { e.preventDefault(); setDragOver(false); void handleFilesSelected(e.dataTransfer.files); }}
+            className={`rounded-lg border-2 border-dashed p-4 text-center text-xs transition-colors ${
+              dragOver ? 'border-[#0f6e56] bg-emerald-50/50' : 'border-[var(--border)] bg-[var(--bg-secondary)]'
+            }`}
+          >
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={e => void handleFilesSelected(e.target.files)}
+            />
+            <Upload className="h-5 w-5 mx-auto mb-1 text-[#0f6e56]" />
+            <div className="font-medium">Drag &amp; drop files here, or click to select</div>
+            <button type="button" className="hd-btn text-xs mt-2" disabled={uploadBusy} onClick={() => fileRef.current?.click()}>
+              {uploadBusy ? `Uploading (${uploadProgress}%)...` : 'Select Files'}
+            </button>
+          </div>
+
+          {attachments.length > 0 && (
+            <ul className="space-y-1 text-xs">
+              {attachments.map(att => (
+                <li key={att.id} className="flex items-center justify-between rounded border border-[var(--border)] px-2.5 py-1.5">
+                  <span className="truncate">{att.original_name} ({Math.max(1, Math.round((att.size_bytes ?? 0) / 1024))} KB)</span>
+                  <button type="button" className="text-red-600 text-[11px]" onClick={() => void handleRemoveAttachment(att.id)}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* Sticky Action Bar */}
+      <div className="sticky bottom-0 z-20 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)]/95 backdrop-blur px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3">
+        <button type="button" className="hd-btn text-xs" onClick={() => resetForm(false)} disabled={Boolean(submitting)}>
+          Clear Form
+        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="hd-btn text-xs"
+            disabled={Boolean(submitting)}
+            onClick={() => void submitCall('draft')}
+          >
+            {submitting === 'draft' ? 'Saving Draft...' : 'Save Draft'}
+          </button>
+          <button
+            id="cc-submit-btn"
+            type="button"
+            className="hd-btn hd-btn-primary text-xs"
+            disabled={Boolean(submitting)}
+            onClick={() => void submitCall('create')}
+          >
+            {submitting === 'create' ? 'Creating Call...' : 'Create Call'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

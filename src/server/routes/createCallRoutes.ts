@@ -1,0 +1,607 @@
+import express, { type RequestHandler } from 'express';
+import { z } from 'zod';
+import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
+import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
+import { BadRequestError, ConflictError, NotFoundError } from '../errors.ts';
+import { evaluateTicketCoverage } from '../services/coverageService.ts';
+import { getOptionsSnapshot } from '../services/selectOptionsService.ts';
+import { createServiceCall } from '../services/serviceCallService.ts';
+import { previewSlaDeadlines } from '../services/slaEngine.ts';
+import { generateLocalTicketId } from '../services/ticketService.ts';
+import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
+
+const INDIAN_STATES = [
+  'Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar',
+  'Chandigarh', 'Chhattisgarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Goa',
+  'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jammu and Kashmir', 'Jharkhand', 'Karnataka',
+  'Kerala', 'Ladakh', 'Lakshadweep', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya',
+  'Mizoram', 'Nagaland', 'Odisha', 'Puducherry', 'Punjab', 'Rajasthan', 'Sikkim',
+  'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
+] as const;
+
+const PRIORITY_MAP: Record<string, 'P1' | 'P2' | 'P3' | 'P4'> = {
+  Critical: 'P1',
+  High: 'P2',
+  Medium: 'P3',
+  Low: 'P4',
+  P1: 'P1',
+  P2: 'P2',
+  P3: 'P3',
+  P4: 'P4',
+};
+
+const lineItemInputSchema = z.object({
+  lineKind: z.enum(['service', 'part']),
+  itemCode: z.string().trim().max(80).default(''),
+  itemName: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000).default(''),
+  unit: z.string().trim().max(32).default('Nos'),
+  qty: z.coerce.number().positive().max(10_000),
+  unitRate: z.coerce.number().min(0).max(10_000_000),
+  taxRate: z.coerce.number().min(0).max(50).default(18),
+  discountPct: z.coerce.number().min(0).max(100).default(0),
+});
+
+const taskInputSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  instructions: z.string().trim().max(2000).default(''),
+  assetId: z.coerce.bigint().nullable().optional(),
+  serviceRef: z.string().trim().max(120).default(''),
+});
+
+const toPaise = (n: number) => Math.round(n * 100);
+const fromPaise = (p: number) => Math.round(p) / 100;
+
+export function recalculateCallFinancials(
+  items: Array<z.infer<typeof lineItemInputSchema>>,
+  discountType: 'percent' | 'fixed',
+  discountValue: number,
+  adjustmentAmount: number,
+) {
+  let subtotalPaise = 0;
+  let taxPaise = 0;
+
+  const computedLines = items.map((item, idx) => {
+    const grossPaise = toPaise(item.qty * item.unitRate);
+    const lineDiscPaise = Math.round((grossPaise * item.discountPct) / 100);
+    const netSubPaise = Math.max(0, grossPaise - lineDiscPaise);
+    const lineTaxPaise = Math.round((netSubPaise * item.taxRate) / 100);
+    const lineTotalPaise = netSubPaise + lineTaxPaise;
+    subtotalPaise += netSubPaise;
+    taxPaise += lineTaxPaise;
+    return {
+      ...item,
+      sortOrder: idx,
+      lineSubtotal: fromPaise(netSubPaise),
+      lineTax: fromPaise(lineTaxPaise),
+      lineTotal: fromPaise(lineTotalPaise),
+    };
+  });
+
+  let headerDiscountPaise = 0;
+  if (discountValue < 0) throw new BadRequestError('Discount cannot be negative');
+  if (discountType === 'percent') {
+    if (discountValue > 100) throw new BadRequestError('Percentage discount cannot exceed 100%');
+    headerDiscountPaise = Math.round((subtotalPaise * discountValue) / 100);
+  } else {
+    headerDiscountPaise = toPaise(discountValue);
+    if (headerDiscountPaise > subtotalPaise) {
+      throw new BadRequestError('Fixed discount cannot exceed subtotal');
+    }
+  }
+
+  const adjPaise = toPaise(adjustmentAmount);
+  const grandPaise = subtotalPaise + taxPaise - headerDiscountPaise + adjPaise;
+  if (grandPaise < 0) {
+    throw new BadRequestError('Grand total cannot be negative');
+  }
+
+  return {
+    lines: computedLines,
+    subtotalAmount: fromPaise(subtotalPaise),
+    taxAmount: fromPaise(taxPaise),
+    discountAmount: fromPaise(headerDiscountPaise),
+    adjustmentAmount: fromPaise(adjPaise),
+    grandTotal: fromPaise(grandPaise),
+  };
+}
+
+export function createCreateCallRouter(deps: {
+  prisma: PrismaClient;
+  authenticate: RequestHandler;
+}) {
+  const router = express.Router();
+  const { prisma, authenticate } = deps;
+
+  // ── 1. Unified Create Call Catalog (Services, Parts, PriceBooks, Categories, ChargeTypes) ──
+  router.get('/api/create-call/catalog', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+
+      const [rates, serviceItems, partItems, categories, optionsSnap, taxSetting] = await Promise.all([
+        prisma.chargeRate.findMany({ where: { branchId, isActive: true }, orderBy: { name: 'asc' } }),
+        prisma.erpnextItem.findMany({
+          where: { branchId, isDeleted: false, disabled: false, itemGroup: 'SERVICE' },
+          orderBy: { itemName: 'asc' },
+        }),
+        prisma.erpnextItem.findMany({
+          where: { branchId, isDeleted: false, disabled: false, itemGroup: { not: 'SERVICE' } },
+          orderBy: { itemName: 'asc' },
+        }),
+        prisma.ticketCategory.findMany({
+          where: { branchId, isDeleted: false, isActive: true },
+          orderBy: [{ parentId: 'asc' }, { name: 'asc' }],
+        }),
+        getOptionsSnapshot(prisma),
+        prisma.appSetting.findUnique({ where: { key: 'default_tax_rate' } }),
+      ]);
+
+      let priceBooks = await prisma.priceBook.findMany({
+        where: { branchId, isActive: true },
+        orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+      });
+      if (priceBooks.length === 0) {
+        const pb = await prisma.priceBook.create({
+          data: { branchId, code: 'STD-INR', name: 'Standard Rate Card & ERPNext (INR)', currency: 'INR', isDefault: true, isActive: true },
+        });
+        priceBooks = [pb];
+      }
+
+      const defaultTaxRate = Number(taxSetting?.value ?? 18) || 18;
+      const rateServices = rates
+        .filter(r => r.lineType !== 'Material')
+        .map(r => ({
+          id: `rate-${r.id}`,
+          code: `RC-${r.id}`,
+          name: r.name,
+          description: `${r.lineType} (${r.unit})`,
+          unit: r.unit || 'per visit',
+          rate: Number(r.rate),
+          taxRate: defaultTaxRate,
+          source: 'rate_card' as const,
+        }));
+
+      const seenSvcNames = new Set(rateServices.map(s => s.name.trim().toLowerCase()));
+      const erpServices = serviceItems
+        .filter(it => !seenSvcNames.has(it.itemName.trim().toLowerCase()))
+        .map(it => ({
+          id: `erp-${it.id}`,
+          code: it.itemCode,
+          name: it.itemName,
+          description: `ERPNext Service (${it.itemCode})`,
+          unit: 'Visit',
+          rate: 0,
+          taxRate: defaultTaxRate,
+          source: 'erpnext_service' as const,
+        }));
+
+      const parts = partItems.map(it => ({
+        id: `part-${it.id}`,
+        code: it.itemCode,
+        name: it.itemName,
+        itemGroup: it.itemGroup ?? 'General',
+        brand: it.brand ?? '',
+        unit: 'Nos',
+        rate: 0,
+        taxRate: defaultTaxRate,
+      }));
+
+      res.json(serializeJson({
+        services: [...rateServices, ...erpServices],
+        parts,
+        priceBooks,
+        categories,
+        chargeTypes: optionsSnap.editable.chargeTypes?.visible ?? ['Visit charge', 'Quoted'],
+        ticketSources: optionsSnap.editable.ticketSources?.visible ?? ['Phone', 'Email', 'WhatsApp', 'Portal', 'Walk-in', 'Field'],
+        defaultTaxRate,
+        indianStates: INDIAN_STATES,
+        flags: {
+          whatsappEnabled: false,
+          whatsappMode: process.env.WHATSAPP_MODE ?? 'simulated',
+        },
+      }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 2. Customer Context Loader (Contacts, Sites, Assets, AMCs in one call) ──
+  router.get('/api/create-call/customer-context/:customerId', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const customerId = parseBigIntId(req.params.customerId, 'customerId');
+
+      const customer = await prisma.customer.findFirst({
+        where: { id: customerId, branchId, isDeleted: false },
+      });
+      if (!customer) throw new NotFoundError('Customer not found');
+
+      const [contacts, sites, assets, contracts] = await Promise.all([
+        prisma.contact.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }] }),
+        prisma.site.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: { siteName: 'asc' } }),
+        prisma.asset.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: { assetCode: 'asc' } }),
+        prisma.contract.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: { endDate: 'desc' } }),
+      ]);
+
+      res.json(serializeJson({ customer, contacts, sites, assets, contracts }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 3. Authoritative Financial Totals Preview ──
+  router.post('/api/create-call/preview-totals', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const body = z.object({
+        lineItems: z.array(lineItemInputSchema).default([]),
+        discountType: z.enum(['percent', 'fixed']).default('percent'),
+        discountValue: z.coerce.number().min(0).default(0),
+        adjustmentAmount: z.coerce.number().default(0),
+      }).parse(req.body);
+      res.json(recalculateCallFinancials(body.lineItems, body.discountType, body.discountValue, body.adjustmentAmount));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 4. Reopen Saved Draft ──
+  router.get('/api/create-call/draft/:localId', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const ticket = await prisma.ticket.findFirst({
+        where: { branchId, localId: req.params.localId, isDeleted: false },
+        include: {
+          lineItems: { orderBy: { sortOrder: 'asc' } },
+          serviceTasks: { orderBy: { sortOrder: 'asc' } },
+          ticketAssets: true,
+          diagnosticResponses: { orderBy: { position: 'asc' } },
+          attachments: true,
+        },
+      });
+      if (!ticket) throw new NotFoundError('Draft not found');
+      res.json(serializeJson({ ticket }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 5. Atomic Create Call / Save Draft ──
+  router.post('/api/create-call', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+
+      const body = z.object({
+        mode: z.enum(['draft', 'create']).default('create'),
+        draftLocalId: z.string().trim().max(191).optional(),
+        summary: z.string().trim().max(500).default(''),
+        priority: z.enum(['Low', 'Medium', 'High', 'Critical', 'P1', 'P2', 'P3', 'P4']).default('Medium'),
+        callType: z.string().trim().max(32).default('Service'),
+        dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        source: z.string().trim().max(32).default('Phone'),
+        customerId: z.coerce.bigint().nullable().optional(),
+        contactId: z.coerce.bigint().nullable().optional(),
+        contactName: z.string().trim().max(191).default(''),
+        email: z.string().trim().max(191).default(''),
+        phone: z.string().trim().max(64).default(''),
+        mobile: z.string().trim().max(32).default(''),
+        assignedAgentId: z.coerce.bigint().nullable().optional(),
+        agentName: z.string().trim().max(191).default(''),
+        siteId: z.coerce.bigint().nullable().optional(),
+        assetIds: z.array(z.coerce.bigint()).default([]),
+        categoryId: z.coerce.bigint().nullable().optional(),
+        coverageOverride: z.string().trim().max(32).nullable().optional(),
+        coverageOverrideReason: z.string().trim().max(500).optional(),
+        chargeType: z.string().trim().max(40).default('Visit charge'),
+        territoryName: z.string().trim().max(120).default(''),
+        serviceAddressText: z.string().trim().max(1000).default(''),
+        billingAddressText: z.string().trim().max(1000).default(''),
+        placeOfSupply: z.string().trim().max(64).default(''),
+        preferredDate1: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        preferredDate2: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        preferredTime: z.string().trim().max(32).default(''),
+        preferenceNote: z.string().trim().max(1000).default(''),
+        description: z.string().trim().max(5000).default(''),
+        device: z.string().trim().max(120).default(''),
+        diagnostics: z.array(z.object({ question: z.string(), answer: z.string() })).default([]),
+        whatsappCustomer: z.boolean().default(false),
+        whatsappFeedback: z.boolean().default(false),
+        priceBookId: z.coerce.bigint().nullable().optional(),
+        lineItems: z.array(lineItemInputSchema).default([]),
+        discountType: z.enum(['percent', 'fixed']).default('percent'),
+        discountValue: z.coerce.number().min(0).default(0),
+        adjustmentAmount: z.coerce.number().default(0),
+        serviceTasks: z.array(taskInputSchema).default([]),
+        additionalNotes: z.string().trim().max(4000).default(''),
+        batchId: z.string().trim().max(191).optional(),
+        createServiceCall: z.boolean().default(false),
+      }).parse(req.body);
+
+      const mappedPriority = PRIORITY_MAP[body.priority] ?? 'P3';
+
+      if (body.mode === 'create') {
+        if (!body.summary.trim()) throw new BadRequestError('Call summary is required');
+        if (!body.customerId) throw new BadRequestError('Company / Customer is required to create a call');
+        if (body.coverageOverride && !body.coverageOverrideReason?.trim()) {
+          throw new BadRequestError('Coverage override reason is required');
+        }
+      }
+
+      const financials = recalculateCallFinancials(
+        body.lineItems,
+        body.discountType,
+        body.discountValue,
+        body.adjustmentAmount,
+      );
+
+      const result = await prisma.$transaction(async tx => {
+        const customer = body.customerId
+          ? await tx.customer.findFirst({ where: { id: body.customerId, branchId, isDeleted: false } })
+          : null;
+        if (body.customerId && !customer) throw new NotFoundError('Selected customer not found in active branch');
+
+        const site = body.siteId
+          ? await tx.site.findFirst({ where: { id: body.siteId, branchId, isDeleted: false } })
+          : null;
+
+        let coverageResult = { coverageType: 'Chargeable', amcContractId: null as bigint | null };
+        if (body.mode === 'create' && customer && site && body.categoryId) {
+          const cov = await evaluateTicketCoverage(tx as unknown as PrismaClient, {
+            branchId,
+            customerId: customer.id,
+            siteId: site.id,
+            categoryId: body.categoryId,
+            assetIds: body.assetIds,
+          });
+          coverageResult = {
+            coverageType: body.coverageOverride || cov.chargeType,
+            amcContractId: cov.matchedContractId ? BigInt(cov.matchedContractId) : null,
+          };
+        } else if (body.coverageOverride) {
+          coverageResult = { coverageType: body.coverageOverride, amcContractId: null };
+        }
+
+        let slaPreview: Awaited<ReturnType<typeof previewSlaDeadlines>> | null = null;
+        if (body.mode === 'create') {
+          try {
+            slaPreview = await previewSlaDeadlines(tx as unknown as PrismaClient, {
+              branchId,
+              priority: mappedPriority,
+            });
+          } catch (err) {
+            if (!(err instanceof NotFoundError)) throw err;
+          }
+        }
+
+        const existingDraft = body.draftLocalId
+          ? await tx.ticket.findFirst({ where: { branchId, localId: body.draftLocalId, isDeleted: false } })
+          : null;
+
+        if (existingDraft && existingDraft.zohoStatus !== 'draft' && existingDraft.localStatus !== 'Draft' && existingDraft.localStatus !== 'draft') {
+          throw new ConflictError('This call has already been created and cannot be resubmitted');
+        }
+
+        const localId = existingDraft?.localId ?? generateLocalTicketId();
+        let ticketNumber = existingDraft?.ticketNumber ?? null;
+        if (body.mode === 'create' && !ticketNumber) {
+          const now = new Date();
+          const scopeKey = `TKT-${String(now.getUTCFullYear()).slice(-2)}${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+          const rows = await tx.$queryRaw<Array<{ last_value: bigint }>>`
+            INSERT INTO "number_sequences" ("branch_id", "scope_key", "last_value", "updated_at")
+            VALUES (${branchId}, ${scopeKey}, 1, NOW())
+            ON CONFLICT ("branch_id", "scope_key")
+            DO UPDATE SET "last_value" = "number_sequences"."last_value" + 1, "updated_at" = NOW()
+            RETURNING "last_value"
+          `;
+          ticketNumber = `${scopeKey}-${String(Number(rows[0]!.last_value)).padStart(4, '0')}`;
+        }
+
+        const ticketData = {
+          branchId,
+          summary: body.summary || '(Draft Call)',
+          subject: (body.summary || '(Draft Call)').slice(0, 120),
+          localStatus: body.mode === 'draft' ? 'draft' : 'New',
+          zohoStatus: body.mode === 'draft' ? 'draft' : 'synced',
+          priority: mappedPriority,
+          callType: body.callType,
+          dueDate: body.dueDate ? new Date(`${body.dueDate}T00:00:00.000Z`) : null,
+          source: body.source,
+          customerId: customer?.id ?? null,
+          legacyCompanyId: customer?.id.toString() ?? null,
+          companyName: customer?.name ?? '',
+          rawPayload: JSON.stringify({
+            ticket_id: ticketNumber ?? localId,
+            company: customer?.name ?? '',
+            company_id: customer?.id.toString() ?? '',
+            summary: body.summary || '(Draft Call)',
+            description: body.description,
+            priority: mappedPriority,
+            service: financials.lines[0]?.itemName ?? '',
+            phone: body.phone,
+            email: body.email,
+            agent: body.agentName,
+          }),
+          contactId: body.contactId ?? null,
+          contactName: body.contactName,
+          email: body.email,
+          phone: body.phone,
+          mobile: body.mobile,
+          assignedAgentId: body.assignedAgentId ?? null,
+          agent: body.agentName,
+          serviceSiteId: site?.id ?? null,
+          categoryId: body.categoryId ?? null,
+          coverageType: coverageResult.coverageType,
+          coverageOverrideReason: body.coverageOverrideReason ?? null,
+          coverageOverriddenBy: body.coverageOverride ? actor.userId : null,
+          contractId: coverageResult.amcContractId,
+          territoryName: body.territoryName || site?.zone || '',
+          addressText: body.serviceAddressText || site?.address || customer?.defaultAddressText || '',
+          billingAddressText: body.billingAddressText || customer?.defaultAddressText || '',
+          placeOfSupply: body.placeOfSupply,
+          preferredDate1: body.preferredDate1 ? new Date(`${body.preferredDate1}T00:00:00.000Z`) : null,
+          preferredDate2: body.preferredDate2 ? new Date(`${body.preferredDate2}T00:00:00.000Z`) : null,
+          preferredTime: body.preferredTime,
+          preferenceNote: body.preferenceNote,
+          description: body.description,
+          device: body.device,
+          diagnostics: JSON.stringify(body.diagnostics),
+          whatsappCustomer: body.whatsappCustomer,
+          whatsappFeedback: body.whatsappFeedback,
+          additionalNotes: body.additionalNotes,
+          priceBookId: body.priceBookId ?? null,
+          subtotalAmount: new Prisma.Decimal(financials.subtotalAmount.toFixed(2)),
+          taxAmount: new Prisma.Decimal(financials.taxAmount.toFixed(2)),
+          discountType: body.discountType,
+          discountValue: new Prisma.Decimal(body.discountValue.toFixed(2)),
+          discountAmount: new Prisma.Decimal(financials.discountAmount.toFixed(2)),
+          adjustmentAmount: new Prisma.Decimal(financials.adjustmentAmount.toFixed(2)),
+          grandTotal: new Prisma.Decimal(financials.grandTotal.toFixed(2)),
+          quotedCharge: new Prisma.Decimal(financials.grandTotal.toFixed(2)),
+          ticketNumber,
+          ticketNo: ticketNumber,
+          slaPolicyId: slaPreview?.policyId ? BigInt(slaPreview.policyId) : null,
+          responseDueAt: slaPreview?.responseDueAt ?? null,
+          resolutionDueAt: slaPreview?.resolutionDueAt ?? null,
+          createdAtUtc: existingDraft?.createdAtUtc ?? new Date(),
+          updatedBy: actor.userId,
+          createdBy: existingDraft?.createdBy ?? actor.userId,
+        };
+
+        const ticket = existingDraft
+          ? await tx.ticket.update({ where: { id: existingDraft.id }, data: ticketData })
+          : await tx.ticket.create({ data: { localId, ...ticketData } });
+
+        // Replace child lines/tasks/assets/diagnostics cleanly
+        await tx.ticketLineItem.deleteMany({ where: { ticketId: ticket.id } });
+        if (financials.lines.length > 0) {
+          await tx.ticketLineItem.createMany({
+            data: financials.lines.map(l => ({
+              branchId,
+              ticketId: ticket.id,
+              lineKind: l.lineKind,
+              itemCode: l.itemCode,
+              itemName: l.itemName,
+              description: l.description,
+              unit: l.unit,
+              qty: new Prisma.Decimal(l.qty.toFixed(2)),
+              unitRate: new Prisma.Decimal(l.unitRate.toFixed(2)),
+              taxRate: new Prisma.Decimal(l.taxRate.toFixed(2)),
+              discountPct: new Prisma.Decimal(l.discountPct.toFixed(2)),
+              lineSubtotal: new Prisma.Decimal(l.lineSubtotal.toFixed(2)),
+              lineTax: new Prisma.Decimal(l.lineTax.toFixed(2)),
+              lineTotal: new Prisma.Decimal(l.lineTotal.toFixed(2)),
+              sortOrder: l.sortOrder,
+            })),
+          });
+        }
+
+        await tx.ticketServiceTask.deleteMany({ where: { ticketId: ticket.id } });
+        if (body.serviceTasks.length > 0) {
+          await tx.ticketServiceTask.createMany({
+            data: body.serviceTasks.map((t, idx) => ({
+              branchId,
+              ticketId: ticket.id,
+              title: t.title,
+              instructions: t.instructions,
+              assetId: t.assetId ?? null,
+              serviceRef: t.serviceRef,
+              sortOrder: idx,
+            })),
+          });
+        }
+
+        await tx.ticketAsset.deleteMany({ where: { ticketId: ticket.id } });
+        if (body.assetIds.length > 0) {
+          await tx.ticketAsset.createMany({
+            data: [...new Set(body.assetIds.map(String))].map(aid => ({
+              branchId,
+              ticketId: ticket.id,
+              assetId: BigInt(aid),
+            })),
+          });
+        }
+
+        await tx.diagnosticResponse.deleteMany({ where: { ticketId: ticket.id } });
+        if (body.diagnostics.length > 0) {
+          await tx.diagnosticResponse.createMany({
+            data: body.diagnostics.map((d, idx) => ({
+              branchId,
+              ticketId: ticket.id,
+              position: idx + 1,
+              question: d.question,
+              answer: d.answer,
+            })),
+          });
+        }
+
+        if (body.batchId) {
+          await tx.attachment.updateMany({
+            where: { branchId, batchId: body.batchId },
+            data: { ticketId: ticket.id },
+          });
+        }
+
+        await tx.ticketHistory.create({
+          data: {
+            branchId,
+            ticketId: ticket.id,
+            kind: body.mode === 'draft' ? 'draft_saved' : 'call_created',
+            activityType: 'System',
+            fromStatus: existingDraft?.localStatus ?? null,
+            toStatus: ticket.localStatus,
+            note: body.mode === 'draft' ? 'Saved Create Call draft' : `Created call ${ticketNumber}`,
+            actorRef: actor.actorRef,
+            userId: actor.userId,
+            atUtc: new Date(),
+          },
+        });
+
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          action: body.mode === 'draft' ? 'create_call.draft' : 'create_call.submit',
+          actorRef: actor.actorRef,
+          subjectRef: ticketNumber ?? ticket.localId,
+          outcome: 'succeeded',
+        });
+
+        return ticket;
+      });
+
+      let serviceCall: unknown = null;
+      if (body.mode === 'create' && body.createServiceCall && body.customerId && body.siteId && body.categoryId) {
+        serviceCall = await createServiceCall(prisma, {
+          branchId,
+          callType: body.callType === 'AMC' ? 'AMC Visit' : body.callType === 'Installation' ? 'Installation' : 'Complaint',
+          ticketId: result.id,
+          customerId: body.customerId,
+          siteId: body.siteId,
+          contactId: body.contactId ?? null,
+          categoryId: body.categoryId,
+          subject: body.summary.slice(0, 120),
+          description: body.description,
+          priority: mappedPriority,
+          coverage: (result.coverageType === 'Free AMC' || result.coverageType === 'AMC'
+            ? 'AMC'
+            : result.coverageType === 'Free Warranty' || result.coverageType === 'Warranty'
+              ? 'Warranty'
+              : 'Chargeable') as 'AMC' | 'Warranty' | 'Chargeable',
+          chargeType: (['Visit charge', 'Quoted', 'Free (AMC)', 'Free (Warranty)'].includes(body.chargeType)
+            ? body.chargeType
+            : 'Visit charge') as 'Visit charge' | 'Quoted' | 'Free (AMC)' | 'Free (Warranty)',
+          actorId: actor.userId,
+          actorRef: actor.actorRef,
+        });
+      }
+
+      res.status(body.mode === 'draft' ? 200 : 201).json(serializeJson({
+        ticket: result,
+        financials,
+        serviceCall,
+      }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

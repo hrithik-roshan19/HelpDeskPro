@@ -24,6 +24,7 @@ test(
     loadLocalEnvFile();
     process.env.ERPNEXT_MODE = 'simulated';
     process.env.ERPNEXT_LIVE_AUTHORIZED = 'false';
+    process.env.LYSTLOC_MODE = 'simulated';
     const baseEnv = loadEnv();
     const testDbUrl = resolveTestDatabaseUrl(process.env)!;
     const prisma = createPrismaClient(testDbUrl, 'helpdesk_pro_pern_test');

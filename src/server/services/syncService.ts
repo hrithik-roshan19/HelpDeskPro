@@ -181,7 +181,7 @@ export async function refreshMasterDataForBranch(
         trigger: 'schedule',
       }).catch(() => {});
     }
-    const [rawCustomers, rawContacts, rawRates, rawZones] = await Promise.all([
+    const [rawCustomers, rawContacts, rawRates, rawServiceItems, rawZones] = await Promise.all([
       prisma.customer.findMany({
         where: { branchId, isDeleted: false },
         include: {
@@ -200,6 +200,10 @@ export async function refreshMasterDataForBranch(
       prisma.chargeRate.findMany({
         where: { branchId, isActive: true },
         orderBy: { name: 'asc' },
+      }),
+      prisma.erpnextItem.findMany({
+        where: { branchId, isDeleted: false, disabled: false, itemGroup: 'SERVICE' },
+        orderBy: { itemName: 'asc' },
       }),
       prisma.serviceZone.findMany({
         where: { branchId, isDeleted: false, isActive: true },
@@ -235,12 +239,22 @@ export async function refreshMasterDataForBranch(
       };
     });
 
-    const services: MasterDataPayload['services'] = rawRates.map(r => ({
+    const rateServices: MasterDataPayload['services'] = rawRates.map(r => ({
       id: r.id.toString(),
       name: r.name,
       price: Number(r.rate ?? 0),
       unit: r.unit ?? 'Visit',
     }));
+    const seenSvcNames = new Set(rateServices.map(s => s.name.trim().toLowerCase()));
+    const erpServices: MasterDataPayload['services'] = rawServiceItems
+      .filter(it => !seenSvcNames.has(it.itemName.trim().toLowerCase()))
+      .map(it => ({
+        id: `erp-${it.itemCode}`,
+        name: it.itemName,
+        price: 0,
+        unit: 'Visit',
+      }));
+    const services: MasterDataPayload['services'] = [...rateServices, ...erpServices];
 
     const territories: MasterDataPayload['territories'] = rawZones.map(z => ({
       id: z.id.toString(),

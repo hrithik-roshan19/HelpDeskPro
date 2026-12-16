@@ -135,7 +135,7 @@ const NAV_GROUPS: Array<{
       { id: 'native-dashboard', label: 'FSM Dashboard', perm: 'tickets:read' },
       { id: 'native-tickets', label: 'Native Tickets', perm: 'tickets:read' },
       { id: 'native-new-ticket', label: 'New Native Ticket', perm: 'tickets:write' },
-      { id: 'new-call', label: 'New Call', perm: 'tickets:write' },
+      { id: 'new-call', label: 'Create Call', perm: 'tickets:write' },
       { id: 'all-tickets', label: 'All Tickets', badgeKey: 'openTickets', perm: 'tickets:read' },
       { id: 'today', label: 'Today', badgeKey: 'todayCalls', perm: 'tickets:read' },
       { id: 'planner', label: 'Call planner', badgeKey: 'planCount', perm: 'tickets:read' },
@@ -189,7 +189,7 @@ const NAV_GROUPS: Array<{
 ];
 
 const VIEW_TITLES: Record<NavViewId, string> = {
-  'new-call': 'Register New Call',
+  'new-call': 'Create Call',
   'all-tickets': 'All Tickets',
   today: 'Today Snapshot',
   feedback: 'Customer Feedback',

@@ -36,3 +36,11 @@
 23. `test:maps` — Geo helpers, OpenStreetMap + Leaflet, tracking & travel claims — **PASS (2/2)**
 24. `test:upstreamLatest` — Upstream `6cf3b35..0e39591` API & UI verification — **PASS**
 25. `test:finalQa` — All 32 modules browser crawl (`0` console/5xx/overflow), multi-day `TravelClaim`, `RecordSidebar` isolation, `320x568`/`768x1024`/`1440x900` — **PASS**
+26. `test:createCall` — Create Call redesign: service/part catalog separation, customer context, server-side financial recalculation, draft->create lifecycle, 409 duplicate guard, and Chromium/Firefox/WebKit responsive UI (`360..1920px`) + 9 screenshots — **PASS**
+
+### Create Call Redesign Regression Update (`2026-12-16`)
+- `npm run typecheck` (`tsc --noEmit && tsc -p tsconfig.client.json --noEmit`): **PASS**
+- `npx prisma validate`: **PASS** (`12` migrations)
+- `npm run build` (`vite build`): **PASS**
+- `npm audit --omit=dev` & `npm audit`: **0 vulnerabilities**
+- **26/26 automated test suites** verified.

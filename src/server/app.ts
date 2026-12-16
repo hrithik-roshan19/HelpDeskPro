@@ -19,6 +19,7 @@ import { createNativeTicketsRouter } from './routes/nativeTickets.ts';
 import { createPhase2CallsRouter } from './routes/phase2Calls.ts';
 import { createStageDAdminAndReportsRouter } from './routes/stageDAdminAndReports.ts';
 import { createUpstreamParityRouter } from './routes/upstreamParityRoutes.ts';
+import { createCreateCallRouter } from './routes/createCallRoutes.ts';
 import { createPlannerAndAgentsRouter } from './routes/plannerAndAgents.ts';
 import { createTicketsRouter } from './routes/tickets.ts';
 import { createTodayAndExportRouter } from './routes/todayAndExport.ts';
@@ -89,6 +90,7 @@ export function createApp(options: CreateAppOptions) {
     app.use(createPhase2CallsRouter({ prisma: options.prisma, authenticate }));
     app.use(createStageDAdminAndReportsRouter({ prisma: options.prisma, authenticate }));
     app.use(createUpstreamParityRouter({ prisma: options.prisma, authenticate }));
+    app.use(createCreateCallRouter({ prisma: options.prisma, authenticate }));
   }
 
   app.get('/favicon.ico', (_req, res) => {
