@@ -3,6 +3,7 @@ import { median } from '../src/server/services/engineerPerformance.ts';
 import assert from 'node:assert/strict';
 import {
   isLystlocLiveAuthorized,
+  isLystlocLiveGpsEnabled,
   LiveLystlocHttpTransport,
   LystlocProviderError,
   parseLystlocLocalTime,
@@ -141,4 +142,10 @@ test('Upstream 4753d79/03e668e/50d67d0: Lystloc time formats, top-level visits, 
   const one = await transport.liveTracking('E1');
   assert.equal(one.length, 1);
   assert.equal(one[0]?.shortAddress, 'Dehradun');
+
+  // Upstream 98f9eb2 attendance codes + LYSTLOC_LIVE_GPS_ENABLED gate
+  assert.equal(buildAttendanceDay({ emp_id: 'E2', attendance: 'P' }, day, new Map()).status, 'Present');
+  assert.equal(buildAttendanceDay({ emp_id: 'E3', attendance: 'HD' }, day, new Map()).status, 'Present');
+  assert.equal(buildAttendanceDay({ emp_id: 'E4', attendance: 'A' }, day, new Map()).status, 'Absent');
+  assert.equal(isLystlocLiveGpsEnabled(), false);
 });

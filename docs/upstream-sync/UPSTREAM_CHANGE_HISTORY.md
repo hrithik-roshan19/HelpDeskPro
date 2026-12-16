@@ -24,6 +24,13 @@
 ## 2026-12-10 — Initial Baseline Reconciliation & Incremental Sync (`2b0eb5a` -> `4feae4e`)
 - Mapped `C:\Users\ritik\Downloads\Zoho-Desk-and-FSM-architecture-main` to `2b0eb5a`; integrated `e3a6420` attachment guards (`c5b4652`).
 
+## 2026-12-16 | da19089 through bbbb1d6 (Live GPS Hold, Dynamic Performance Settings & Local Price Book CRUD)
+
+- Adopted `98f9eb2` & `bbbb1d6`: Lystloc attendance codes (`P`, `HD`, `A`) and optional `LYSTLOC_LIVE_API_KEY` / `LYSTLOC_CUSTOMER_API_KEY` fallback.
+- Put live GPS (`v1.0/get/lt_record`) on hold (`isLystlocLiveGpsEnabled()` gated by `LYSTLOC_LIVE_GPS_ENABLED=true`, default `false`); Live Map and Integration Status display `"Live GPS API access pending from Lystloc."`, while `v1.1/checkins/day` Field Attendance and site visits continue operating.
+- Implemented Dynamic Engineer Performance Settings (`GET/PUT /api/reports/performance/settings` + `TodayDashboardView` editor) and Local Price Book CRUD (`GET/POST/PUT /api/price-books` + `Rate Card & GST` UI).
+- Passed **28/28** suites (**43/43** tests, `0` failed, `0` skipped, `11m6s`), `typecheck`, `prisma validate/generate`, `vite build`, and `npm audit` (`0` vulnerabilities).
+
 ## 2026-12-16 | 50d67d0 through da19089 (Lystloc Live Request Variants & Local Pricing Status)
 
 - Adopted `a210c72` and `da19089`: `LiveLystlocHttpTransport.liveTracking()` cycles supported `emp_id` and `noTimezone` request shapes cleanly, and `syncLystlocLiveTracking()` prioritizes real attendance/engineer Lystloc IDs while skipping `demo-*` IDs.

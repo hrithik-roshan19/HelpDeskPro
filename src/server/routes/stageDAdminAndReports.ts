@@ -1,4 +1,4 @@
-import { engineerPerformance } from '../services/engineerPerformance.ts';
+import { engineerPerformance, getPerformanceSettings, updatePerformanceSettings } from '../services/engineerPerformance.ts';
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
@@ -581,6 +581,32 @@ export function createStageDAdminAndReportsRouter(deps: {
     try {
       const days = z.coerce.number().int().min(1).max(183).default(30).parse(req.query.days);
       res.json(await engineerPerformance(prisma, BigInt(getAuthorizedBranch(req)!.branchId), days));
+    } catch (err) { next(err); }
+  });
+
+  router.get('/api/reports/performance/settings', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
+    try {
+      res.json(await getPerformanceSettings(prisma, BigInt(getAuthorizedBranch(req)!.branchId)));
+    } catch (err) { next(err); }
+  });
+
+  router.put('/api/reports/performance/settings', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const parsed = z.object({
+        minSample: z.coerce.number().int().min(1).max(50).optional(),
+        defaultDays: z.coerce.number().int().refine((n): n is 7 | 30 | 90 | 183 => [7, 30, 90, 183].includes(n), 'Invalid defaultDays').optional(),
+      }).parse(req.body ?? {});
+      const updated = await updatePerformanceSettings(prisma, branchId, parsed);
+      await recordAuditEvent(prisma, {
+        branchId,
+        actorRef: getActor(req).actorRef,
+        action: 'performance.settings.updated',
+        subjectRef: `branch:${branchId}`,
+        outcome: 'succeeded',
+        metadata: updated,
+      });
+      res.json(updated);
     } catch (err) { next(err); }
   });
 

@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "da19089",
-  "lastReviewedCommit": "da19089",
+  "lastFetchedCommit": "bbbb1d6",
+  "lastReviewedCommit": "bbbb1d6",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -38,9 +38,12 @@
     "03e668e",
     "50d67d0",
     "a210c72",
-    "da19089"
+    "da19089",
+    "98f9eb2",
+    "01cf3eb",
+    "bbbb1d6"
   ],
   "targetCheckpoint": "pending-local-checkpoint",
   "lastSyncDate": "2026-12-16",
-  "verificationSummary": "2026-12-16: 28/28 automated suites (43/43 tests) passed, 0 failed, 0 skipped (7m28s); typecheck, prisma validate/generate (15 migrations, 81 tables), vite build (2289 modules), npm audit (0 vulns) passed. Adopted a210c72..da19089 (lt_record request variants + real ID fallback order) and enabled Local Pricing (Rate Card & Price Book independent of ERPNext Item Price). Lystloc v1.1/checkins/day verified HTTP 200 (11 employees); v1.0/get/lt_record (Invalid Input across all shapes and all 11 emp_ids) and v1.1/get/customer_details (API key mismatch) remain provider-blocked; 3 local DB engineers remain unmapped."
+  "verificationSummary": "2026-12-16: 28/28 automated suites (43/43 tests) passed, 0 failed, 0 skipped (11m6s); typecheck, prisma validate/generate (15 migrations, 81 tables), vite build (2289 modules), npm audit (0 vulns) passed. Adopted 98f9eb2 & bbbb1d6 (P/HD/A attendance codes, separate live/customer API key env support), gated live GPS polling behind LYSTLOC_LIVE_GPS_ENABLED=false ('Live GPS API access pending from Lystloc.'), added dynamic Engineer Performance Settings (/api/reports/performance/settings + TodayDashboardView) and Local Price Book CRUD (/api/price-books + Rate Card UI)."
 }

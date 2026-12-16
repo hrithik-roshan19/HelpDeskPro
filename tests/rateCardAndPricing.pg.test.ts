@@ -262,6 +262,43 @@ test(
         'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
         'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
       ].find(p => existsSync(p));
+      // Price Book CRUD & Duplicate prevention + Performance Settings + Integration Status Local Pricing
+      const pbCreate = await request(app)
+        .post('/api/price-books')
+        .set('Authorization', `Bearer ${loginAdmin.body.token}`)
+        .set('X-Branch-Id', b1.id.toString())
+        .send({ code: 'AMC-2026', name: 'AMC Contract Rates 2026', isDefault: true });
+      assert.equal(pbCreate.status, 201);
+      const pbDup = await request(app)
+        .post('/api/price-books')
+        .set('Authorization', `Bearer ${loginAdmin.body.token}`)
+        .set('X-Branch-Id', b1.id.toString())
+        .send({ code: 'AMC-2026', name: 'Duplicate Book' });
+      assert.equal(pbDup.status, 409);
+      const pbList = await request(app)
+        .get('/api/price-books')
+        .set('Authorization', `Bearer ${loginAdmin.body.token}`)
+        .set('X-Branch-Id', b1.id.toString());
+      assert.equal(pbList.status, 200);
+      assert.ok((pbList.body.items as Array<{ code: string }>).some(pb => pb.code === 'AMC-2026'));
+
+      const perfSetPut = await request(app)
+        .put('/api/reports/performance/settings')
+        .set('Authorization', `Bearer ${loginAdmin.body.token}`)
+        .set('X-Branch-Id', b1.id.toString())
+        .send({ minSample: 3, defaultDays: 90 });
+      assert.equal(perfSetPut.status, 200);
+      assert.equal(perfSetPut.body.minSample, 3);
+      assert.equal(perfSetPut.body.defaultDays, 90);
+
+      const intStatus = await request(app)
+        .get('/api/integrations/status')
+        .set('Authorization', `Bearer ${loginAdmin.body.token}`)
+        .set('X-Branch-Id', b1.id.toString());
+      assert.equal(intStatus.status, 200);
+      assert.equal(intStatus.body.localPricing?.enabled, true);
+      assert.equal(intStatus.body.lystlocStatus?.liveGpsStatus, 'Live GPS API access pending from Lystloc.');
+
       const browser = await chromium.launch({ ...(chromePath ? { executablePath: chromePath } : {}), headless: true });
       try {
         const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } });

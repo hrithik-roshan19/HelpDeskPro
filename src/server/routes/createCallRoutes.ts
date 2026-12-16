@@ -255,6 +255,100 @@ export function createCreateCallRouter(deps: {
     }
   });
 
+  // ── 1b. Local Price Book Management ──
+  router.get('/api/price-books', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const items = await prisma.priceBook.findMany({
+        where: { branchId },
+        orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+      });
+      res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/price-books', authenticate, requireBranchAccess('rates:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const body = z.object({
+        code: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/, 'Code must be alphanumeric/hyphen/underscore'),
+        name: z.string().trim().min(2).max(120),
+        isDefault: z.boolean().optional().default(false),
+        isActive: z.boolean().optional().default(true),
+      }).parse(req.body ?? {});
+      const dup = await prisma.priceBook.findUnique({ where: { branchId_code: { branchId, code: body.code.toUpperCase() } } });
+      if (dup) throw new ConflictError('A price book with this code already exists in this branch');
+      const created = await prisma.$transaction(async tx => {
+        if (body.isDefault) {
+          await tx.priceBook.updateMany({ where: { branchId, isDefault: true }, data: { isDefault: false } });
+        }
+        const pb = await tx.priceBook.create({
+          data: {
+            branchId,
+            code: body.code.toUpperCase(),
+            name: body.name,
+            currency: 'INR',
+            isDefault: body.isDefault,
+            isActive: body.isActive,
+          },
+        });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          actorRef: getActor(req).actorRef,
+          action: 'price_book.created',
+          subjectRef: `price_book:${pb.id}`,
+          outcome: 'succeeded',
+          metadata: { code: pb.code, name: pb.name, isDefault: pb.isDefault },
+        });
+        return pb;
+      });
+      res.status(201).json(serializeJson({ item: created }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/price-books/:id', authenticate, requireBranchAccess('rates:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'priceBookId');
+      const body = z.object({
+        name: z.string().trim().min(2).max(120).optional(),
+        isDefault: z.boolean().optional(),
+        isActive: z.boolean().optional(),
+      }).parse(req.body ?? {});
+      const existing = await prisma.priceBook.findFirst({ where: { id, branchId } });
+      if (!existing) throw new NotFoundError('Price book not found');
+      const updated = await prisma.$transaction(async tx => {
+        if (body.isDefault) {
+          await tx.priceBook.updateMany({ where: { branchId, isDefault: true, id: { not: id } }, data: { isDefault: false } });
+        }
+        const pb = await tx.priceBook.update({
+          where: { id },
+          data: {
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.isDefault !== undefined ? { isDefault: body.isDefault } : {}),
+            ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+          },
+        });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          actorRef: getActor(req).actorRef,
+          action: 'price_book.updated',
+          subjectRef: `price_book:${pb.id}`,
+          outcome: 'succeeded',
+          metadata: { code: pb.code, name: pb.name, isDefault: pb.isDefault, isActive: pb.isActive },
+        });
+        return pb;
+      });
+      res.json(serializeJson({ item: updated }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // ── 2. Customer Context Loader (Contacts, Sites, Assets, AMCs in one call) ──
   router.get('/api/create-call/customer-context/:customerId', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
     try {

@@ -51,6 +51,13 @@
 - **Create Call Redesign (`NewCallView.tsx`, `createCallRoutes.ts`, `AppShell.tsx`)**: Renamed page, sidebar nav, header, and submit button to **Create Call** (removed `Create Ticket & Push to FSM`), added additive migration `202612160003_create_call_redesign` (`PriceBook`, `TicketLineItem`, `TicketServiceTask`, and 20 `Ticket` fields), implemented all 15 sections (Call Summary, Contact Details, Asset & Coverage, Address + Quick Site, Customer Preference, English/Hindi/Hinglish Diagnostics, simulated WhatsApp Notifications, Services & Parts line-item tables, server-recalculated INR Financial Summary, Service Tasks, Drag-and-Drop Notes & Attachments without internal batch IDs, and sticky `Clear Form` / `Save Draft` / `Create Call` bar).
 - **Verification**: `npm run typecheck`, `npx prisma validate`, `npm run build`, `npm audit --omit=dev` (`0` vulnerabilities), `npm audit` (`0` vulnerabilities), and **26/26 automated test suites** (including `test:createCall` across Chromium/Firefox/WebKit and `360..1920px` widths + 9 screenshots under `reports/ui-repair/screenshots/create-call/`) passed.
 
+## 16 December 2026 | Live GPS On Hold, Dynamic Performance Settings & Local Price Book CRUD (bbbb1d6)
+
+- **Lystloc Live GPS Placed on Hold**: Gated `v1.0/get/lt_record` behind `LYSTLOC_LIVE_GPS_ENABLED=true` (default `false`); Live Map and Integration Status show `"Live GPS API access pending from Lystloc."` while `v1.1/checkins/day` Field Attendance (including `98f9eb2` `P`/`HD`/`A` codes) and site visits remain active. Added `bbbb1d6` optional `LYSTLOC_LIVE_API_KEY` / `LYSTLOC_CUSTOMER_API_KEY` resolution.
+- **Dynamic Engineer Performance Settings**: Added `getPerformanceSettings()` / `updatePerformanceSettings()` (`BranchSetting` `performance_settings`), `GET/PUT /api/reports/performance/settings`, and Admin editor in `TodayDashboardView.tsx` (`minSample` 1–50, `defaultDays` 7/30/90/183).
+- **Local Price Book Management**: Added `GET/POST/PUT /api/price-books` in `createCallRoutes.ts` and Local Price Books CRUD table in `Phase2CallsViews.tsx` (`Rate Card & GST`).
+- **Final Verification**: `typecheck`, `prisma validate/generate` (`15` migrations, `81` tables), `vite build` (`2289` modules), `npm audit` / `npm audit --omit=dev` (`0` vulns), and **28 / 28 automated suites (`43 / 43` tests)** passed (`11m6s`).
+
 ## 16 December 2026 | Local Pricing & Lystloc Request Variant Sync (da19089)
 
 - **Upstream `a210c72..da19089` Adopted**: `LiveLystlocHttpTransport.liveTracking()` tries supported `emp_id` / `noTimezone` request shapes cleanly, and `syncLystlocLiveTracking()` prioritizes real attendance/engineer Lystloc IDs while skipping `demo-*` IDs.

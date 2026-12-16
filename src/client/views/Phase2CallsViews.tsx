@@ -238,6 +238,47 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
     enabled: Boolean(branchId) && (tab === 'calls' || tab === 'dispatch'),
   });
 
+  const priceBooksQuery = useQuery({
+    queryKey: [branchId, 'price-books'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; code: string; name: string; isDefault: boolean; isActive: boolean }> }>(reqCtx, '/api/price-books'),
+    enabled: Boolean(branchId) && tab === 'rate-card',
+  });
+  const [pbCode, setPbCode] = useState('');
+  const [pbName, setPbName] = useState('');
+  const [pbDefault, setPbDefault] = useState(false);
+
+  const handleCreatePriceBook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch(reqCtx, '/api/price-books', {
+        method: 'POST',
+        body: JSON.stringify({ code: pbCode.trim(), name: pbName.trim(), isDefault: pbDefault }),
+      });
+      setPbCode('');
+      setPbName('');
+      setPbDefault(false);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: [branchId, 'price-books'] }),
+        qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] }),
+      ]);
+      notify('Price book added', 'ok');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Failed to create price book', 'err');
+    }
+  };
+
+  const handleTogglePriceBook = async (id: string, patch: { isActive?: boolean; isDefault?: boolean }) => {
+    try {
+      await apiFetch(reqCtx, `/api/price-books/${id}`, { method: 'PUT', body: JSON.stringify(patch) });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: [branchId, 'price-books'] }),
+        qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] }),
+      ]);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Failed to update price book', 'err');
+    }
+  };
+
   const rateCardQuery = useQuery({
     queryKey: [branchId, 'phase2-rate-card'],
     queryFn: () => apiFetch<{
@@ -1071,6 +1112,75 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               </button>
             </div>
           </form>
+
+          <div className="hd-card p-3 space-y-3 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  Local Price Books (INR)
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Manage local price books independently of ERPNext.
+                </p>
+              </div>
+              <form className="flex flex-wrap items-center gap-2" onSubmit={handleCreatePriceBook}>
+                <input
+                  type="text"
+                  required
+                  placeholder="Code (e.g. AMC-2026)"
+                  value={pbCode}
+                  onChange={e => setPbCode(e.target.value)}
+                  className="hd-input w-32 text-xs"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="Price book name"
+                  value={pbName}
+                  onChange={e => setPbName(e.target.value)}
+                  className="hd-input w-44 text-xs"
+                />
+                <label className="flex items-center gap-1 text-xs">
+                  <input type="checkbox" checked={pbDefault} onChange={e => setPbDefault(e.target.checked)} />
+                  <span>Default</span>
+                </label>
+                <button type="submit" className="hd-btn hd-btn-primary text-xs">Add Price Book</button>
+              </form>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                    <th className="py-1.5 pr-3">Code</th>
+                    <th className="py-1.5 pr-3">Name</th>
+                    <th className="py-1.5 pr-3">Default</th>
+                    <th className="py-1.5 pr-3">Status</th>
+                    <th className="py-1.5">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(priceBooksQuery.data?.items ?? []).map(pb => (
+                    <tr key={pb.id} className="border-b border-[var(--border)] last:border-0">
+                      <td className="py-1.5 pr-3 mono font-medium">{pb.code}</td>
+                      <td className="py-1.5 pr-3">{pb.name}</td>
+                      <td className="py-1.5 pr-3">{pb.isDefault ? <Badge tone="success">Default</Badge> : '—'}</td>
+                      <td className="py-1.5 pr-3">{pb.isActive ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Inactive</Badge>}</td>
+                      <td className="py-1.5 flex gap-2">
+                        {!pb.isDefault && pb.isActive && (
+                          <button type="button" className="text-[#0f6e56] hover:underline" onClick={() => handleTogglePriceBook(pb.id, { isDefault: true })}>
+                            Set Default
+                          </button>
+                        )}
+                        <button type="button" className="text-slate-600 hover:underline" onClick={() => handleTogglePriceBook(pb.id, { isActive: !pb.isActive })}>
+                          {pb.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 

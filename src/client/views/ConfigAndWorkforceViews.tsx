@@ -452,6 +452,7 @@ export function IntegrationsStatusView() {
       mode: Record<string, string | boolean>;
       lystlocStatus?: {
         scheduled: boolean; intervalMinutes: number; retentionDays?: number; workingHoursOnly?: boolean; liveAuthorized?: boolean;
+        liveGpsEnabled?: boolean; liveGpsStatus?: string;
         history: Array<{ id: string; status: string; scheduledAtUtc: string; finishedAtUtc: string | null; lastFailureCode: string | null }>;
         configured: boolean; mapped: number; unmapped: number; locations: number; stale: number;
         engineers: Array<{ id: string; displayName: string; lystlocId: string | null }>;
@@ -586,7 +587,12 @@ export function IntegrationsStatusView() {
           Mode <span className="mono font-medium">{lystlocMode}</span> &middot; API key {tracking.configured ? 'configured' : 'missing'} &middot; Retention {tracking.retentionDays ?? 90}d &middot; {tracking.workingHoursOnly !== false ? 'Working hours Mon–Sat IST' : 'All hours'}
         </p>
         {lystlocMode === 'live-readonly' ? (
-          <p className="text-xs text-emerald-700">Live read-only site check-in adapter verified (`POST checkins/day`). Attendance logins remain excluded; only mapped active engineers are ingested.</p>
+          <div className="space-y-1">
+            <p className="text-xs text-emerald-700">Live read-only site check-in adapter verified (`POST checkins/day`). Attendance and historical site visits are active for mapped engineers.</p>
+            {!tracking.liveGpsEnabled && (
+              <p className="text-xs text-amber-800 font-medium">{tracking.liveGpsStatus ?? 'Live GPS API access pending from Lystloc.'}</p>
+            )}
+          </div>
         ) : (
           <p className="text-xs text-[var(--text-secondary)]">Simulated or gated mode active. Provider check-ins remain isolated from operational GPS until live-readonly is authorized.</p>
         )}

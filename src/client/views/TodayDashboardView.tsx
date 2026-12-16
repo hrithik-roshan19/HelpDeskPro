@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import type { TodayResponse } from '../lib/types.ts';
@@ -126,15 +126,57 @@ type PerformanceRow = {
   visits: { day: string; call: string; reason: string }[];
 };
 
+type PerformanceSettings = {
+  minSample: number;
+  defaultDays: 7 | 30 | 90 | 183;
+  retentionDays: number;
+  workingHoursOnly: boolean;
+  lystlocLiveGpsEnabled: boolean;
+};
+
 function Performance() {
-  const { branchId, reqCtx } = useAuth();
+  const { branchId, reqCtx, notify, can } = useAuth();
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState(30);
   const [search, setSearch] = useState('');
+  const [minSampleInput, setMinSampleInput] = useState(5);
+  const [defaultDaysInput, setDefaultDaysInput] = useState<7 | 30 | 90 | 183>(30);
+
+  const settingsQuery = useQuery({
+    queryKey: [branchId, 'performance-settings'],
+    enabled: open && Boolean(branchId),
+    queryFn: () => apiFetch<PerformanceSettings>(reqCtx, '/api/reports/performance/settings'),
+  });
+
+  useEffect(() => {
+    if (settingsQuery.data) {
+      setDays(settingsQuery.data.defaultDays);
+      setDefaultDaysInput(settingsQuery.data.defaultDays);
+      setMinSampleInput(settingsQuery.data.minSample);
+    }
+  }, [settingsQuery.data]);
+
+  const saveSettingsMut = useMutation({
+    mutationFn: () =>
+      apiFetch<PerformanceSettings>(reqCtx, '/api/reports/performance/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ minSample: minSampleInput, defaultDays: defaultDaysInput }),
+      }),
+    onSuccess: (d) => {
+      notify('Performance settings updated', 'ok');
+      setDays(d.defaultDays);
+      void qc.invalidateQueries({ queryKey: [branchId, 'performance-settings'] });
+      void qc.invalidateQueries({ queryKey: [branchId, 'performance'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
   const report = useQuery({
     queryKey: [branchId, 'performance', days], enabled: open && Boolean(branchId),
     queryFn: () => apiFetch<PerformanceRow[]>(reqCtx, '/api/reports/performance?days=' + days),
   });
+  const minSample = settingsQuery.data?.minSample ?? 5;
   const rows = (report.data ?? []).filter(r => (r.engineer + ' ' + r.category).toLowerCase().includes(search.trim().toLowerCase()));
   const current = rows.filter(r => !r.previous);
   const total = current.reduce((n, r) => n + r.completed, 0);
@@ -179,7 +221,50 @@ function Performance() {
         </div>
       </div>)}
     </div>}
-    <p className="text-xs">Completed assignments by IST date. Medians and first fix rates require five valid samples.</p>
+    <p className="text-xs">
+      Completed assignments by IST date. Medians and first fix rates require {minSample} valid sample(s).
+      {settingsQuery.data && (
+        <span className="ml-2 text-[var(--text-secondary)]">
+          Retention: {settingsQuery.data.retentionDays}d | Working Hours Only: {settingsQuery.data.workingHoursOnly ? 'Yes (Mon–Sat IST)' : 'No'}
+        </span>
+      )}
+    </p>
+    {can('admin:write') && (
+      <details className="rounded border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5 text-xs">
+        <summary className="cursor-pointer font-medium">Performance Settings</summary>
+        <div className="mt-2 flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1">
+            <span>Min samples (1–50)</span>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              className="hd-input w-24 text-xs"
+              value={minSampleInput}
+              onChange={e => setMinSampleInput(Math.max(1, Math.min(50, Number(e.target.value) || 5)))}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span>Default period</span>
+            <select
+              className="hd-select w-32 text-xs"
+              value={defaultDaysInput}
+              onChange={e => setDefaultDaysInput(Number(e.target.value) as 7 | 30 | 90 | 183)}
+            >
+              {[7, 30, 90, 183].map(n => <option key={n} value={n}>{n} days</option>)}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="hd-btn hd-btn-primary text-xs"
+            disabled={saveSettingsMut.isPending}
+            onClick={() => saveSettingsMut.mutate()}
+          >
+            {saveSettingsMut.isPending ? 'Saving...' : 'Save Settings'}
+          </button>
+        </div>
+      </details>
+    )}
     {report.isFetching ? 'Loading...' : report.isError ? 'Unable to load performance' : !rows.length ? 'No matching completions' :
       <div className="overflow-x-auto"><table className="text-xs w-full whitespace-nowrap">
         <thead><tr>{headers.map(h => <th className="p-2 text-left" key={h}>{h}</th>)}<th>Calls</th></tr></thead>

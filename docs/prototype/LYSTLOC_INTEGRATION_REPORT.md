@@ -25,9 +25,9 @@ Using the securely configured `LYSTLOC_API_KEY` in `.env`, read-only inspection 
 
 - The 3 local DB engineers (`Amit Rawat`, `Atul Kumar  Singh`, `Suresh Negi`) remain unmapped (`lystlocId: null`) because their names do not match any of the 11 returned Lystloc employee names and automatic name matching is prohibited.
 - **Endpoint-Wise Verification Status**:
-  - `POST https://api.lystloc.com/v1.1/checkins/day` (JSON): **VERIFIED** (`HTTP 200`, `responseCode: 1`, `11` employees).
-  - `POST https://api.lystloc.com/v1.0/get/lt_record` (JSON `emp_id: ""` and per-employee): **BLOCKED AT PROVIDER** (`HTTP 200`, `responseCode: 0`, `"Invalid Input"`).
-  - `POST https://api.lystloc.com/v1.1/get/customer_details` (JSON): **BLOCKED AT PROVIDER** (`HTTP 200`, `responseCode: 0`, `"Your API key do not match, enter a valid one!"`).
+  - `POST https://api.lystloc.com/v1.1/checkins/day` (JSON): **VERIFIED** (`HTTP 200`, `responseCode: 1`, `11` employees). Active for Field Attendance (`P`/`HD`/`A` codes supported) & historical site visits.
+  - `POST https://api.lystloc.com/v1.0/get/lt_record`: **Awaiting Provider API Access** (`LYSTLOC_LIVE_GPS_ENABLED=false` hold; UI shows `"Live GPS API access pending from Lystloc."`).
+  - `POST https://api.lystloc.com/v1.1/get/customer_details`: **Awaiting Provider API Access** (separate pending dependency; optional `LYSTLOC_CUSTOMER_API_KEY` supported).
 - **Required Lystloc Support Clarifications**:
   1. Enable / confirm module scope for `v1.0/get/lt_record` (live GPS position) and `v1.1/get/customer_details` + `v1.1/get/customer_contact_details` on the tenant's `LYSTLOC_API_KEY`.
   2. Confirm whether `v1.0/get/lt_record` requires a specific `emp_id` format or account-level live-location API permission.

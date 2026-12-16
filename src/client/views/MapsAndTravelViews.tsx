@@ -51,6 +51,8 @@ export function LiveMapView() {
       apiFetch<{
         date: string;
         lystlocMode: string;
+        liveGpsEnabled?: boolean;
+        liveGpsStatus?: string;
         engineers: Array<{
           id: string;
           displayName: string;
@@ -243,7 +245,8 @@ export function LiveMapView() {
           <button
             type="button"
             className="hd-btn text-xs"
-            disabled={refreshLystlocMut.isPending}
+            disabled={refreshLystlocMut.isPending || !liveQ.data?.liveGpsEnabled}
+            title={liveQ.data?.liveGpsEnabled ? 'Sync live GPS positions from Lystloc' : 'Live GPS API access pending from Lystloc.'}
             onClick={() => refreshLystlocMut.mutate()}
           >
             {refreshLystlocMut.isPending ? 'Syncing Lystloc...' : 'Refresh from Lystloc'}
@@ -258,6 +261,13 @@ export function LiveMapView() {
         <div className={`rounded-xl border p-3 text-xs flex items-center justify-between gap-2 ${lyMsg.tone === 'ok' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
           <span>{lyMsg.text}</span>
           <button type="button" className="underline text-xs" onClick={() => setLyMsg(null)}>Dismiss</button>
+        </div>
+      )}
+
+      {!liveQ.data?.liveGpsEnabled && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <strong>{liveQ.data?.liveGpsStatus ?? 'Live GPS API access pending from Lystloc.'}</strong>{' '}
+          Field Attendance and historical site visits remain active under Field Attendance &amp; Lystloc; historical check-ins are never shown as live GPS markers.
         </div>
       )}
 

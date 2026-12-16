@@ -53,12 +53,12 @@
 - `npm audit --omit=dev` & `npm audit`: **0 vulnerabilities**
 - **27/27 automated test suites** verified.
 
-## Final regression | 16 December 2026 (Updated through da19089)
+## Final regression | 16 December 2026 (Updated through bbbb1d6)
 
 Full final verification on branch `prototype/independent-fsm-postgresql`:
 
-- **28 / 28 automated suites (`43 / 43` tests) passed** in sequential execution (`0` failed, `0` cancelled, `0` skipped, `0` todo; duration `7m28s`) using `helpdesk_pro_pern_test` with `ERPNEXT_MODE=simulated` and `LYSTLOC_MODE=simulated`:
-  - `test:audit` (`1/1`), `test:migration` (`4/4`), `test:server` (`5/5`), `test:diagnostics` (`2/2`), `test:lystloc` (`5/5`, including `a210c72` request variants, `4753d79/03e668e/50d67d0` time formats, top-level visits & `lt_record` `emp_id`), `test:pg` (`1/1`, `81` PostgreSQL tables), `test:stageA` (`1/1`), `test:stageB` (`1/1`), `test:stageC` (`1/1`), `test:stageD` (`1/1`), `test:stageE` (`1/1`), `test:stageE1` (`1/1`, 24-cell cross-browser `8/8` Chromium/Firefox/WebKit), `test:refIntegration` (`1/1`), `test:customRoles` (`1/1`), `test:phase2` (`1/1`), `test:phase2:browser` (`1/1`), `test:uiShell` (`1/1`), `test:uiLayout` (`1/1`), `test:erpnextSync` (`2/2`), `test:maps` (`3/3`, including Lystloc attendance, `lt_record` fallback, manual staff mapping & customers), `test:upstreamLatest` (`1/1`), `test:finalQa` (`1/1`), `test:createCall` (`1/1`), `test:pricing` (`1/1`), `test:auth` (`1/1`), `test:api` (`1/1`), `test:e2e` (`1/1`), `test:secperf` (`1/1`, `/today.json p50=32.10ms`).
+- **28 / 28 automated suites (`43 / 43` tests) passed** in sequential execution (`0` failed, `0` cancelled, `0` skipped, `0` todo; duration `11m6s`) using `helpdesk_pro_pern_test` with `ERPNEXT_MODE=simulated` and `LYSTLOC_MODE=simulated`:
+  - `test:audit` (`1/1`), `test:migration` (`4/4`), `test:server` (`5/5`), `test:diagnostics` (`2/2`), `test:lystloc` (`5/5`, including `98f9eb2` `P`/`HD`/`A` codes, `isLystlocLiveGpsEnabled()` hold, `a210c72` variants, `4753d79..50d67d0`), `test:pg` (`1/1`, `81` PostgreSQL tables), `test:stageA` (`1/1`), `test:stageB` (`1/1`), `test:stageC` (`1/1`), `test:stageD` (`1/1`), `test:stageE` (`1/1`), `test:stageE1` (`1/1`, 24-cell cross-browser `8/8` Chromium/Firefox/WebKit), `test:refIntegration` (`1/1`), `test:customRoles` (`1/1`), `test:phase2` (`1/1`), `test:phase2:browser` (`1/1`), `test:uiShell` (`1/1`), `test:uiLayout` (`1/1`), `test:erpnextSync` (`2/2`), `test:maps` (`3/3`, including Lystloc attendance, `lt_record` fallback, manual staff mapping & customers), `test:upstreamLatest` (`1/1`), `test:finalQa` (`1/1`), `test:createCall` (`1/1`), `test:pricing` (`1/1`, including Price Book CRUD, Performance Settings & Integration Status `Local Pricing Enabled` + `Live GPS API access pending from Lystloc.`), `test:auth` (`1/1`), `test:api` (`1/1`), `test:e2e` (`1/1`), `test:secperf` (`1/1`, `/today.json p50=46.00ms`).
 - **Build, Schema & Security Audits (Final Tree)**:
   - `npm run typecheck`: **PASS**
   - `npx prisma validate` & `npx prisma generate`: **PASS** (`15` migrations found, `81` PostgreSQL tables)

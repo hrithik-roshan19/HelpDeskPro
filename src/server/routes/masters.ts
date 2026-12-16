@@ -2,7 +2,10 @@ import { reviewVisit, visitReview } from '../services/visitReview.ts';
 import { queueLystlocSimulation } from '../workers/jobRunner.ts';
 import {
   isLystlocLiveAuthorized,
+  isLystlocLiveGpsEnabled,
   LiveLystlocHttpTransport,
+  resolveLystlocCustomerApiKey,
+  resolveLystlocLiveApiKey,
   SimulatedLystlocTransport,
 } from '../integrations/lystlocClient.ts';
 import { getLystlocRetentionDays, ingestLiveLystlocVisits, purgeExpiredLocations } from '../services/mapsTrackingService.ts';
@@ -255,8 +258,8 @@ export function createMastersRouter(deps: {
   router.post('/api/lystloc/live/refresh', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
-      const transport = isLystlocLiveAuthorized()
-        ? new LiveLystlocHttpTransport()
+      const transport = isLystlocLiveGpsEnabled()
+        ? new LiveLystlocHttpTransport(globalThis.fetch, resolveLystlocLiveApiKey())
         : new SimulatedLystlocTransport();
       const result = await syncLystlocLiveTracking(prisma, branchId, transport);
       await recordAuditEvent(prisma, {
@@ -334,7 +337,7 @@ export function createMastersRouter(deps: {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const transport = isLystlocLiveAuthorized()
-        ? new LiveLystlocHttpTransport()
+        ? new LiveLystlocHttpTransport(globalThis.fetch, resolveLystlocCustomerApiKey())
         : new SimulatedLystlocTransport();
       const result = await syncLystlocCustomers(prisma, branchId, transport);
       res.json(serializeJson(result));
@@ -346,7 +349,7 @@ export function createMastersRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'customerId');
       const transport = isLystlocLiveAuthorized()
-        ? new LiveLystlocHttpTransport()
+        ? new LiveLystlocHttpTransport(globalThis.fetch, resolveLystlocCustomerApiKey())
         : new SimulatedLystlocTransport();
       res.json(serializeJson(await getLystlocCustomerContacts(prisma, branchId, transport, id, req.query.refresh === '1')));
     } catch (err) { next(err); }
@@ -419,6 +422,10 @@ export function createMastersRouter(deps: {
             orderBy: { id: 'desc' }, take: 20, select: { id: true, status: true, scheduledAtUtc: true, finishedAtUtc: true, lastFailureCode: true } }),
           configured: Boolean(process.env.LYSTLOC_API_KEY?.trim()),
           liveAuthorized: isLystlocLiveAuthorized(),
+          liveGpsEnabled: isLystlocLiveGpsEnabled(),
+          liveGpsStatus: isLystlocLiveGpsEnabled()
+            ? 'Live GPS Enabled'
+            : 'Live GPS API access pending from Lystloc.',
           mapped: people.filter(e => e.lystlocId).length,
           unmapped: people.filter(e => !e.lystlocId).length,
           locations: fixes.length,

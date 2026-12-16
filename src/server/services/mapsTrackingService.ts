@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { recordAuditEvent } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
-import { isLystlocLiveAuthorized } from '../integrations/lystlocClient.ts';
+import { isLystlocLiveAuthorized, isLystlocLiveGpsEnabled } from '../integrations/lystlocClient.ts';
 import { istDateString } from '../utils/calendar.ts';
 import {
   directionsLink,
@@ -633,6 +633,10 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
         : process.env.LYSTLOC_MODE ?? 'simulated',
     retentionDays: getLystlocRetentionDays(),
     workingHoursOnly: process.env.LYSTLOC_WORKING_HOURS_ONLY !== 'false',
+    liveGpsEnabled: isLystlocLiveGpsEnabled(),
+    liveGpsStatus: isLystlocLiveGpsEnabled()
+      ? 'Live GPS Enabled'
+      : 'Live GPS API access pending from Lystloc.',
     engineers: engineers.map(e => {
       const ageMin = e.lastSeenAt ? Math.round((nowMs - e.lastSeenAt.getTime()) / 60_000) : null;
       const att = attendanceRows.find(a => a.engineerId === e.id);

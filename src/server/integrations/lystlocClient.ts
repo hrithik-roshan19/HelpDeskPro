@@ -80,6 +80,22 @@ export function isLystlocLiveAuthorized(): boolean {
   );
 }
 
+/** Live GPS (v1.0/get/lt_record) stays disabled until Lystloc grants & verifies live GPS API access. */
+export function isLystlocLiveGpsEnabled(): boolean {
+  return (
+    isLystlocLiveAuthorized()
+    && process.env.LYSTLOC_LIVE_GPS_ENABLED === 'true'
+  );
+}
+
+export function resolveLystlocLiveApiKey(): string {
+  return (process.env.LYSTLOC_LIVE_API_KEY ?? process.env.LYSTLOC_API_KEY ?? '').trim();
+}
+
+export function resolveLystlocCustomerApiKey(): string {
+  return (process.env.LYSTLOC_CUSTOMER_API_KEY ?? process.env.LYSTLOC_API_KEY ?? '').trim();
+}
+
 export function resolveLystlocCheckinsUrl(): string {
   const explicit = (process.env.LYSTLOC_API_URL ?? '').trim();
   return explicit || DEFAULT_LYSTLOC_CHECKINS_URL;

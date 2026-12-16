@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
 import {
   isLystlocLiveAuthorized,
+  isLystlocLiveGpsEnabled,
   LystlocProviderError,
   parseLystlocLocalTime,
   parseSiteVisitsDetailed,
@@ -114,12 +115,19 @@ export function buildAttendanceDay(
 
   const lystlocStatus = str(emp.attendance, 60);
   const open = sessions.some((s) => s.open);
-  const status: 'Present' | 'Checked out' | 'Absent' =
-    !sessions.length && !/present/i.test(lystlocStatus)
-      ? 'Absent'
-      : isToday && (open || /^present$/i.test(lystlocStatus))
+  // Upstream 98f9eb2: support Lystloc attendance codes (P = present, HD = half day, A = absent)
+  const saysPresent =
+    (/present|half|late|on ?duty|working|logged ?in/i.test(lystlocStatus) || /^(p|hd|h|pr)$/i.test(lystlocStatus))
+    && !/absent|^a$/i.test(lystlocStatus);
+  const status: 'Present' | 'Checked out' | 'Absent' = !sessions.length
+    ? saysPresent || visits.length
+      ? isToday
         ? 'Present'
-        : 'Checked out';
+        : 'Checked out'
+      : 'Absent'
+    : open && isToday
+      ? 'Present'
+      : 'Checked out';
 
   const outs = sessions.map((s) => s.out.at).filter((x): x is string => Boolean(x));
   return {
@@ -380,8 +388,15 @@ export async function syncLystlocLiveTracking(
   transport: LystlocTransport,
   options?: { bypassLiveGate?: boolean },
 ) {
-  if (!options?.bypassLiveGate && !isLystlocLiveAuthorized() && process.env.LYSTLOC_MODE !== 'simulated') {
-    throw new ForbiddenError('Lystloc live-readonly synchronization is not authorized');
+  if (!options?.bypassLiveGate && !isLystlocLiveGpsEnabled()) {
+    return {
+      ok: false,
+      employees: 0,
+      moved: 0,
+      unknownEmployeeIds: [] as string[],
+      perEmployee: false,
+      blockedReason: 'Live GPS API access pending from Lystloc.',
+    };
   }
   if (!transport.liveTracking) {
     throw new BadRequestError('Live tracking transport is unavailable');
