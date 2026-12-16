@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getDevicePosition, OsmPinPicker } from '../components/maps/OsmMap.tsx';
+import { CustomerCommsPanel } from '../components/CustomerCommsPanel.tsx';
+import { RecordSidebar } from '../components/RecordSidebar.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { Field, FormLabel, formatInr } from '../components/ui/Primitives.tsx';
@@ -30,7 +32,7 @@ export function CustomersView() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<'contacts' | 'sites' | 'assets' | 'amc' | 'tickets'>('contacts');
+  const [detailTab, setDetailTab] = useState<'contacts' | 'sites' | 'assets' | 'amc' | 'tickets' | 'comms'>('contacts');
 
   const listQuery = useQuery({
     queryKey: [branchId, 'stageb-customers', search, statusFilter],
@@ -153,6 +155,7 @@ export function CustomersView() {
               ['assets', `Assets (${detail.assets.length})`],
               ['amc', `AMC Contracts (${detail.contracts.length})`],
               ['tickets', `Tickets (${detail.tickets.length})`],
+              ['comms', 'Communications & Email'],
             ] as const).map(([key, label]) => (
               <button
                 key={key}
@@ -164,7 +167,17 @@ export function CustomersView() {
               </button>
             ))}
           </div>
-          {detailTab === 'tickets' ? (
+          {detailTab === 'comms' ? (
+            <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_320px]">
+              <CustomerCommsPanel
+                customerId={detail.id}
+                customerName={detail.name}
+                primaryContactName={detail.contacts.find(c => c.isPrimary)?.name ?? detail.contacts[0]?.name}
+                primaryContactPhone={detail.contacts.find(c => c.isPrimary)?.phone ?? detail.contacts[0]?.phone}
+              />
+              <RecordSidebar recordKey="customer" recordId={detail.id} />
+            </div>
+          ) : detailTab === 'tickets' ? (
             <div className="mt-3 space-y-1 text-xs">
               {detail.tickets.length === 0 && <div className="text-[var(--text-secondary)]">No tickets recorded.</div>}
               {detail.tickets.map(t => (

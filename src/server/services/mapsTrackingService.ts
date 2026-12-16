@@ -585,8 +585,16 @@ export async function ensureTravelClaim(
   engineerId: bigint,
   options?: { reachedAt?: Date | null; reachedDistanceM?: number | null },
 ) {
+  const [call, eng, settings] = await Promise.all([
+    prisma.serviceCall.findFirst({ where: { id: callId, branchId, isDeleted: false } }),
+    prisma.engineer.findFirst({ where: { id: engineerId, branchId, isDeleted: false } }),
+    getTravelSettings(prisma, branchId),
+  ]);
+  if (!call || !eng) throw new NotFoundError('Service call or engineer not found');
+
+  const visitDate = call.scheduledDate ?? new Date(`${istDateString()}T00:00:00.000Z`);
   const existing = await prisma.travelClaim.findUnique({
-    where: { callId_engineerId: { callId, engineerId } },
+    where: { callId_engineerId_visitDate: { callId, engineerId, visitDate } },
   });
   if (existing) {
     if (options?.reachedAt && !existing.reachedAt) {
@@ -597,13 +605,6 @@ export async function ensureTravelClaim(
     }
     return existing;
   }
-
-  const [call, eng, settings] = await Promise.all([
-    prisma.serviceCall.findFirst({ where: { id: callId, branchId, isDeleted: false } }),
-    prisma.engineer.findFirst({ where: { id: engineerId, branchId, isDeleted: false } }),
-    getTravelSettings(prisma, branchId),
-  ]);
-  if (!call || !eng) throw new NotFoundError('Service call or engineer not found');
 
   const site = await prisma.site.findFirst({ where: { id: call.siteId, branchId } });
   const basePoint: { label: string; point: GeoPoint } | null =
@@ -627,7 +628,6 @@ export async function ensureTravelClaim(
   }
   const roundTripKm = r2(oneWayKm * 2);
   const amount = r2(roundTripKm * settings.ratePerKm);
-  const visitDate = call.scheduledDate ?? new Date(`${istDateString()}T00:00:00.000Z`);
 
   return prisma.travelClaim.create({
     data: {

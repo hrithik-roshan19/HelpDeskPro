@@ -81,6 +81,15 @@ export const EDITABLE_LISTS: Record<string, EditableListDef> = {
     locked: {},
     usage: [{ table: 'ChargeRate', column: 'unit', label: 'Rate Card rows' }],
   },
+  chargeTypes: {
+    label: 'Charge Type',
+    module: 'Call Planner',
+    help: 'Charge mode for chargeable service calls.',
+    maxLength: 40,
+    starting: ['Visit charge', 'Quoted'],
+    locked: { 'Visit charge': 'Default visit charge type.' },
+    usage: [{ table: 'ServiceCall', column: 'charge_type', label: 'service calls' }],
+  },
   assetCategories: {
     label: 'Asset Category',
     module: 'Assets',

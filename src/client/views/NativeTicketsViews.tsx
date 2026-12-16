@@ -39,6 +39,16 @@ export function NativeDashboardView(props: { onOpenTicket: (id: string) => void 
     queryKey: [branchId, 'native-dashboard'],
     queryFn: () => apiFetch<DashboardResponse>(reqCtx, '/api/native/dashboard'),
   });
+  const homeQuery = useQuery({
+    queryKey: [branchId, 'dashboard-home'],
+    queryFn: () =>
+      apiFetch<{
+        tickets: { open: number; breached: number };
+        calls: { total: number; scheduled: number; rescheduleRequired: number; completed: number };
+        amc: { active: number; expiringSoon30d: number };
+        engineers: { active: number; liveNow: number };
+      }>(reqCtx, '/api/dashboard/home'),
+  });
 
   if (dashQuery.isLoading) {
     return (
@@ -82,6 +92,34 @@ export function NativeDashboardView(props: { onOpenTicket: (id: string) => void 
             <span>P2: <strong>{d?.byPriority?.P2 ?? 0}</strong></span>
             <span>P3: <strong>{d?.byPriority?.P3 ?? 0}</strong></span>
             <span>P4: <strong>{d?.byPriority?.P4 ?? 0}</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div className="hd-card p-4">
+        <h2 className="text-sm font-semibold mb-3">Operations Summary (Calls, AMC &amp; Workforce)</h2>
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
+            <div className="text-[var(--text-secondary)]">Service Calls</div>
+            <div className="mt-1 text-lg font-semibold mono">{homeQuery.data?.calls.total ?? 0}</div>
+            <div className="text-[11px] text-[var(--text-secondary)]">
+              Scheduled: {homeQuery.data?.calls.scheduled ?? 0} | Reschedule: {homeQuery.data?.calls.rescheduleRequired ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
+            <div className="text-[var(--text-secondary)]">Completed Calls</div>
+            <div className="mt-1 text-lg font-semibold mono text-[#0f6e56]">{homeQuery.data?.calls.completed ?? 0}</div>
+            <div className="text-[11px] text-[var(--text-secondary)]">Open Tickets: {homeQuery.data?.tickets.open ?? 0}</div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
+            <div className="text-[var(--text-secondary)]">AMC Contracts</div>
+            <div className="mt-1 text-lg font-semibold mono">{homeQuery.data?.amc.active ?? 0}</div>
+            <div className="text-[11px] text-[var(--text-secondary)]">Expiring (30d): {homeQuery.data?.amc.expiringSoon30d ?? 0}</div>
+          </div>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
+            <div className="text-[var(--text-secondary)]">Field Engineers</div>
+            <div className="mt-1 text-lg font-semibold mono">{homeQuery.data?.engineers.active ?? 0}</div>
+            <div className="text-[11px] text-[var(--text-secondary)]">Live Now (&le;5m): {homeQuery.data?.engineers.liveNow ?? 0}</div>
           </div>
         </div>
       </div>

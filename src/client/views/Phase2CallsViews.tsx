@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { escapeMapHtml, OsmMapView } from '../components/maps/OsmMap.tsx';
+import { RecordSidebar } from '../components/RecordSidebar.tsx';
 import { ApiError, apiFetch, todayIstDate } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { Field, FormLabel, Badge, formatInr, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
@@ -100,6 +101,7 @@ const KANBAN_COLUMNS = [
   'Pending Assignment',
   'Scheduled',
   'In Progress',
+  'Reschedule Required',
   'Awaiting Material',
   'Awaiting Approval',
   'Completed',
@@ -108,8 +110,9 @@ const KANBAN_COLUMNS = [
 
 const CALL_TRANSITIONS: Record<string, string[]> = {
   'Pending Assignment': ['Scheduled', 'In Progress', 'Cancelled'],
-  Scheduled: ['In Progress', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
-  'In Progress': ['Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  Scheduled: ['In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  'In Progress': ['Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  'Reschedule Required': ['Scheduled', 'Cancelled'],
   'Awaiting Material': ['In Progress', 'Awaiting Approval', 'Completed', 'Cancelled'],
   'Awaiting Approval': ['In Progress', 'Completed', 'Cancelled'],
   Completed: [],
@@ -125,6 +128,7 @@ function statusTone(status: string): BadgeTone {
     case 'In Progress':
     case 'Scheduled':
       return 'info';
+    case 'Reschedule Required':
     case 'Awaiting Material':
     case 'Awaiting Approval':
       return 'warning';
@@ -148,7 +152,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<'overview' | 'assign' | 'charges' | 'billing' | 'activity'>('overview');
+  const [detailTab, setDetailTab] = useState<'overview' | 'assign' | 'reschedule' | 'charges' | 'billing' | 'activity'>('overview');
 
   // New Service Call modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -1044,7 +1048,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
             </div>
 
             <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2">
-              {(['overview', 'assign', 'charges', 'billing', 'activity'] as const).map(t => (
+              {(['overview', 'assign', 'reschedule', 'charges', 'billing', 'activity'] as const).map(t => (
                 <button
                   key={t}
                   type="button"
@@ -1118,6 +1122,14 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   onRefresh={() => void refreshPhase2()}
                 />
               </div>
+            )}
+
+            {detailTab === 'reschedule' && (
+              <CallReschedulePanel
+                callId={activeCall.id}
+                status={activeCall.status}
+                onRefresh={() => void refreshPhase2()}
+              />
             )}
 
             {detailTab === 'assign' && (
@@ -1327,9 +1339,119 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                 ))}
               </div>
             )}
+
+            <div className="border-t border-[var(--border)] pt-3">
+              <RecordSidebar recordKey="call" recordId={activeCall.id} />
+            </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function CallReschedulePanel({
+  callId,
+  status,
+  onRefresh,
+}: {
+  callId: string;
+  status: string;
+  onRefresh: () => void;
+}) {
+  const { reqCtx, notify } = useAuth();
+  const [pendingWork, setPendingWork] = useState('');
+  const [leaveReason, setLeaveReason] = useState('Pending work');
+  const [toDate, setToDate] = useState(() => todayIstDate());
+  const [toSlot, setToSlot] = useState('10:00-12:00');
+  const [requestedBy, setRequestedBy] = useState<'Customer' | 'Engineer' | 'Office'>('Office');
+  const [reschedReason, setReschedReason] = useState('');
+  const [busy, setBusy] = useState('');
+
+  const handleLeaveForToday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy('leave');
+    try {
+      await apiFetch(reqCtx, `/api/calls/${callId}/leave-for-today`, {
+        method: 'POST',
+        body: JSON.stringify({ pendingWork, reason: leaveReason }),
+      });
+      setPendingWork('');
+      notify('Visit logged and marked Reschedule Required', 'ok');
+      onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to log visit day', 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy('reschedule');
+    try {
+      await apiFetch(reqCtx, `/api/calls/${callId}/reschedule`, {
+        method: 'POST',
+        body: JSON.stringify({ toDate, toSlot, requestedBy, reason: reschedReason }),
+      });
+      setReschedReason('');
+      notify(`Rescheduled to ${toDate}`, 'ok');
+      onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to reschedule', 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const locked = status === 'Completed' || status === 'Cancelled';
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 text-xs">
+      <form onSubmit={handleLeaveForToday} className="rounded-lg border border-[var(--border)] p-3 space-y-2">
+        <div className="font-semibold">Leave for Today (Work Pending)</div>
+        <Field label="Pending work" required>
+          <textarea
+            rows={2}
+            className="hd-input text-xs w-full"
+            placeholder="Describe pending work..."
+            value={pendingWork}
+            onChange={e => setPendingWork(e.target.value)}
+            disabled={locked}
+          />
+        </Field>
+        <Field label="Reason">
+          <input className="hd-input text-xs w-full" value={leaveReason} onChange={e => setLeaveReason(e.target.value)} disabled={locked} />
+        </Field>
+        <button type="submit" className="hd-btn text-xs" disabled={locked || !pendingWork.trim() || !!busy}>
+          {busy === 'leave' ? 'Saving...' : 'Mark Reschedule Required'}
+        </button>
+      </form>
+
+      <form onSubmit={handleReschedule} className="rounded-lg border border-[var(--border)] p-3 space-y-2">
+        <div className="font-semibold">Reschedule Visit</div>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="New date" required>
+            <input type="date" className="hd-input text-xs" value={toDate} onChange={e => setToDate(e.target.value)} disabled={locked} />
+          </Field>
+          <Field label="Slot">
+            <input type="text" className="hd-input text-xs" value={toSlot} onChange={e => setToSlot(e.target.value)} placeholder="10:00-12:00" disabled={locked} />
+          </Field>
+        </div>
+        <Field label="Requested by" required>
+          <select className="hd-select text-xs" value={requestedBy} onChange={e => setRequestedBy(e.target.value as 'Customer' | 'Engineer' | 'Office')} disabled={locked}>
+            <option value="Office">Office</option>
+            <option value="Customer">Customer</option>
+            <option value="Engineer">Engineer</option>
+          </select>
+        </Field>
+        <Field label="Reason" required>
+          <input type="text" className="hd-input text-xs w-full" placeholder="Reschedule reason" value={reschedReason} onChange={e => setReschedReason(e.target.value)} disabled={locked} />
+        </Field>
+        <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={locked || !reschedReason.trim() || !!busy}>
+          {busy === 'reschedule' ? 'Saving...' : 'Confirm Reschedule'}
+        </button>
+      </form>
     </div>
   );
 }

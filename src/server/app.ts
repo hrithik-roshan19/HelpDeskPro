@@ -18,6 +18,7 @@ import { createMastersRouter } from './routes/masters.ts';
 import { createNativeTicketsRouter } from './routes/nativeTickets.ts';
 import { createPhase2CallsRouter } from './routes/phase2Calls.ts';
 import { createStageDAdminAndReportsRouter } from './routes/stageDAdminAndReports.ts';
+import { createUpstreamParityRouter } from './routes/upstreamParityRoutes.ts';
 import { createPlannerAndAgentsRouter } from './routes/plannerAndAgents.ts';
 import { createTicketsRouter } from './routes/tickets.ts';
 import { createTodayAndExportRouter } from './routes/todayAndExport.ts';
@@ -40,6 +41,10 @@ export function createApp(options: CreateAppOptions) {
   const distDir = options.distDir ?? resolve('dist/client');
 
   app.set('trust proxy', options.env.TRUST_PROXY);
+  app.use((_req, res, next) => {
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use('/api/native/attachments', express.json({ limit: '36mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
@@ -83,6 +88,7 @@ export function createApp(options: CreateAppOptions) {
     app.use(createNativeTicketsRouter({ prisma: options.prisma, authenticate, attachmentsDir }));
     app.use(createPhase2CallsRouter({ prisma: options.prisma, authenticate }));
     app.use(createStageDAdminAndReportsRouter({ prisma: options.prisma, authenticate }));
+    app.use(createUpstreamParityRouter({ prisma: options.prisma, authenticate }));
   }
 
   if (existsSync(resolve(distDir, 'assets'))) {

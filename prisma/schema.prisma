@@ -375,6 +375,8 @@ model Feedback {
   responderIp          String?   @db.Text
   source               String?   @db.Text
   recordedBy           String?   @db.Text
+  experience           Int?
+  feedbackBy           String?   @map("feedback_by") @db.VarChar(140)
 
   @@index([branchId, ticketId])
   @@index([branchId, submittedAtUtc])
@@ -761,6 +763,7 @@ model User {
   roleProfileId       BigInt?       @map("role_profile_id")
   roleProfile         RoleProfile?  @relation(fields: [roleProfileId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   isActive            Boolean       @default(true) @map("is_active")
+  emailSignature      String        @default("") @map("email_signature") @db.Text
   createdBy           BigInt?       @map("created_by")
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedBy           BigInt?       @map("updated_by")
@@ -1319,9 +1322,10 @@ model ServiceCall {
   coordinatorId  BigInt?             @map("coordinator_id")
   startedAt      DateTime?           @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime?           @map("completed_at") @db.Timestamptz(3)
-  workDone       String              @default("") @map("work_done") @db.Text
-  cancelReason   String              @default("") @map("cancel_reason") @db.Text
-  chargeType     String              @map("charge_type") @db.VarChar(24)
+  workDone        String              @default("") @map("work_done") @db.Text
+  cancelReason    String              @default("") @map("cancel_reason") @db.Text
+  chargeType      String              @map("charge_type") @db.VarChar(40)
+  completedById   BigInt?             @map("completed_by_id")
   taxRate        Decimal             @default(18) @map("tax_rate") @db.Decimal(5, 2)
   estimatedTotal Decimal             @default(0) @map("estimated_total") @db.Decimal(12, 2)
   approvalStatus String              @default("Not needed") @map("approval_status") @db.VarChar(24)
@@ -1344,6 +1348,8 @@ model ServiceCall {
   engineers      CallEngineer[]
   chargeLines    ServiceChargeLine[]
   activities     CallActivity[]
+  reschedules    CallReschedule[]
+  visitDays      CallVisitDay[]
 
   @@unique([branchId, callNo])
   @@index([branchId, status, scheduledDate, isDeleted])
@@ -1528,7 +1534,134 @@ model TravelClaim {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@unique([callId, engineerId])
+  @@unique([callId, engineerId, visitDate])
   @@index([branchId, engineerId, visitDate])
   @@index([branchId, visitDate])
+}
+
+model CallReschedule {
+  id          BigInt      @id @default(autoincrement())
+  branchId    BigInt      @map("branch_id")
+  callId      BigInt      @map("call_id")
+  fromDate    DateTime?   @map("from_date") @db.Date
+  fromSlot    String      @default("") @map("from_slot") @db.VarChar(20)
+  toDate      DateTime    @map("to_date") @db.Date
+  toSlot      String      @default("") @map("to_slot") @db.VarChar(20)
+  requestedBy String      @map("requested_by") @db.VarChar(16)
+  reason      String      @db.Text
+  userId      BigInt?     @map("user_id")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  call        ServiceCall @relation(fields: [callId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([branchId, callId])
+}
+
+model CallVisitDay {
+  id            BigInt      @id @default(autoincrement())
+  branchId      BigInt      @map("branch_id")
+  callId        BigInt      @map("call_id")
+  visitDate     DateTime    @map("visit_date") @db.Date
+  engineerNames String      @default("") @map("engineer_names") @db.Text
+  reachedAt     DateTime?   @map("reached_at") @db.Timestamptz(3)
+  leftAt        DateTime    @default(now()) @map("left_at") @db.Timestamptz(3)
+  workDone      String      @default("") @map("work_done") @db.Text
+  pendingWork   String      @default("") @map("pending_work") @db.Text
+  reason        String      @default("") @db.VarChar(40)
+  note          String      @default("") @db.Text
+  userId        BigInt?     @map("user_id")
+  call          ServiceCall @relation(fields: [callId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([branchId, callId])
+}
+
+model RecordAssignment {
+  id         BigInt   @id @default(autoincrement())
+  branchId   BigInt   @map("branch_id")
+  recordKey  String   @map("record_key") @db.VarChar(24)
+  recordId   BigInt   @map("record_id")
+  userId     BigInt   @map("user_id")
+  note       String   @default("") @db.VarChar(300)
+  assignedBy BigInt?  @map("assigned_by")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([branchId, recordKey, recordId, userId])
+  @@index([branchId, userId])
+}
+
+model RecordComment {
+  id        BigInt    @id @default(autoincrement())
+  branchId  BigInt    @map("branch_id")
+  recordKey String    @map("record_key") @db.VarChar(24)
+  recordId  BigInt    @map("record_id")
+  userId    BigInt?   @map("user_id")
+  body      String    @db.Text
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([branchId, recordKey, recordId])
+}
+
+model RecordActivity {
+  id        BigInt   @id @default(autoincrement())
+  branchId  BigInt   @map("branch_id")
+  recordKey String   @map("record_key") @db.VarChar(24)
+  recordId  BigInt   @map("record_id")
+  userId    BigInt?  @map("user_id")
+  action    String   @db.VarChar(24)
+  changes   Json     @default("[]")
+  message   String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([branchId, recordKey, recordId, createdAt])
+}
+
+model TicketEngineerRating {
+  id         BigInt   @id @default(autoincrement())
+  branchId   BigInt   @map("branch_id")
+  ticketId   BigInt   @map("ticket_id")
+  engineerId BigInt   @map("engineer_id")
+  rating     Int
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([ticketId, engineerId])
+  @@index([branchId, engineerId])
+}
+
+model Communication {
+  id          BigInt   @id @default(autoincrement())
+  branchId    BigInt   @map("branch_id")
+  channel     String   @db.VarChar(20)
+  customerId  BigInt   @map("customer_id")
+  contactId   BigInt?  @map("contact_id")
+  ticketId    BigInt?  @map("ticket_id")
+  fromAddress String   @default("") @map("from_address") @db.VarChar(200)
+  toAddress   String   @map("to_address") @db.Text
+  cc          String[] @default([])
+  bcc         String[] @default([])
+  subject     String   @default("") @db.VarChar(300)
+  body        String   @default("") @db.Text
+  files       Json     @default("[]")
+  status      String   @default("Simulated") @db.VarChar(24)
+  error       String   @default("") @db.Text
+  messageId   String   @default("") @map("message_id") @db.VarChar(300)
+  userId      BigInt?  @map("user_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([branchId, customerId, createdAt])
+  @@index([branchId, ticketId])
+}
+
+model EmailTemplate {
+  id        BigInt   @id @default(autoincrement())
+  branchId  BigInt   @map("branch_id")
+  name      String   @db.VarChar(100)
+  subject   String   @default("") @db.VarChar(300)
+  body      String   @default("") @db.Text
+  isShared  Boolean  @default(true) @map("is_shared")
+  createdBy BigInt?  @map("created_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([branchId, createdBy])
 }

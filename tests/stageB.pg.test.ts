@@ -14,6 +14,8 @@ import { seedStageBPrototypeDefaults } from '../src/server/seed/stageBSeed.ts';
 import { syncErpNextStream } from '../src/server/services/erpnextSyncService.ts';
 
 loadLocalEnvFile();
+process.env.ERPNEXT_MODE = 'simulated';
+process.env.ERPNEXT_LIVE_AUTHORIZED = 'false';
 const approvedTestDb = process.env.HELPDESK_APPROVED_TEST_DB;
 const testDbUrl = resolveTestDatabaseUrl(process.env);
 const canRun = approvedTestDb === 'helpdesk_pro_pern_test' && Boolean(testDbUrl);
@@ -31,7 +33,7 @@ test('Stage B: ERPNext simulated sync, master modules, RBAC, performance, and Pl
   let ctx: import('@playwright/test').BrowserContext | null = null;
   try {
 
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission" RESTART IDENTITY CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ErpnextSyncLog" RESTART IDENTITY CASCADE');
   const seeded = await seedStageBPrototypeDefaults(prisma);
 
   const env = loadEnv({
@@ -56,7 +58,7 @@ test('Stage B: ERPNext simulated sync, master modules, RBAC, performance, and Pl
     actorRef: 'admin@proto.example',
     actorId: seeded.userIds.get('Admin')!,
   });
-  assert.equal(sync1.status, 'succeeded');
+  assert.equal(sync1.status, 'succeeded', `sync1 failed: ${sync1.error}`);
   assert.equal(sync1.pagesFetched, 2);
   const beforeFailState = await prisma.syncState.findUnique({
     where: { branchId_stream: { branchId: seeded.branchId, stream: 'erpnext_customers' } },

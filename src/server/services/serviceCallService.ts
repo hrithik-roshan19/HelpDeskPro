@@ -4,7 +4,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '../errors.ts';
 import { istDateString } from '../utils/calendar.ts';
 
 export const CALL_TYPES = ['Complaint', 'AMC Visit', 'Warranty', 'Installation', 'Inspection', 'Preventive Maintenance'] as const;
-export const CALL_STATUSES = ['Pending Assignment', 'Scheduled', 'In Progress', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'] as const;
+export const CALL_STATUSES = ['Pending Assignment', 'Scheduled', 'In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'] as const;
 export const CHARGE_LINE_TYPES = ['Visit charge', 'Special service', 'Labour', 'Travel', 'Transportation', 'Material', 'Additional visit', 'Discount'] as const;
 export const APPROVAL_METHODS = ['Phone', 'WhatsApp', 'Email', 'In Person', 'Portal'] as const;
 
@@ -12,8 +12,9 @@ export type CallStatus = (typeof CALL_STATUSES)[number];
 
 const ALLOWED_CALL_MOVES: Record<CallStatus, CallStatus[]> = {
   'Pending Assignment': ['Cancelled'],
-  Scheduled: ['In Progress', 'Awaiting Material', 'Awaiting Approval', 'Cancelled'],
-  'In Progress': ['Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  Scheduled: ['In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Cancelled'],
+  'In Progress': ['Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Completed', 'Cancelled'],
+  'Reschedule Required': ['Scheduled', 'Cancelled'],
   'Awaiting Material': ['Scheduled', 'In Progress', 'Cancelled'],
   'Awaiting Approval': ['Scheduled', 'In Progress', 'Cancelled'],
   Completed: [], // Preserves permanent terminal completion consistent with Q12
@@ -379,6 +380,7 @@ export async function transitionServiceCall(
         ...(input.toStatus === 'Completed'
           ? {
               completedAt: now,
+              completedById: input.actorId,
               workDone: input.workDone!.trim(),
               ...(input.actualCharge !== undefined && input.actualCharge !== null
                 ? { actualCharge: new Prisma.Decimal(input.actualCharge.toFixed(2)) }
@@ -594,5 +596,156 @@ export async function updateServiceCallBilling(
     });
 
     return updated;
+  });
+}
+
+export async function leaveForTodayCall(
+  prisma: PrismaClient,
+  input: {
+    branchId: bigint;
+    callId: bigint;
+    workDone?: string;
+    pendingWork: string;
+    reason?: string;
+    note?: string;
+    actorId: bigint | null;
+    actorRef: string;
+  },
+) {
+  return prisma.$transaction(async tx => {
+    const call = await tx.serviceCall.findFirst({
+      where: { id: input.callId, branchId: input.branchId, isDeleted: false },
+      include: { engineers: true },
+    });
+    if (!call) throw new NotFoundError('Service call not found');
+    if (call.status === 'Completed' || call.status === 'Cancelled') {
+      throw new ConflictError(`Cannot pause a ${call.status} service call`);
+    }
+    if (!input.pendingWork.trim()) throw new BadRequestError('pendingWork is required when leaving for today');
+
+    const engIds = call.engineers.map(e => e.engineerId);
+    const engs = engIds.length
+      ? await tx.engineer.findMany({ where: { id: { in: engIds }, branchId: input.branchId }, select: { displayName: true } })
+      : [];
+    const visitDate = call.scheduledDate ?? new Date(`${istDateString()}T00:00:00.000Z`);
+    const reachedAt = call.engineers.find(e => e.reachedAt)?.reachedAt ?? null;
+
+    const visitDay = await tx.callVisitDay.create({
+      data: {
+        branchId: input.branchId,
+        callId: call.id,
+        visitDate,
+        engineerNames: engs.map(e => e.displayName).join(', '),
+        reachedAt,
+        workDone: input.workDone?.trim() ?? '',
+        pendingWork: input.pendingWork.trim(),
+        reason: input.reason?.trim() ?? 'Pending work',
+        note: input.note?.trim() ?? '',
+        userId: input.actorId,
+      },
+    });
+
+    const updated = await tx.serviceCall.update({
+      where: { id: call.id },
+      data: {
+        status: 'Reschedule Required',
+        workDone: input.workDone?.trim() || call.workDone,
+        updatedBy: input.actorId,
+      },
+    });
+
+    await tx.callActivity.create({
+      data: {
+        callId: call.id,
+        activityType: 'Reschedule',
+        message: `Left for today (${input.reason?.trim() || 'Pending work'}): ${input.pendingWork.trim()}`,
+        userId: input.actorId,
+      },
+    });
+
+    await recordAuditEvent(tx as unknown as PrismaClient, {
+      branchId: input.branchId,
+      action: 'service_call.leave_for_today',
+      actorRef: input.actorRef,
+      subjectRef: call.callNo,
+      outcome: 'succeeded',
+    });
+
+    return { call: updated, visitDay };
+  });
+}
+
+export async function rescheduleCall(
+  prisma: PrismaClient,
+  input: {
+    branchId: bigint;
+    callId: bigint;
+    toDate: string;
+    toSlot?: string;
+    requestedBy: 'Customer' | 'Engineer' | 'Office';
+    reason: string;
+    actorId: bigint | null;
+    actorRef: string;
+  },
+) {
+  return prisma.$transaction(async tx => {
+    const call = await tx.serviceCall.findFirst({
+      where: { id: input.callId, branchId: input.branchId, isDeleted: false },
+    });
+    if (!call) throw new NotFoundError('Service call not found');
+    if (call.status === 'Completed' || call.status === 'Cancelled') {
+      throw new ConflictError(`Cannot reschedule a ${call.status} service call`);
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.toDate)) {
+      throw new BadRequestError('toDate must be YYYY-MM-DD');
+    }
+    if (!input.reason.trim()) throw new BadRequestError('reason is required to reschedule');
+
+    const [slotStartRaw, slotEndRaw] = (input.toSlot ?? '').split('-').map(s => s.trim());
+    const fromSlot = call.slotStart && call.slotEnd ? `${call.slotStart}-${call.slotEnd}` : '';
+
+    const reschedule = await tx.callReschedule.create({
+      data: {
+        branchId: input.branchId,
+        callId: call.id,
+        fromDate: call.scheduledDate,
+        fromSlot,
+        toDate: new Date(`${input.toDate}T00:00:00.000Z`),
+        toSlot: input.toSlot?.trim() ?? '',
+        requestedBy: input.requestedBy,
+        reason: input.reason.trim(),
+        userId: input.actorId,
+      },
+    });
+
+    const updated = await tx.serviceCall.update({
+      where: { id: call.id },
+      data: {
+        status: 'Scheduled',
+        scheduledDate: new Date(`${input.toDate}T00:00:00.000Z`),
+        ...(slotStartRaw && /^\d{2}:\d{2}$/.test(slotStartRaw) ? { slotStart: slotStartRaw } : {}),
+        ...(slotEndRaw && /^\d{2}:\d{2}$/.test(slotEndRaw) ? { slotEnd: slotEndRaw } : {}),
+        updatedBy: input.actorId,
+      },
+    });
+
+    await tx.callActivity.create({
+      data: {
+        callId: call.id,
+        activityType: 'Reschedule',
+        message: `Rescheduled to ${input.toDate}${input.toSlot ? ` (${input.toSlot})` : ''} by ${input.requestedBy}: ${input.reason.trim()}`,
+        userId: input.actorId,
+      },
+    });
+
+    await recordAuditEvent(tx as unknown as PrismaClient, {
+      branchId: input.branchId,
+      action: 'service_call.reschedule',
+      actorRef: input.actorRef,
+      subjectRef: `${call.callNo}:${input.toDate}`,
+      outcome: 'succeeded',
+    });
+
+    return { call: updated, reschedule };
   });
 }

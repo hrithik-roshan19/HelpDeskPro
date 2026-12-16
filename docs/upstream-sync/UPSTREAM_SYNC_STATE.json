@@ -3,9 +3,9 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "3214c08",
-  "lastReviewedCommit": "3214c08",
-  "lastFullyReconciledCommit": "3214c08",
+  "lastFetchedCommit": "0e39591",
+  "lastReviewedCommit": "0e39591",
+  "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
     "1d8013e",
@@ -19,9 +19,20 @@
     "1af53a5",
     "8979d67",
     "ed5162f",
-    "3214c08"
+    "3214c08",
+    "6cf3b35",
+    "9244c7a",
+    "f9a388c",
+    "4807e63",
+    "af88196",
+    "4a320ee",
+    "1a0a7e8",
+    "55de35f",
+    "8aab9eb",
+    "e79558e",
+    "0e39591"
   ],
-  "targetCheckpoint": "f282131",
-  "lastSyncDate": "2026-12-10",
-  "verificationSummary": "23/23 automated test suites passed (including UI Layout across 10 viewports, Chromium/Firefox/WebKit, and 100%/125%/150% zoom, Zone Master, Quick Site, Maps & Tracking, and ERPNext); 0 npm audit vulns"
+  "targetCheckpoint": "3e14e30",
+  "lastSyncDate": "2026-12-16",
+  "verificationSummary": "24/24 automated test suites passed (including OpenStreetMap + Leaflet, 10-viewport/3-browser/3-zoom UI layout, and upstream commits 6cf3b35..0e39591); 0 npm audit vulns"
 }

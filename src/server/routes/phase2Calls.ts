@@ -11,6 +11,8 @@ import {
   CALL_TYPES,
   CHARGE_LINE_TYPES,
   createServiceCall,
+  leaveForTodayCall,
+  rescheduleCall,
   transitionServiceCall,
   updateServiceCallBilling,
   updateServiceCallCharges,
@@ -135,7 +137,13 @@ export function createPhase2CallsRouter(deps: {
       const id = parseBigIntId(req.params.id, 'callId');
       const call = await prisma.serviceCall.findFirst({
         where: { id, branchId, isDeleted: false },
-        include: { engineers: true, chargeLines: { orderBy: { sortOrder: 'asc' } }, activities: { orderBy: { createdAt: 'desc' } } },
+        include: {
+          engineers: true,
+          chargeLines: { orderBy: { sortOrder: 'asc' } },
+          activities: { orderBy: { createdAt: 'desc' } },
+          reschedules: { orderBy: { createdAt: 'desc' } },
+          visitDays: { orderBy: { visitDate: 'desc' } },
+        },
       });
       if (!call) throw new NotFoundError('Service call not found');
       res.json(serializeJson({ call }));
@@ -245,6 +253,42 @@ export function createPhase2CallsRouter(deps: {
       }).parse(req.body);
       const call = await updateServiceCallBilling(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
       res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/calls/:id/leave-for-today', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({
+        workDone: z.string().trim().max(2000).optional(),
+        pendingWork: z.string().trim().min(1).max(2000),
+        reason: z.string().trim().max(40).optional(),
+        note: z.string().trim().max(1000).optional(),
+      }).parse(req.body);
+      const out = await leaveForTodayCall(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson(out));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/calls/:id/reschedule', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({
+        toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        toSlot: z.string().trim().max(20).optional(),
+        requestedBy: z.enum(['Customer', 'Engineer', 'Office']).default('Office'),
+        reason: z.string().trim().min(1).max(1000),
+      }).parse(req.body);
+      const out = await rescheduleCall(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson(out));
     } catch (err) {
       next(err);
     }

@@ -31,6 +31,17 @@ export function createMapsTrackingRouter(deps: {
   const router = express.Router();
   const { prisma, authenticate } = deps;
 
+  // ── Public Tile Configuration (0e39591) ──
+  router.get('/api/public/map-config', (_req, res) => {
+    res.json({
+      url: process.env.MAP_TILE_URL?.trim() || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      attribution:
+        process.env.MAP_TILE_ATTRIBUTION?.trim() ||
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+      maxZoom: Number(process.env.MAP_TILE_MAX_ZOOM) || 19,
+    });
+  });
+
   // ── Live Map & Engineer Tracking ──
   router.get('/api/maps/live', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
     try {

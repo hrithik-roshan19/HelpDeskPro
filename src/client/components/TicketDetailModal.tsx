@@ -1,4 +1,5 @@
 import { Field, formatInr } from './ui/Primitives.tsx';
+import { RecordSidebar } from './RecordSidebar.tsx';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiDownloadBlob, apiFetch, todayIstDate } from '../lib/api.ts';
@@ -503,6 +504,8 @@ export function TicketDetailModal(props: {
                 )}
               </div>
             </div>
+
+            {props.localId && <RecordSidebar recordKey="ticket" recordId={props.localId} />}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
               <div className="flex items-center gap-2 text-xs">

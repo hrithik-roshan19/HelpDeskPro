@@ -43,12 +43,57 @@ export function escapeMapHtml(value: string): string {
   })[ch]!);
 }
 
+type TileConfig = { url: string; attribution: string; maxZoom: number };
+const DEFAULT_OSM_TILE: TileConfig = {
+  url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  attribution:
+    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+  maxZoom: 19,
+};
+
+let tileConfigPromise: Promise<TileConfig> | null = null;
+let loadedTileConfig: TileConfig | null = null;
+
+function loadTileConfig(): Promise<TileConfig> {
+  if (!tileConfigPromise) {
+    tileConfigPromise = fetch('/api/public/map-config', { credentials: 'same-origin' })
+      .then(r => (r.ok ? (r.json() as Promise<TileConfig>) : DEFAULT_OSM_TILE))
+      .then(c => {
+        loadedTileConfig = c?.url ? c : DEFAULT_OSM_TILE;
+        return loadedTileConfig;
+      })
+      .catch(() => {
+        loadedTileConfig = DEFAULT_OSM_TILE;
+        return DEFAULT_OSM_TILE;
+      });
+  }
+  return tileConfigPromise;
+}
+
+void loadTileConfig();
+
 function addOpenStreetMapLayer(map: L.Map): L.TileLayer {
-  return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
-  }).addTo(map);
+  const start = loadedTileConfig ?? DEFAULT_OSM_TILE;
+  const layer = L.tileLayer(start.url, {
+    maxZoom: start.maxZoom,
+    attribution: start.attribution,
+    referrerPolicy: 'strict-origin-when-cross-origin',
+    crossOrigin: false,
+  } as L.TileLayerOptions).addTo(map);
+
+  void loadTileConfig().then(c => {
+    if (c.url === start.url && c.attribution === start.attribution && c.maxZoom === start.maxZoom) return;
+    layer.options.maxZoom = c.maxZoom;
+    const ownerMap = (layer as unknown as { _map?: L.Map })._map;
+    if (ownerMap?.attributionControl) {
+      ownerMap.attributionControl.removeAttribution(start.attribution);
+      ownerMap.attributionControl.addAttribution(c.attribution);
+    }
+    layer.options.attribution = c.attribution;
+    layer.setUrl(c.url);
+  });
+
+  return layer;
 }
 
 const iconCache = new Map<string, L.DivIcon>();
