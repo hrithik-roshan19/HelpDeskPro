@@ -22,5 +22,7 @@
 3. **713 Processed vs 708 Stored Contacts**: `713` valid rows corresponded to `705` unique `Contact.name` IDs (8 contacts had multiple `Customer` Dynamic Link rows) + `3` prior synthetic/seed contacts = `708` stored contacts; added `seenContacts` deduplication in `erpnextSyncService.ts`.
 4. **Standalone Address Sync**: Confirmed upstream `sync.ts` does not sync standalone `Address` DocType; `Customer.primary_address` is cleaned via `cleanErpNextAddress` into `Customer.defaultAddressText`.
 
-## 3. Automated Regression Suites
+## 3. Automated Regression Suites & 2026-12-16 Bounded Live Check
+- **2026-12-16 Bounded Live Check**: `ERPNEXT_MODE=live-readonly`, `ERPNEXT_LIVE_AUTHORIZED=true` -> `testErpNextConnection` returned `{"ok":true,"mode":"live-readonly","sampleCount":1}` (GET-only). Dev DB counts intact: `851` customers, `709` contacts, `555` items, `3` engineers, `198` holidays.
+- **Automated Suites**: `test:erpnextSync`, `test:stageB`, `test:refIntegration`, and full `25/25` regression passed using simulated transport.
 - `test:erpnextSync`, `test:refIntegration`, `test:stageB`, `test:api`, `test:uiShell`, `test:e2e`, and `test:secperf` cover mocked HTTP `401`/`403`/`404`/`429`/`5xx`, pagination, failure alerts, `Retry Failed Sync`, and authorization gating (`isErpNextLiveAuthorized`).

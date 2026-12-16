@@ -32,7 +32,7 @@
     "e79558e",
     "0e39591"
   ],
-  "targetCheckpoint": "3e14e30",
+  "targetCheckpoint": "fcb5649",
   "lastSyncDate": "2026-12-16",
-  "verificationSummary": "24/24 automated test suites passed (including OpenStreetMap + Leaflet, 10-viewport/3-browser/3-zoom UI layout, and upstream commits 6cf3b35..0e39591); 0 npm audit vulns"
+  "verificationSummary": "25/25 automated test suites passed (0 failed, 0 skipped; 32-module browser crawl, OpenStreetMap + Leaflet, multi-day travel claims, RecordSidebar isolation, 10-viewport/3-browser UI layout); 0 npm audit vulns"
 }

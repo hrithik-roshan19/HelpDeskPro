@@ -1,0 +1,38 @@
+# HelpDesk Pro — Final Regression Test Report
+
+**Date**: 2026-12-16  
+**Working Tree**: Final verified codebase (`fcb5649` + QA fixes `202612160002`, `resolveRecordId` branch check, `/favicon.ico` `204`, `stageE1` `ErpnextSyncLog` truncate)
+
+## 1. Build, Schema & Security Audits
+- `npm run typecheck` (`tsc --noEmit && tsc -p tsconfig.client.json --noEmit`): **PASS**
+- `npx prisma validate` & `npx prisma generate`: **PASS** (`12` migrations, `74` tables)
+- `npm run build` (`vite build`): **PASS** (`1.51s`, `2287` modules)
+- `npm audit --omit=dev`: **0 vulnerabilities**
+- `npm audit` (full dependencies): **0 vulnerabilities**
+
+## 2. Automated Test Suites (**25 / 25 PASSED**, 0 failed, 0 skipped)
+1. `test:uiLayout` — 10 viewports (`360..1920`), Chromium/Firefox/WebKit, zoom `100%/125%/150%` — **PASS**
+2. `test:uiShell` — Zoho-free startup, UTF-8 encoding, sidebar persistence & RBAC — **PASS**
+3. `test:audit` — Source preflight & WAL guard — **PASS**
+4. `test:migration` — Deterministic 9-table projection & legacyMap — **PASS (4/4)**
+5. `test:server` — Env validation, logger redaction, password/token, route inventory — **PASS (4/4)**
+6. `test:diagnostics` — English, Hindi, Hinglish diagnostics — **PASS (2/2)**
+7. `test:pg` — PostgreSQL 18 schema (`74` tables), FKs, Unicode, RBAC — **PASS**
+8. `test:stageA` — Sequences, IST rollover, concurrency, Q12 schema guard — **PASS**
+9. `test:stageB` — Simulated ERPNext sync, masters, UI (`p50=8.32ms`, `p95=11.53ms`) — **PASS**
+10. `test:stageC` — Native ticket engine, Q12 closure, SLA (`p50=21.34ms`, `p95=35.21ms`) — **PASS**
+11. `test:stageD` — Search (`p50=23.58ms`), Reports (`p50=18.11ms`), Admin Users (`p50=16.31ms`) — **PASS**
+12. `test:stageE` — Security, EXPLAIN ANALYZE (`0.089ms`), load tests, 8-viewport QA — **PASS**
+13. `test:stageE1` — 24-cell cross-browser matrix, `/today.json` (`p50=15.43ms`, `p95=25.42ms`), backup/restore — **PASS**
+14. `test:refIntegration` — Contacts, Sites, Assets, AMC lifecycle, ERPNext backoff — **PASS**
+15. `test:customRoles` — Custom Roles, Role Profiles, Permission Manager — **PASS**
+16. `test:phase2` — Service Calls, Dispatch, Calendar, Kanban, Rate Card, Billing — **PASS**
+17. `test:phase2:browser` — Phase 2 UI & screenshots — **PASS**
+18. `test:auth` — Dev auth, session persistence, logout — **PASS**
+19. `test:api` — Express routes + native FSM + background workers — **PASS**
+20. `test:e2e` — Playwright full E2E user journey — **PASS**
+21. `test:secperf` — RBAC, branch isolation, CSV hygiene, populated `/today.json` (`p50=26.60ms`) — **PASS**
+22. `test:erpnextSync` — Live HTTP transport unit tests & Sync Log/Retry UI — **PASS (2/2)**
+23. `test:maps` — Geo helpers, OpenStreetMap + Leaflet, tracking & travel claims — **PASS (2/2)**
+24. `test:upstreamLatest` — Upstream `6cf3b35..0e39591` API & UI verification — **PASS**
+25. `test:finalQa` — All 32 modules browser crawl (`0` console/5xx/overflow), multi-day `TravelClaim`, `RecordSidebar` isolation, `320x568`/`768x1024`/`1440x900` — **PASS**

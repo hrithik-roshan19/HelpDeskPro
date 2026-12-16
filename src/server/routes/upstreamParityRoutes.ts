@@ -52,15 +52,33 @@ function parseRecordKey(raw: string): RecordKey {
 }
 
 async function resolveRecordId(prisma: PrismaClient, branchId: bigint, key: RecordKey, rawId: string): Promise<bigint> {
-  if (/^\d+$/.test(rawId)) return parseBigIntId(rawId, 'recordId');
-  if (key === 'ticket') {
-    const t = await prisma.ticket.findFirst({
-      where: { branchId, localId: rawId, isDeleted: false },
-      select: { id: true },
-    });
-    if (t) return t.id;
+  if (!/^\d+$/.test(rawId)) {
+    if (key === 'ticket') {
+      const t = await prisma.ticket.findFirst({
+        where: { branchId, localId: rawId, isDeleted: false },
+        select: { id: true },
+      });
+      if (t) return t.id;
+    }
+    throw new NotFoundError('Record not found');
   }
-  throw new NotFoundError('Record not found');
+  const id = parseBigIntId(rawId, 'recordId');
+  const exists =
+    key === 'ticket'
+      ? await prisma.ticket.findFirst({ where: { id, branchId, isDeleted: false }, select: { id: true } })
+      : key === 'call'
+        ? await prisma.serviceCall.findFirst({ where: { id, branchId, isDeleted: false }, select: { id: true } })
+        : key === 'customer'
+          ? await prisma.customer.findFirst({ where: { id, branchId, isDeleted: false }, select: { id: true } })
+          : key === 'site'
+            ? await prisma.site.findFirst({ where: { id, branchId, isDeleted: false }, select: { id: true } })
+            : key === 'asset'
+              ? await prisma.asset.findFirst({ where: { id, branchId, isDeleted: false }, select: { id: true } })
+              : key === 'amc'
+                ? await prisma.contract.findFirst({ where: { id, branchId, isDeleted: false }, select: { id: true } })
+                : await prisma.engineer.findFirst({ where: { id, branchId, isDeleted: false }, select: { id: true } });
+  if (!exists) throw new NotFoundError('Record not found');
+  return exists.id;
 }
 
 export function createUpstreamParityRouter(deps: {

@@ -1,0 +1,23 @@
+# HelpDesk Pro — Component Verification Report
+
+**Date**: 2026-12-16  
+**Branch**: `prototype/independent-fsm-postgresql`  
+**Inventory**: **32 navigation modules** (`AppShell.tsx`), **205 Express route handlers** (`src/server/routes/*.ts`), **74 PostgreSQL tables** (`12` applied Prisma migrations).
+
+## 1. Newly Adopted Upstream Features (`6cf3b35..0e39591`) Verification Matrix
+
+| Module / Feature | Component / Action | Backend Endpoint | DB Persistence | AuthZ / Isolation | Browser & API Result | Status |
+|---|---|---|---|---|---|---|
+| **Call Rescheduling & Leave for Today** | `CallReschedulePanel` (`Phase2CallsViews.tsx`) | `POST /api/calls/:id/leave-for-today`, `POST /api/calls/:id/reschedule` | `CallVisitDay`, `CallReschedule`, `ServiceCall` (`Reschedule Required` -> `Scheduled`) | `tickets:write` + branch isolation | Verified atomic transitions, no duplicate calls/charges (`test:upstreamLatest`, `test:finalQa`) | **PASS** |
+| **Multi-Day Per-Day Travel Claims** | `markCallReached` -> `ensureTravelClaim` | `POST /api/maps/calls/:callId/reached` | `TravelClaim` unique `(call_id, engineer_id, visit_date)` | Assigned engineer + branch check (`403` for non-engineer) | Fixed legacy index `TravelClaim_call_engineer_unique` via `202612160002`; 2 distinct claims across Day 1 & Day 2 (`test:finalQa`) | **PASS** |
+| **Completed By Tracking** | `transitionServiceCall(..., 'Completed')` | `POST /api/calls/:id/transition` | `ServiceCall.completedById` | `tickets:write` + branch isolation | Verified `completedById` persisted (`test:upstreamLatest`) | **PASS** |
+| **Record Sidebar** | `RecordSidebar.tsx` (`TicketDetailModal`, `Phase2CallsViews`, `MastersViews`) | `GET/POST/DELETE /api/records/:key/:id/{sidebar,assign,comments}` | `RecordAssignment`, `RecordComment`, `RecordActivity`, `Attachment` | Fixed `resolveRecordId` branch check (`403` cross-branch, `404` other branch) | Verified assign/unassign, comment, activity log, attachments (`test:upstreamLatest`, `test:finalQa`) | **PASS** |
+| **Operations Home Dashboard** | `Operations Summary` (`NativeDashboardView`) | `GET /api/dashboard/home` | `Ticket`, `ServiceCall`, `Contract`, `Engineer` | `tickets:read` + branch isolation | Verified live counts & card layout (`test:upstreamLatest`, `dashboard-operations.png`) | **PASS** |
+| **Editable Charge Types** | `DropdownOptionsView`, `ServiceCall` | `GET /api/options`, `GET/POST/DELETE /api/admin/options*` | `SelectOption` (`chargeTypes`), `ServiceCall.charge_type` (`varchar(40)`) | `admin:write` for mutations; locked `Visit charge` protected (`400`/`409`) | Verified `Visit charge` locked & `Quoted` seeded (`test:upstreamLatest`, `test:finalQa`) | **PASS** |
+| **Customer Communications & Email Templates** | `CustomerCommsPanel.tsx` (`CustomersView`) | `GET/POST /api/customers/:id/communications`, `GET/POST/PUT/DELETE /api/email-templates`, `GET/PUT /api/auth/email-signature` | `Communication`, `EmailTemplate` (5 standard templates), `User.emailSignature` | `tickets:write` / `masters:read` + branch isolation | Verified simulated logging (`Status: Simulated`), template interpolation, signature (`test:upstreamLatest`, `customer-comms-sidebar.png`) | **PASS** |
+| **Ticket Engineer Ratings** | Engineer rating submission | `POST /api/tickets/:id/engineer-ratings` | `TicketEngineerRating` (`1..5`) | `tickets:write` + branch isolation | Verified upsert & range validation (`test:upstreamLatest`) | **PASS** |
+| **OpenStreetMap + Leaflet & Referer Config** | `OsmMapView`, `OsmPinPicker`, `PublicMapsViews` | `GET /api/public/map-config`, `/api/maps/*`, `/api/public/{track,location-request}/*` | `Site`, `EngineerLocation`, `LocationRequest`, `TravelClaim` | Branch isolation + token validation + privacy rules | Verified `.leaflet-container`, OSM attribution, `Referrer-Policy`, geofence, GPS trail, click-to-pick (`test:maps`, `test:finalQa`) | **PASS** |
+
+## 2. All 32 Navigation Modules Browser Crawl (`test:finalQa`)
+Every single `[data-nav="<id>"]` view (`native-dashboard`, `native-tickets`, `native-new-ticket`, `new-call`, `all-tickets`, `today`, `planner`, `my-jobs`, `blockers`, `feedback`, `customers`, `contacts`, `sites`, `assets`, `amc-contracts`, `amc`, `engineers`, `service-zones`, `live-map`, `agents`, `ticket-categories`, `diagnostic-questions`, `sla-policies`, `rate-card`, `dropdown-options`, `native-reports`, `travel-allowance`, `reports`, `admin-users`, `audit-history`, `integrations`, `settings`) was navigated in headless Chromium against `dist/client` + Express + PostgreSQL:
+- **0 uncaught page errors**, **0 HTTP 5xx errors**, **0 console errors** (fixed `/favicon.ico` 404 via `204` handler in `src/server/app.ts`), **0 horizontal overflow**.

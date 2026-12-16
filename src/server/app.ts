@@ -91,6 +91,10 @@ export function createApp(options: CreateAppOptions) {
     app.use(createUpstreamParityRouter({ prisma: options.prisma, authenticate }));
   }
 
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+  });
+
   if (existsSync(resolve(distDir, 'assets'))) {
     app.use('/assets', express.static(resolve(distDir, 'assets')));
   }

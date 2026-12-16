@@ -39,7 +39,7 @@ test('Stage E.1: 24-cell cross-browser matrix (Chromium/Firefox/WebKit), /today.
   let server: import('node:http').Server | null = null;
 
   try {
-    await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission" RESTART IDENTITY CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ErpnextSyncLog" RESTART IDENTITY CASCADE');
     const seeded = await seedStageBPrototypeDefaults(prisma);
     const branchId = seeded.branchId;
     const adminId = seeded.userIds.get('Admin')!;
@@ -201,7 +201,7 @@ test('Stage E.1: 24-cell cross-browser matrix (Chromium/Firefox/WebKit), /today.
     cpSync(attachDir, attachBackupDir, { recursive: true });
 
     // Simulate data loss in test DB + attachment folder, then restore both
-    await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission" RESTART IDENTITY CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ErpnextSyncLog" RESTART IDENTITY CASCADE');
     rmSync(attachDir, { recursive: true, force: true });
     mkdirSync(attachDir, { recursive: true });
 
