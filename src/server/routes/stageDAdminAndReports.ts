@@ -1,3 +1,4 @@
+import { engineerPerformance } from '../services/engineerPerformance.ts';
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
@@ -575,6 +576,13 @@ export function createStageDAdminAndReportsRouter(deps: {
       orderBy: { createdAt: 'desc' },
     });
   }
+
+  router.get('/api/reports/performance', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
+    try {
+      const days = z.coerce.number().int().min(1).max(183).default(30).parse(req.query.days);
+      res.json(await engineerPerformance(prisma, BigInt(getAuthorizedBranch(req)!.branchId), days));
+    } catch (err) { next(err); }
+  });
 
   router.get('/api/reports/summary', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
     try {

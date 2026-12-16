@@ -757,7 +757,7 @@ export async function publicTrackCall(prisma: PrismaClient, token: string) {
   ]);
   const engIds = call.engineers.map(e => e.engineerId);
   const engRows = engIds.length
-    ? await prisma.engineer.findMany({ where: { id: { in: engIds }, branchId: call.branchId } })
+    ? await prisma.engineer.findMany({ where: { id: { in: engIds }, branchId: call.branchId, isDeleted: false, status: 'Active' } })
     : [];
   const engMap = new Map(engRows.map(e => [e.id.toString(), e]));
 
@@ -782,8 +782,9 @@ export async function publicTrackCall(prisma: PrismaClient, token: string) {
     if (
       movingEng?.lastLatitude != null
       && movingEng?.lastLongitude != null
-      && movingEng.lastSource !== 'Simulated'
+      && movingEng.lastSource === 'App'
       && movingEng.lastSeenAt
+      && movingEng.lastSeenAt.getTime() <= Date.now()
       && Date.now() - movingEng.lastSeenAt.getTime() <= TRACK_LIVE_MINUTES * 60_000
     ) {
       const pos = { lat: Number(movingEng.lastLatitude), lng: Number(movingEng.lastLongitude) };

@@ -240,7 +240,7 @@ export function NativeNewTicketView(props: {
   const slaPreviewQ = useQuery({
     queryKey: [branchId, 'native-sla-preview', priority],
     queryFn: () =>
-      apiFetch<{ slaPreview: { policyName: string; responseHrs: number; resolutionHrs: number; responseDueAt: string; resolutionDueAt: string; businessHoursOnly: boolean } }>(
+      apiFetch<{ slaPreview: null | { policyName: string; responseHrs: number; resolutionHrs: number; responseDueAt: string; resolutionDueAt: string; businessHoursOnly: boolean } }>(
         reqCtx,
         '/api/native/sla-preview',
         {
@@ -427,6 +427,7 @@ export function NativeNewTicketView(props: {
         <textarea className="hd-textarea" rows={3} placeholder="Detailed problem notes…" value={description} onChange={e => setDescription(e.target.value)} />
       </div>
 
+      {slaPreviewQ.data?.slaPreview === null && <p role="status" className="text-xs">No active SLA policy for this priority.</p>}
       {slaPreviewQ.data?.slaPreview && (
         <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-xs">
           <span className="font-semibold">SLA Preview ({slaPreviewQ.data.slaPreview.policyName}):</span>{' '}

@@ -63,7 +63,12 @@ export async function createServiceCall(
     actorRef: string;
   },
 ) {
-  return prisma.$transaction(async tx => {
+  return prisma.$transaction(tx => createServiceCallInTransaction(tx, input));
+}
+
+export async function createServiceCallInTransaction(
+  tx: Prisma.TransactionClient, input: Parameters<typeof createServiceCall>[1],
+): Promise<import('../../generated/prisma/client.ts').ServiceCall> {
     if (input.callType === 'Complaint' && !input.ticketId) {
       throw new BadRequestError('A Complaint service call must be linked to an open ticket');
     }
@@ -183,7 +188,6 @@ export async function createServiceCall(
     });
 
     return created;
-  });
 }
 
 export async function assignScheduleServiceCall(
@@ -276,10 +280,16 @@ export async function assignScheduleServiceCall(
       }
     }
 
-    await tx.callEngineer.deleteMany({ where: { callId: call.id } });
-    await tx.callEngineer.createMany({
-      data: uniqueEngIds.map(engineerId => ({ callId: call.id, engineerId, isLead: engineerId === leadId })),
-    });
+    // Preserve original assignment and GPS timestamps for retained engineers.
+    await tx.callEngineer.deleteMany({ where: { callId: call.id, engineerId: { notIn: uniqueEngIds } } });
+    for (const engineerId of uniqueEngIds) {
+      const isLead = engineerId === leadId;
+      await tx.callEngineer.upsert({
+        where: { callId_engineerId: { callId: call.id, engineerId } },
+        create: { callId: call.id, engineerId, isLead },
+        update: { isLead },
+      });
+    }
 
     const nextStatus = call.status === 'Pending Assignment' ? 'Scheduled' : call.status;
     const updated = await tx.serviceCall.update({

@@ -1,3 +1,4 @@
+import { median } from '../src/server/services/engineerPerformance.ts';
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveLystlocHttpTransport, SimulatedLystlocTransport } from '../src/server/integrations/lystlocClient.ts';
@@ -35,4 +36,10 @@ test('Reference contract via injected transport only, transient recovery and non
   }, 'fixture');
   assert.equal((await client.day(day)).length, 1);
   assert.equal(attempts, 3);
+});
+
+test('Performance medians exclude invalid times and suppress small samples', () => {
+  assert.equal(median([1, 2, 3, 4, NaN, -1]), null);
+  assert.equal(median([1, 2, 3, 4, 100]), 3);
+  assert.equal(median([1, 2, 3, 4, 5, 100]), 3.5);
 });

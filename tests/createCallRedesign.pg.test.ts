@@ -171,6 +171,7 @@ test(
           assetCode: 'AST-PRN-101',
           label: 'Canon IR-2625 MFP',
           serialNumber: 'CN2625-9988',
+          warrantyEnd: new Date(Date.now() + 60 * 86400_000),
           warrantyExpiry: new Date(Date.now() + 60 * 86400_000).toISOString().slice(0, 10),
         },
       });
@@ -232,6 +233,13 @@ test(
           });
           assert.equal(draft.status, 200);
           assert.equal((await client.get('/api/create-call/draft/' + draft.body.ticket.localId).set(hdr)).status, 200);
+          const submit = () => client.post('/api/create-call').set(hdr).send({
+            mode: 'create', draftLocalId: draft.body.ticket.localId, summary: 'Runtime native submission',
+            customerId: String(customer.id), siteId: String(site.id), contactId: String(contact.id),
+          });
+          const submitted = await Promise.all([submit(), submit()]);
+          assert.deepEqual(submitted.map(r => r.status).sort(), [201, 409]);
+          assert.ok(submitted.find(r => r.status === 201)?.body.ticket.ticketNumber);
         }
       } finally {
         await vite?.close();
@@ -329,6 +337,11 @@ test(
       assert.ok(createRes.body.ticket.ticketNumber);
       assert.ok(createRes.body.serviceCall?.callNo);
 
+      assert.equal((await agent.get('/api/create-call/draft/' + draftLocalId).set(hdr)).status, 404);
+      assert.equal((await agent.post('/api/create-call').set(hdr).send({
+        mode: 'draft', customerId: String(customer.id), priceBookId: '999999999',
+      })).status, 400);
+
       // Duplicate submission rejected
       const dupRes = await agent.post('/api/create-call').set(hdr).send({
         mode: 'create',
@@ -389,6 +402,10 @@ test(
             await page.screenshot({ path: join(shotDir, '02-service-dropdown.png') });
             await page.keyboard.press('Escape');
 
+            const refresh = page.waitForResponse(r => r.url().includes('/fsm-data.json?refresh=1'));
+            await page.getByRole('button', { name: 'Refresh Master Data', exact: true }).first().click();
+            assert.equal((await refresh).status(), 200);
+
             // Customer, contact, asset
             await page.locator('#cc-company').scrollIntoViewIfNeeded();
             await page.click('#cc-company');
@@ -397,6 +414,14 @@ test(
             await page.click('#cc-contact');
             await page.waitForSelector('[role="option"]:has-text("Ramesh Verma")');
             await page.click('[role="option"]:has-text("Ramesh Verma")');
+            await page.click('#cc-site');
+            await page.click('[role="option"]:has-text("Main Academic Block")');
+            await page.click('#cc-asset');
+            await page.click('[role="option"]:has-text("AST-PRN-101")');
+            await page.getByLabel('Service Category', {exact: true}).selectOption({index: 1});
+            await page.getByText('Warranty (Auto)', {exact: true}).waitFor();
+            await page.click('#cc-price-book');
+            await page.click('[role="option"]:has-text("Standard Service Price Book")');
             await page.screenshot({ path: join(shotDir, '03-customer-contact-asset.png') });
 
             // Diagnostics Hindi/Hinglish
@@ -429,6 +454,17 @@ test(
             await page.click('#cc-submit-btn');
             await page.waitForSelector('text=Call Created:');
             await page.screenshot({ path: join(shotDir, '08-created-call.png') });
+          }
+
+          if (b.name === 'chromium') {
+            // A controlled 4xx exercises Retry without suppressing unexpected server errors.
+            const path = '**/api/create-call/catalog';
+            await page.route(path, route => route.fulfill({ status: 409, json: {error: 'Synthetic catalog conflict'} }));
+            await page.reload();
+            await page.getByRole('button', {name: 'Retry', exact: true}).waitFor();
+            await page.unroute(path);
+            await page.getByRole('button', {name: 'Retry', exact: true}).click();
+            await page.waitForSelector('text=3 Services | 4 Parts');
           }
 
           // Responsive width checks on all widths

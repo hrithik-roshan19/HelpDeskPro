@@ -451,6 +451,7 @@ export function IntegrationsStatusView() {
       simulatedLabel: string;
       mode: Record<string, string | boolean>;
       lystlocStatus?: {
+        scheduled: boolean; intervalMinutes: number;
         history: Array<{ id: string; status: string; scheduledAtUtc: string; finishedAtUtc: string | null; lastFailureCode: string | null }>;
         configured: boolean; mapped: number; unmapped: number; locations: number; stale: number;
         engineers: Array<{ id: string; displayName: string; lystlocId: string | null }>;
@@ -536,6 +537,18 @@ export function IntegrationsStatusView() {
   const isAnySyncRunning = syncMutation.isPending || retryMutation.isPending || (statusQuery.data?.syncSummary ?? []).some(s => s.running);
   const cfg = statusQuery.data?.erpnextConfig;
   const tracking = statusQuery.data?.lystlocStatus;
+  const visits = useQuery({
+    queryKey: [branchId, 'lystloc-visits'],
+    enabled: Boolean(branchId && statusQuery.data?.mode.lystloc === 'simulated' && can('reports:read')),
+    queryFn: () => apiFetch<Array<{ id: string; at: string; status: string; engineer: string; call?: string;
+      reviewed: boolean; metres?: number; candidates: Array<{id: string; call: string; metres: number | null}> }>>(reqCtx, '/api/integrations/lystloc/visits'),
+  });
+  const review = useMutation({
+    mutationFn: ({id, callId}: {id: string; callId: string}) => apiFetch(reqCtx, '/api/integrations/lystloc/visits/' + id,
+      { method: 'PUT', body: JSON.stringify({ callId }) }),
+    onSuccess: () => { void visits.refetch(); notify('Simulation match saved', 'ok'); },
+    onError: (err: Error) => notify(err.message, 'err'),
+  });
   const simulation = useMutation({
     mutationFn: (action: string) => apiFetch<{ message: string }>(reqCtx, '/api/integrations/lystloc/action', {
       method: 'POST', body: JSON.stringify({ action }),
@@ -556,18 +569,32 @@ export function IntegrationsStatusView() {
     <div className="space-y-4">
       {tracking && <section className="hd-card p-4 space-y-3 text-sm">
         <h2 className="text-base font-semibold">Lystloc</h2>
-        <p>Mode {statusQuery.data?.mode.lystloc} ? API key {tracking.configured ? 'configured' : 'missing'} ? Authentication unverified</p>
+        <p>Mode {statusQuery.data?.mode.lystloc} &middot; API key {tracking.configured ? 'configured' : 'missing'} &middot; Authentication unverified</p>
         <p>Live connection and scheduling are off pending provider verification. Accessible users are unknown.</p>
-        <p>{tracking.mapped} mapped ? {tracking.unmapped} unmapped ? {tracking.locations} last known locations ? {tracking.stale} stale</p>
-        <button className="hd-btn" disabled={statusQuery.isFetching} onClick={() => void statusQuery.refetch()}>Refresh status</button>
+        <p>{tracking.mapped} mapped &middot; {tracking.unmapped} unmapped &middot; {tracking.locations} last known locations &middot; {tracking.stale} stale</p>
+        <button className="hd-btn" disabled={statusQuery.isFetching} onClick={() => { void statusQuery.refetch(); if (visits.data) void visits.refetch(); }}>Refresh status</button>
         {statusQuery.data?.mode.lystloc === 'simulated' && can('integrations:sync') && <div className="flex gap-2 flex-wrap">
           <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('test')}>Test simulation</button>
           <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('sync')}>Sync now (simulation)</button>
           {tracking.history.some(h => h.status === 'dead_letter') && <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('retry')}>Retry failed sync</button>}
         </div>}
+        {statusQuery.data?.mode.lystloc === 'simulated' && <>
+          <p>Last successful simulation {tracking.history.find(h => h.status === 'completed')?.finishedAtUtc ?? 'none'} &middot; Next interval {tracking.scheduled
+            ? new Date((Math.floor(Date.now() / (tracking.intervalMinutes * 60000)) + 1) * tracking.intervalMinutes * 60000).toLocaleString() : 'off'}</p>
+          {can('reports:read') && <details><summary className="cursor-pointer">Review simulated site visits</summary>
+            {visits.isError ? 'Unable to load visits' : visits.isLoading ? 'Loading...' : !visits.data?.length ? 'No simulated site visits' :
+              visits.data.map(v => <div key={v.id} className="border-b py-2">
+                <p>{v.engineer} &middot; {new Date(v.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST &middot; {v.status} {v.call} {v.metres != null && v.metres + ' m'}</p>
+                {!v.reviewed && can('integrations:sync') && v.candidates.map(c => <button key={c.id} className="hd-btn mr-2" disabled={review.isPending}
+                  onClick={() => { if (window.confirm('Confirm simulated visit for ' + c.call + '?')) review.mutate({id: v.id, callId: c.id}); }}>
+                  Match {c.call} {c.metres != null && c.metres + ' m'}
+                </button>)}
+              </div>)}
+          </details>}
+        </>}
         <details><summary className="cursor-pointer">View simulation history</summary>
           {!tracking.history.length && <p>No runs recorded.</p>}
-          {tracking.history.map(h => <p key={h.id}>{new Date(h.scheduledAtUtc).toLocaleString()} ? {h.status} {h.lastFailureCode}</p>)}
+          {tracking.history.map(h => <p key={h.id}>{new Date(h.scheduledAtUtc).toLocaleString()} &middot; {h.status} {h.lastFailureCode}</p>)}
         </details>
         {!!tracking.engineers.length && <details>
           <summary className="cursor-pointer font-semibold">Manage engineer mapping</summary>

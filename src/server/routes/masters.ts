@@ -1,3 +1,4 @@
+import { reviewVisit, visitReview } from '../services/visitReview.ts';
 import { queueLystlocSimulation } from '../workers/jobRunner.ts';
 import { SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
 import { istDateString as simulationDay } from '../utils/calendar.ts';
@@ -57,6 +58,19 @@ export function createMastersRouter(deps: {
   const erpnextClient = deps.erpnextClient ?? createErpNextClientFromEnv();
 
   // ── Integration Status & ERPNext Sync ──
+  router.get('/api/integrations/lystloc/visits', authenticate, requireBranchAccess('reports:read'), async (req, res, next) => {
+    try {
+      res.json(serializeJson(await visitReview(prisma, BigInt(getAuthorizedBranch(req)!.branchId))));
+    } catch (err) { next(err); }
+  });
+  router.put('/api/integrations/lystloc/visits/:id', authenticate, requireBranchAccess('reports:read'), requireBranchAccess('integrations:sync'), async (req, res, next) => {
+    try {
+      const { callId } = z.object({ callId: z.coerce.bigint().positive() }).parse(req.body);
+      await reviewVisit(prisma, BigInt(getAuthorizedBranch(req)!.branchId), parseBigIntId(req.params.id, 'visitId'), callId, getActor(req).actorRef);
+      res.json({ success: true });
+    } catch (err) { next(err); }
+  });
+
   router.post('/api/integrations/lystloc/action', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
     try {
       if (process.env.LYSTLOC_MODE !== 'simulated') throw new ForbiddenError('Live contract unverified or disabled');
@@ -71,7 +85,7 @@ export function createMastersRouter(deps: {
         const failed = await prisma.backgroundJob.findFirst({ where: { branchId, kind: 'lystloc_sync', status: 'dead_letter' }, orderBy: { id: 'desc' } });
         if (!failed) throw new ConflictError('No failed simulation to retry');
         const result = await prisma.backgroundJob.updateMany({ where: { id: failed.id, branchId, status: 'dead_letter' },
-          data: { status: 'pending', attempts: 0, lastFailureCode: null, lastErrorSummary: null, finishedAtUtc: null, scheduledAtUtc: new Date() } });
+          data: { status: 'pending', attempts: 0, finishedAtUtc: null, scheduledAtUtc: new Date() } });
         if (!result.count) throw new ConflictError('Retry already requested');
       } else {
         const job = await queueLystlocSimulation(prisma, branchId);
@@ -143,6 +157,8 @@ export function createMastersRouter(deps: {
           sms: process.env.SMS_MODE ?? 'simulated',
         },
         lystlocStatus: {
+          scheduled: process.env.LYSTLOC_MODE === 'simulated' && process.env.LYSTLOC_SIMULATED_SCHEDULE === 'true',
+          intervalMinutes: Math.max(5, Math.min(1440, Number(process.env.LYSTLOC_SYNC_INTERVAL_MINUTES) || 5)),
           history: await prisma.backgroundJob.findMany({ where: { branchId, kind: 'lystloc_sync' },
             orderBy: { id: 'desc' }, take: 20, select: { id: true, status: true, scheduledAtUtc: true, finishedAtUtc: true, lastFailureCode: true } }),
           configured: Boolean(process.env.LYSTLOC_API_KEY?.trim()),

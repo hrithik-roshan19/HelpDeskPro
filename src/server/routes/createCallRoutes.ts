@@ -5,7 +5,7 @@ import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../a
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { evaluateTicketCoverage } from '../services/coverageService.ts';
 import { getOptionsSnapshot } from '../services/selectOptionsService.ts';
-import { createServiceCall } from '../services/serviceCallService.ts';
+import { createServiceCallInTransaction } from '../services/serviceCallService.ts';
 import { previewSlaDeadlines } from '../services/slaEngine.ts';
 import { generateLocalTicketId } from '../services/ticketService.ts';
 import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
@@ -340,7 +340,7 @@ export function createCreateCallRouter(deps: {
         siteId: z.coerce.bigint().nullable().optional(),
         assetIds: z.array(z.coerce.bigint()).default([]),
         categoryId: z.coerce.bigint().nullable().optional(),
-        coverageOverride: z.string().trim().max(32).nullable().optional(),
+        coverageOverride: z.enum(['Warranty', 'AMC', 'Chargeable', 'Free Warranty', 'Free AMC']).nullable().optional(),
         coverageOverrideReason: z.string().trim().max(500).optional(),
         chargeType: z.string().trim().max(40).default('Visit charge'),
         territoryName: z.string().trim().max(120).default(''),
@@ -436,6 +436,18 @@ export function createCreateCallRouter(deps: {
           ? await tx.site.findFirst({ where: { id: body.siteId, branchId, isDeleted: false } })
           : null;
 
+        if (body.siteId && (!site || site.customerId !== customer?.id)) throw new BadRequestError('Select a site belonging to this company');
+        if (body.contactId && (!customer || !await tx.contact.findFirst({
+          where: { id: body.contactId, branchId, customerId: customer.id, isDeleted: false },
+        }))) throw new BadRequestError('Select a contact belonging to this company');
+        if (body.categoryId && !await tx.ticketCategory.findFirst({
+          where: { id: body.categoryId, branchId, isDeleted: false, isActive: true },
+        })) throw new BadRequestError('Select an active category');
+        const assets = new Set([...body.assetIds, ...body.serviceTasks.flatMap(t => t.assetId ? [t.assetId] : [])]);
+        if (assets.size && (!customer || await tx.asset.count({
+          where: { branchId, customerId: customer.id, siteId: site?.id, id: { in: [...assets] }, isDeleted: false },
+        }) !== assets.size)) throw new BadRequestError('Check the company and site for every selected asset');
+
         let coverageResult = { coverageType: 'Chargeable', amcContractId: null as bigint | null };
         if (body.mode === 'create' && customer && site && body.categoryId) {
           const cov = await evaluateTicketCoverage(tx as unknown as PrismaClient, {
@@ -453,10 +465,12 @@ export function createCreateCallRouter(deps: {
           coverageResult = { coverageType: body.coverageOverride, amcContractId: null };
         }
 
-        const isChargeableCall =
-          coverageResult.coverageType === 'Chargeable'
-          && body.chargeType !== 'Free (AMC)'
-          && body.chargeType !== 'Free (Warranty)';
+        const isChargeableCall = coverageResult.coverageType === 'Chargeable';
+        if (body.mode === 'create' && (body.chargeType === 'Free (AMC)' || body.chargeType === 'Free (Warranty)')) {
+          const expected = body.chargeType === 'Free (AMC)' ? 'AMC' : 'Warranty';
+          if (coverageResult.coverageType.replace(/^Free /, '') !== expected)
+            throw new BadRequestError('Free charge type requires matching coverage');
+        }
         if (body.mode === 'create' && isChargeableCall) {
           const unresolvedIdx = linePricingMeta.findIndex(m => m.pricingStatus === 'missing');
           if (unresolvedIdx >= 0) {
@@ -479,11 +493,15 @@ export function createCreateCallRouter(deps: {
           }
         }
 
+        if (body.draftLocalId) {
+          await tx.$queryRaw`SELECT id FROM "Ticket" WHERE "branchId" = ${branchId} AND "localId" = ${body.draftLocalId} FOR UPDATE`;
+        }
         const existingDraft = body.draftLocalId
           ? await tx.ticket.findFirst({ where: { branchId, localId: body.draftLocalId, isDeleted: false } })
           : null;
 
-        if (existingDraft && existingDraft.zohoStatus !== 'draft' && existingDraft.localStatus !== 'Draft' && existingDraft.localStatus !== 'draft') {
+        if (body.draftLocalId && !existingDraft) throw new NotFoundError('Draft not found');
+        if (existingDraft && existingDraft.localStatus !== 'Draft' && existingDraft.localStatus !== 'draft') {
           throw new ConflictError('This call has already been created and cannot be resubmitted');
         }
 
@@ -526,6 +544,8 @@ export function createCreateCallRouter(deps: {
             phone: body.phone,
             email: body.email,
             agent: body.agentName,
+            chargeType: body.chargeType, createServiceCall: body.createServiceCall,
+            coverageOverride: body.coverageOverride, batchId: body.batchId,
           }),
           contactId: body.contactId ?? null,
           contactName: body.contactName,
@@ -681,39 +701,38 @@ export function createCreateCallRouter(deps: {
           outcome: 'succeeded',
         });
 
-        return ticket;
+        let serviceCall: unknown = null;
+        if (body.mode === 'create' && body.createServiceCall && body.customerId && body.siteId && body.categoryId) {
+          serviceCall = await createServiceCallInTransaction(tx, {
+            branchId,
+            callType: body.callType === 'AMC' ? 'AMC Visit' : body.callType === 'Installation' ? 'Installation' : 'Complaint',
+            ticketId: ticket.id,
+            customerId: body.customerId,
+            siteId: body.siteId,
+            contactId: body.contactId ?? null,
+            categoryId: body.categoryId,
+            subject: body.summary.slice(0, 120),
+            description: body.description,
+            priority: mappedPriority,
+            coverage: (ticket.coverageType === 'Free AMC' || ticket.coverageType === 'AMC'
+              ? 'AMC'
+              : ticket.coverageType === 'Free Warranty' || ticket.coverageType === 'Warranty'
+                ? 'Warranty'
+                : 'Chargeable') as 'AMC' | 'Warranty' | 'Chargeable',
+            chargeType: (['Visit charge', 'Quoted', 'Free (AMC)', 'Free (Warranty)'].includes(body.chargeType)
+              ? body.chargeType
+              : 'Visit charge') as 'Visit charge' | 'Quoted' | 'Free (AMC)' | 'Free (Warranty)',
+            actorId: actor.userId,
+            actorRef: actor.actorRef,
+          });
+        }
+        return { ticket, serviceCall };
       });
 
-      let serviceCall: unknown = null;
-      if (body.mode === 'create' && body.createServiceCall && body.customerId && body.siteId && body.categoryId) {
-        serviceCall = await createServiceCall(prisma, {
-          branchId,
-          callType: body.callType === 'AMC' ? 'AMC Visit' : body.callType === 'Installation' ? 'Installation' : 'Complaint',
-          ticketId: result.id,
-          customerId: body.customerId,
-          siteId: body.siteId,
-          contactId: body.contactId ?? null,
-          categoryId: body.categoryId,
-          subject: body.summary.slice(0, 120),
-          description: body.description,
-          priority: mappedPriority,
-          coverage: (result.coverageType === 'Free AMC' || result.coverageType === 'AMC'
-            ? 'AMC'
-            : result.coverageType === 'Free Warranty' || result.coverageType === 'Warranty'
-              ? 'Warranty'
-              : 'Chargeable') as 'AMC' | 'Warranty' | 'Chargeable',
-          chargeType: (['Visit charge', 'Quoted', 'Free (AMC)', 'Free (Warranty)'].includes(body.chargeType)
-            ? body.chargeType
-            : 'Visit charge') as 'Visit charge' | 'Quoted' | 'Free (AMC)' | 'Free (Warranty)',
-          actorId: actor.userId,
-          actorRef: actor.actorRef,
-        });
-      }
-
       res.status(body.mode === 'draft' ? 200 : 201).json(serializeJson({
-        ticket: result,
+        ticket: result.ticket,
         financials,
-        serviceCall,
+        serviceCall: result.serviceCall,
       }));
     } catch (err) {
       next(err);

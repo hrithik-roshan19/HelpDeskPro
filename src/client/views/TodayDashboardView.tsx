@@ -5,7 +5,7 @@ import { useAuth } from '../lib/authContext.tsx';
 import type { TodayResponse } from '../lib/types.ts';
 
 export function TodayDashboardView() {
-  const { branchId, reqCtx, notify } = useAuth();
+  const { branchId, reqCtx, notify, can } = useAuth();
   const qc = useQueryClient();
   const [syncing, setSyncing] = useState(false);
 
@@ -39,6 +39,7 @@ export function TodayDashboardView() {
 
   return (
     <div className="space-y-4">
+      {can('reports:read') && <Performance />}
       <div className="hd-card flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
           <div className="text-sm font-semibold">Today Dashboard ({data?.date ?? '...'})</div>
@@ -116,4 +117,75 @@ export function TodayDashboardView() {
       </div>
     </div>
   );
+}
+
+type PerformanceRow = {
+  estimatedKm: number; routedKm: number; manualKm: number;
+  engineer: string; category: string; previous: boolean; completed: number; perActiveDay: number;
+  travel: number | null; response: number | null; onsite: number | null; firstFix: number | null;
+  visits: { day: string; call: string; reason: string }[];
+};
+
+function Performance() {
+  const { branchId, reqCtx } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState(30);
+  const [search, setSearch] = useState('');
+  const report = useQuery({
+    queryKey: [branchId, 'performance', days], enabled: open && Boolean(branchId),
+    queryFn: () => apiFetch<PerformanceRow[]>(reqCtx, '/api/reports/performance?days=' + days),
+  });
+  const rows = (report.data ?? []).filter(r => (r.engineer + ' ' + r.category).toLowerCase().includes(search.trim().toLowerCase()));
+  const current = rows.filter(r => !r.previous);
+  const total = current.reduce((n, r) => n + r.completed, 0);
+  const previous = rows.filter(r => r.previous).reduce((n, r) => n + r.completed, 0);
+  const today = new Date(new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}));
+  const months = Array.from({length: 6}, (_, i) => {
+    const label = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 5 + i, 1)).toISOString().slice(0,7);
+    return { label, count: current.reduce((n, r) => n + r.visits.filter(v => v.day.startsWith(label)).length, 0) };
+  });
+  const headers = ['Period', 'Engineer', 'Category', 'Completed', 'Jobs / active day', 'Travel min', 'Response min', 'On site min', 'First fix %', 'Claim km (estimated)', 'Claim km (road)', 'Claim km (manual)'];
+  const fields = (r: PerformanceRow) => [r.previous ? 'Previous' : 'Current', r.engineer, r.category, r.completed, r.perActiveDay, r.travel, r.response, r.onsite, r.firstFix, r.estimatedKm, r.routedKm, r.manualKm];
+  function download() {
+    const csv = [headers, ...rows.map(fields)].map(row => row.map(v => {
+      const cell = String(v ?? '').replace(/^[\s]*[=+@-]/, "'$&").replaceAll('"', '""');
+      return '"' + cell + '"';
+    }).join(',')).join('\r\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    link.download = 'engineer-performance.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  return <details className="hd-card p-4 space-y-3" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="font-semibold cursor-pointer">Engineer Performance</summary>
+    <div className="flex flex-wrap gap-2">
+      <select className="hd-select" aria-label="Performance period" value={days} onChange={e => setDays(Number(e.target.value))}>
+        {[7,30,90,183].map(n => <option key={n} value={n}>Last {n} days vs previous {n} days</option>)}
+      </select>
+      <input className="hd-input" placeholder="Engineer or category" aria-label="Performance filter" value={search} onChange={e => setSearch(e.target.value)} />
+      <button className="hd-btn" disabled={!rows.length} onClick={download}>Export CSV</button>
+    </div>
+    {rows.length > 0 && <div className="grid gap-2 sm:grid-cols-3 text-sm">
+      <div className="hd-card p-3">Current completions <strong>{total}</strong></div>
+      <div className="hd-card p-3">Previous completions <strong>{previous}</strong></div>
+      <div className="hd-card p-3">Change <strong>{total > previous ? '+' : ''}{total - previous}</strong></div>
+    </div>}
+    {days === 183 && current.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      {months.map(m => <div key={m.label} className="text-xs">
+        {m.label} &middot; {m.count} assignments
+        <div className="h-2 rounded bg-[var(--bg-secondary)]">
+          <div className="h-full rounded bg-[#0f6e56]" style={{width: (100 * m.count / Math.max(1, ...months.map(t => t.count))) + '%'}} />
+        </div>
+      </div>)}
+    </div>}
+    <p className="text-xs">Completed assignments by IST date. Medians and first fix rates require five valid samples.</p>
+    {report.isFetching ? 'Loading...' : report.isError ? 'Unable to load performance' : !rows.length ? 'No matching completions' :
+      <div className="overflow-x-auto"><table className="text-xs w-full whitespace-nowrap">
+        <thead><tr>{headers.map(h => <th className="p-2 text-left" key={h}>{h}</th>)}<th>Calls</th></tr></thead>
+        <tbody>{rows.map((r,i) => <tr key={i}>{fields(r).map((v,j) => <td className="p-2" key={j}>{v ?? 'N/A'}</td>)}
+          <td><details><summary>View calls</summary>{r.visits.map(v => <p key={v.call}>{v.day} &middot; {v.call} &middot; {v.reason || 'First fix'}</p>)}</details></td>
+        </tr>)}</tbody>
+      </table></div>}
+  </details>;
 }

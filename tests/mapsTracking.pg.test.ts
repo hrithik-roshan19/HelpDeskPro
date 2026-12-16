@@ -132,7 +132,7 @@ test(
             coverage: 'AMC',
             chargeType: 'Free under AMC',
             status: 'Assigned',
-            scheduledDate: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`),
+            scheduledDate: new Date(new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'})),
             slotStart: '10:00',
             slotEnd: '12:00',
           },
@@ -172,7 +172,13 @@ test(
       const tick = new Date();
       const scheduled = await queueLystlocSimulation(prisma, 1n, tick);
       assert.equal((await queueLystlocSimulation(prisma, 1n, tick)).id, scheduled.id);
-      assert.equal((await processJob(prisma, 'maps-test', tick))?.result?.simulated, true);
+      process.env.LYSTLOC_MODE = 'disabled';
+      assert.equal((await processJob(prisma, 'maps-test', tick))?.status, 'retry_wait');
+      process.env.LYSTLOC_MODE = 'simulated';
+      assert.equal((await processJob(prisma, 'maps-test', new Date(+tick + 2000)))?.result?.simulated, true);
+      for (const kind of ['lystloc_sim_failed', 'lystloc_sim_recovered']) {
+        assert.ok(await prisma.appNotification.count({ where: { branchId: 1n, kind } }));
+      }
       assert.equal((await request(app).post('/api/integrations/lystloc/action').set(adminHdr).send({ action: 'test' })).status, 200);
 
       // 1. Travel Settings (RBAC: engineer 403, admin 200)
@@ -251,6 +257,18 @@ test(
 
       // 4. Trip Workflow, Public Tracking Link & Travel Claim Lifecycle
       const call = await prisma.serviceCall.findFirstOrThrow({ where: { branchId: 1n } });
+      const visitsPath = '/api/integrations/lystloc/visits';
+      const visits = await request(app).get(visitsPath).set(adminHdr);
+      assert.equal(visits.status, 200);
+      assert.equal(visits.body.length, 1);
+      const reviewPath = visitsPath + '/' + visits.body[0].id;
+      assert.equal((await request(app).put(reviewPath).set(engHdr).send({callId: String(call.id)})).status, 403);
+      assert.equal((await request(app).put(reviewPath).set(adminHdr).send({callId: '99999999'})).status, 409);
+      assert.equal((await request(app).put(reviewPath).set(adminHdr).send({callId: String(call.id)})).status, 200);
+      assert.equal((await request(app).put(reviewPath).set(adminHdr).send({callId: String(call.id)})).status, 409);
+      const reportPath = '/api/reports/performance';
+      assert.equal((await request(app).get(reportPath).set(adminHdr)).status, 200);
+      assert.equal((await request(app).get(reportPath + '?days=999').set(adminHdr)).status, 400);
       const trackLink = await request(app).post(`/api/maps/calls/${call.id.toString()}/track-link`).set(adminHdr);
       assert.equal(trackLink.status, 200);
 
@@ -300,6 +318,15 @@ test(
       const csvRes = await request(app).get('/api/travel/claims.csv').set(adminHdr);
       assert.equal(csvRes.status, 200);
       assert.match(csvRes.text, /Amit Rawat/);
+
+      const completedAt = new Date();
+      await prisma.serviceCall.update({ where: {id: call.id}, data: {status: 'Completed', completedAt} });
+      const performance = await request(app).get('/api/reports/performance?days=183').set(adminHdr);
+      assert.equal(performance.status, 200);
+      assert.equal(performance.body[0].completed, 1);
+      assert.equal(performance.body[0].firstFix, null);
+      assert.equal(performance.body[0].visits[0].call, call.callNo);
+      await prisma.serviceCall.update({ where: {id: call.id}, data: {status: call.status, completedAt: call.completedAt} });
 
       // Branch isolation check: admin without branch 2 grant gets 403
       const liveB2 = await request(app).get('/api/maps/live').set({ ...adminHdr, 'X-Branch-Id': '2' });

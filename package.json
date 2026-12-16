@@ -27,6 +27,7 @@
     "test:uiShell": "node --test tests/uiShellAndEncoding.pg.test.ts",
     "test:uiLayout": "node --test tests/uiLayoutRegression.pg.test.ts",
     "test:erpnextSync": "node --test tests/upstreamSyncAndErpNext.pg.test.ts",
+    "test:lystloc": "node --test tests/lystloc.test.ts",
     "test:maps": "node --test tests/mapsTracking.pg.test.ts",
     "test:upstreamLatest": "node --test tests/upstreamParityLatest.pg.test.ts",
     "test:finalQa": "node --test tests/finalQaVerification.pg.test.ts",

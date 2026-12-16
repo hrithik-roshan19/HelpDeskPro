@@ -675,7 +675,7 @@ export function AppShell(props: {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2"
+          className="pointer-events-none fixed top-16 right-4 z-50 flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 break-words"
         >
           {toasts.map(t => (
             <div

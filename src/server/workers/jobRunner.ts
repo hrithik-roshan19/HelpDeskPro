@@ -88,6 +88,21 @@ export async function claimNextJob(
   return null;
 }
 
+async function notifySimulation(prisma: PrismaClient, branchId: bigint, jobId: bigint, failed: boolean) {
+  const grants = await prisma.branchGrant.findMany({
+    where: { branchId, user: { disabled: false, isDeleted: false, isActive: true },
+      role: { permissions: { some: { permission: { code: { in: ['*', 'integrations:sync'] } } } } } },
+    select: { userId: true },
+  });
+  const users = [...new Set(grants.map(g => g.userId))];
+  if (users.length) await prisma.appNotification.createMany({
+    data: users.map(userId => ({ branchId, userId, refId: jobId, refModule: 'lystloc',
+      kind: failed ? 'lystloc_sim_failed' : 'lystloc_sim_recovered',
+      title: failed ? 'Lystloc simulation failed' : 'Lystloc simulation recovered',
+      body: 'Check simulation history in Integration Status.' })),
+  });
+}
+
 export async function processJob(
   prisma: PrismaClient,
   leaseOwner: string,
@@ -141,6 +156,7 @@ export async function processJob(
       where: { id: job.id },
       data: {
         status: 'completed',
+        lastFailureCode: null, lastErrorSummary: null, retryAfterUtc: null,
         finishedAtUtc: new Date(),
         leaseUntilUtc: null,
         lastDiagnostic: {
@@ -149,6 +165,8 @@ export async function processJob(
         } as Prisma.InputJsonValue,
       },
     });
+    if (job.kind === 'lystloc_sync' && job.lastFailureCode)
+      await notifySimulation(prisma, job.branchId, job.id, false).catch(() => console.warn('Simulation notification failed'));
     return { jobId: job.id, status: 'completed', result };
   } catch (err) {
     const msg = (err instanceof Error ? err.message : 'Job execution failed').slice(0, 500);
@@ -166,6 +184,8 @@ export async function processJob(
         lastDiagnostic: { durationMs: Date.now() - startedMs } as Prisma.InputJsonValue,
       },
     });
+    if (job.kind === 'lystloc_sync' && !job.lastFailureCode)
+      await notifySimulation(prisma, job.branchId, job.id, true).catch(() => console.warn('Simulation notification failed'));
     return { jobId: job.id, status: exhausted ? 'dead_letter' : 'retry_wait', error: msg };
   }
 }

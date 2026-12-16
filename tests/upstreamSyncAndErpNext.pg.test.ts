@@ -202,7 +202,7 @@ test(
             { branchId: 1n, userId: engUser.id, roleId: engRole.id },
           ],
         });
-      });
+      }, { timeout: 25000 }); // Test-only cascade and fixture creation can exceed Prisma's five-second default.
 
       const dataset = structuredClone(DEFAULT_SIMULATED_ERPNEXT_DATA);
       dataset.customers[0].primary_address = '14 Rajpur Rd<br>Dehradun &amp; UK';

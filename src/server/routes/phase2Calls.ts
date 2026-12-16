@@ -59,6 +59,8 @@ export function createPhase2CallsRouter(deps: {
         }),
         prisma.engineer.findMany({
           where: { branchId, isDeleted: false, status: 'Active' },
+          select: { id: true, displayName: true, canLead: true, maxJobsPerDay: true, status: true,
+            lastSeenAt: true, lastSource: true },
           orderBy: { displayName: 'asc' },
         }),
       ]);

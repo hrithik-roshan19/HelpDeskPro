@@ -1,13 +1,21 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { existsSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 if (existsSync('.env') && typeof process.loadEnvFile === 'function') { process.loadEnvFile('.env'); }
-const apiTarget = `http://127.0.0.1:${process.env.PORT ?? '3001'}`;
+// Keep an alternate local listener separate from shared credentials and ephemeral test servers.
+const localPort = !process.env.NODE_TEST_CONTEXT && existsSync('.env.development.local')
+  ? parseEnv(readFileSync('.env.development.local', 'utf8')).HELPDESK_DEV_API_PORT : undefined;
+const apiPort = Number(localPort ?? process.env.PORT ?? '3001');
+if (!Number.isInteger(apiPort) || apiPort < 1 || apiPort > 65535) throw new Error('Invalid local API port');
+const apiTarget = `http://127.0.0.1:${apiPort}`;
 
 export default defineConfig({
+  // The smoke server must never invalidate lazy chunks in an open development tab.
+  cacheDir: process.env.NODE_TEST_CONTEXT ? 'node_modules/.vite-smoke' : 'node_modules/.vite-pern',
   plugins: [react(), tailwindcss()],
   build: {
     outDir: resolve(import.meta.dirname, 'dist/client'),

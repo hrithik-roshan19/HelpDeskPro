@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createApp } from './app.ts';
@@ -8,6 +10,10 @@ import { StructuredLogger } from './logger.ts';
 export async function startServer(options: { ephemeral?: boolean } = {}) {
   loadLocalEnvFile();
   const env = loadEnv();
+  if (!options.ephemeral && env.NODE_ENV === 'development' && existsSync('.env.development.local')) {
+    const localPort = parseEnv(readFileSync('.env.development.local', 'utf8')).HELPDESK_DEV_API_PORT;
+    if (localPort) env.PORT = loadEnv({ ...process.env, PORT: localPort }).PORT;
+  }
   const logger = new StructuredLogger(env.LOG_LEVEL);
   const prisma = env.DATABASE_URL ? createPrismaClient(env.DATABASE_URL) : null;
   const app = createApp({ env, prisma, logger });

@@ -47,6 +47,8 @@ type ServiceCallRow = {
 };
 
 type EngineerBoardRow = {
+  lastSeenAt?: string | null;
+  lastSource?: string | null;
   id: string;
   displayName: string;
   canLead: boolean;
@@ -667,6 +669,11 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                       <span className="mono text-xs text-[var(--text-secondary)]">
                         {jobs.length} / {eng.maxJobsPerDay} jobs
                       </span>
+                    </div>
+                    <div className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {eng.lastSeenAt && eng.lastSource !== 'Simulated'
+                        ? 'Last GPS fix ' + new Date(eng.lastSeenAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'
+                        : 'GPS unavailable'}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {jobs.map(job => (

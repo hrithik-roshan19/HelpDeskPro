@@ -198,7 +198,10 @@ test(
         // Desktop collapsed mode + persistence across reload + zoom (100%, 125%, 150%)
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.click('button[aria-label="Toggle sidebar"]');
-        await page.waitForTimeout(220);
+        await page.waitForFunction(() => {
+          const sidebar = document.querySelector('#app-sidebar[data-collapsed="true"]');
+          return sidebar && sidebar.getBoundingClientRect().width <= 72;
+        });
         await assertLayoutInvariants(page, 1440, true);
         if (engineName === 'chromium') {
           await page.screenshot({ path: join(shotDir, 'dashboard-collapsed.png') });

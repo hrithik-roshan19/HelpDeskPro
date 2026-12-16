@@ -126,7 +126,11 @@ export function createNativeTicketsRouter(deps: {
         priority: z.enum(['P1', 'P2', 'P3', 'P4']),
         amcContractId: z.coerce.bigint().nullable().optional(),
       }).parse(req.body);
-      const slaPreview = await previewSlaDeadlines(prisma, { branchId, ...body });
+      const slaPreview = await previewSlaDeadlines(prisma, { branchId, ...body }).catch(error => {
+        // A branch can legitimately lack a policy. Never fabricate deadlines.
+        if (error instanceof NotFoundError && !body.amcContractId) return null;
+        throw error;
+      });
       res.json(serializeJson({ slaPreview }));
     } catch (err) {
       next(err);

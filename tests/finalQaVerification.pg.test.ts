@@ -240,6 +240,9 @@ test(
       assert.equal((await request(app).get(`/api/records/call/${callId}/sidebar`).set(hdr2)).status, 404);
       assert.equal((await request(app).post(`/api/records/call/${callId}/comments`).set(hdrCross).send({ body: 'Cross branch' })).status, 403);
 
+      const preview = await request(app).post('/api/native/sla-preview').set(hdr1).send({ priority: 'P3' });
+      assert.equal(preview.status, 200);
+      assert.ok(Object.hasOwn(preview.body, 'slaPreview'));
       // Verify locked chargeType 'Visit charge' cannot be deleted
       const opts = await request(app).get('/api/admin/options').set(hdr1);
       assert.equal(opts.status, 200);

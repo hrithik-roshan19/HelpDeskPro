@@ -52,7 +52,7 @@ type CatalogResponse = {
   canOverridePricing?: boolean;
   chargeTypes: string[];
   ticketSources: string[];
-  defaultTaxRate: number;
+  defaultTaxRate: number | null;
   indianStates: string[];
   flags: { whatsappEnabled: boolean; whatsappMode: string };
 };
@@ -245,6 +245,34 @@ export function NewCallView(props: {
     apiFetch<{ ticket: Record<string, unknown> }>(reqCtx, `/api/create-call/draft/${encodeURIComponent(t.local_id)}`)
       .then(res => {
         const tk = res.ticket as Record<string, unknown>;
+        let saved: Record<string, unknown> = {};
+        try { saved = JSON.parse(String(tk.rawPayload ?? '{}')) ?? {}; } catch { /* legacy draft */ }
+        setPriority(tk.priority === 'P1' ? 'Critical' : tk.priority === 'P2' ? 'High' : tk.priority === 'P4' ? 'Low' : 'Medium');
+        setDueDate(String(tk.dueDate ?? '').slice(0, 10));
+        setSource(String(tk.source ?? 'Phone'));
+        setAssignedAgentId(String(tk.assignedAgentId ?? ''));
+        setAgentName(String(tk.agent ?? ''));
+        setCoverageOverride(String(saved.coverageOverride ?? ''));
+        setCoverageOverrideReason(String(tk.coverageOverrideReason ?? ''));
+        setChargeType(String(saved.chargeType ?? 'Visit charge'));
+        setCreateServiceCall(saved.createServiceCall !== false);
+        if (saved.batchId) setBatchId(String(saved.batchId));
+        setTerritoryName(String(tk.territoryName ?? ''));
+        setServiceAddressText(String(tk.addressText ?? ''));
+        setBillingAddressText(String(tk.billingAddressText ?? ''));
+        setPlaceOfSupply(String(tk.placeOfSupply ?? ''));
+        setPreferredDate1(String(tk.preferredDate1 ?? '').slice(0, 10));
+        setPreferredDate2(String(tk.preferredDate2 ?? '').slice(0, 10));
+        setPreferredTime(String(tk.preferredTime ?? ''));
+        setPreferenceNote(String(tk.preferenceNote ?? ''));
+        setDevice(String(tk.device ?? ''));
+        setWhatsappCustomer(Boolean(tk.whatsappCustomer));
+        setWhatsappFeedback(Boolean(tk.whatsappFeedback));
+        setDiscountType(tk.discountType === 'fixed' ? 'fixed' : 'percent');
+        setDiscountValue(String(tk.discountValue ?? 0));
+        setAdjustmentAmount(String(tk.adjustmentAmount ?? 0));
+        setQuestions(((tk.diagnosticResponses ?? []) as Array<{question: string; answer: string}>)
+          .map((q, i) => ({ n: i + 1, q: q.question, a: q.answer, custom: false })));
         setSummary(String(tk.summary ?? ''));
         setCallType(String(tk.callType ?? 'Service'));
         if (tk.customerId) setCustomerId(String(tk.customerId));
@@ -274,6 +302,8 @@ export function NewCallView(props: {
               unitRate: Number(i.unitRate ?? 0),
               taxRate: Number(i.taxRate ?? NaN),
               discountPct: Number(i.discountPct ?? 0),
+              overrideReason: String(i.overrideReason ?? ''),
+              pricingStatus: i.pricingStatus as EditableLine['pricingStatus'],
             })),
         );
         setPartLines(
@@ -290,6 +320,8 @@ export function NewCallView(props: {
               unitRate: Number(i.unitRate ?? 0),
               taxRate: Number(i.taxRate ?? NaN),
               discountPct: Number(i.discountPct ?? 0),
+              overrideReason: String(i.overrideReason ?? ''),
+              pricingStatus: i.pricingStatus as EditableLine['pricingStatus'],
             })),
         );
         const tasks = (tk.serviceTasks as Array<Record<string, unknown>> | undefined) ?? [];
@@ -318,19 +350,16 @@ export function NewCallView(props: {
     return all.filter(a => a.siteId === siteId);
   }, [custCtx?.assets, siteId]);
 
-  // Auto-determined coverage preview from customer assets/AMCs
-  const autoCoverage = useMemo(() => {
-    const now = Date.now();
-    const selectedAssets = (custCtx?.assets ?? []).filter(a => assetIds.includes(a.id));
-    const hasValidWarranty = selectedAssets.some(a => a.warrantyEnd && new Date(a.warrantyEnd).getTime() >= now);
-    if (hasValidWarranty) return 'Warranty';
-    const hasActiveAmc = (custCtx?.contracts ?? []).some(
-      c => (c.status === 'Active' || new Date(c.endDate).getTime() >= now),
-    );
-    if (hasActiveAmc) return 'AMC';
-    return 'Chargeable';
-  }, [custCtx?.assets, custCtx?.contracts, assetIds]);
-
+  // Use the same site, category, asset and IST rules as the submission transaction.
+  const coverageReady = Boolean(branchId && customerId && siteId && categoryId);
+  const coverageQuery = useQuery({
+    queryKey: [branchId, 'create-call-coverage', customerId, siteId, categoryId, assetIds],
+    enabled: coverageReady,
+    queryFn: () => apiFetch<{coverage: {chargeType: string}}>(reqCtx, '/api/native/tickets/coverage-preview', {
+      method: 'POST', body: JSON.stringify({ customerId, siteId, categoryId, assetIds }),
+    }),
+  });
+  const autoCoverage = coverageQuery.data?.coverage.chargeType.replace(/^Free /, '') ?? 'Chargeable';
   const effectiveCoverage = coverageOverride || autoCoverage;
 
   // Live Financial Summary Calculation (mirrors server paise arithmetic)
@@ -363,10 +392,8 @@ export function NewCallView(props: {
   const handleRefreshMasterData = async () => {
     setRefreshingMaster(true);
     try {
-      const [freshFsm] = await Promise.all([
-        apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json?refresh=1'),
-        catalogQuery.refetch(),
-      ]);
+      const freshFsm = await apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json?refresh=1');
+      await catalogQuery.refetch({ throwOnError: true });
       qc.setQueryData([branchId, 'fsm-data'], freshFsm);
       notify(`Master data refreshed (${freshFsm.companies.length} companies, ${freshFsm.services.length} services)`, 'ok');
     } catch (err) {
@@ -579,6 +606,22 @@ export function NewCallView(props: {
     setPreferenceNote('');
     setDescription('');
     setDevice('');
+    setCustomQ('');
+    setQuestions((DIAGNOSTIC_TEMPLATES.Printer ?? []).map((q, idx) => ({ n: idx + 1, q, a: '' })));
+    setWhatsappCustomer(false);
+    setWhatsappFeedback(false);
+    setCreateServiceCall(true);
+    setChargeType('Visit charge');
+    setDiscountType('percent');
+    setPriceBookId('');
+    setPlaceOfSupply('Uttarakhand');
+    setShowQuickSite(false);
+    setQsName('');
+    setQsAddress('');
+    setQsCity('');
+    setQsPin('');
+    setQsZone('Dehradun');
+    setQsState('Uttarakhand');
     setServiceLines([]);
     setPartLines([]);
     setDiscountValue('0');
@@ -592,9 +635,7 @@ export function NewCallView(props: {
   };
 
   const isChargeableCall =
-    effectiveCoverage === 'Chargeable'
-    && chargeType !== 'Free (AMC)'
-    && chargeType !== 'Free (Warranty)';
+    effectiveCoverage === 'Chargeable';
 
   const unresolvedPricingLines = useMemo(
     () =>
@@ -1009,6 +1050,9 @@ export function NewCallView(props: {
                 {effectiveCoverage} {coverageOverride ? '(Overridden)' : '(Auto)'}
               </Badge>
             </div>
+            {!coverageReady && <p>Select company, site and category to check coverage.</p>}
+            {coverageQuery.isFetching && <p>Checking coverage...</p>}
+            {coverageQuery.isError && <button className="hd-btn" onClick={() => void coverageQuery.refetch()}>Retry coverage check</button>}
             <div className="grid gap-2 sm:grid-cols-2">
               <select
                 aria-label="Coverage Override"
