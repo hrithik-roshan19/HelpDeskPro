@@ -434,7 +434,7 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
   const dayEnd = new Date(dayStart.getTime() + 86_400_000);
   const nowMs = Date.now();
 
-  const [engineers, calls] = await Promise.all([
+  const [engineers, calls, allBranchSites] = await Promise.all([
     prisma.engineer.findMany({
       where: { branchId, isDeleted: false, status: 'Active' },
       orderBy: { displayName: 'asc' },
@@ -464,10 +464,29 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
       },
       orderBy: [{ slotStart: 'asc' }, { id: 'asc' }],
     }),
+    prisma.site.findMany({
+      where: {
+        branchId,
+        isDeleted: false,
+        latitude: { not: null },
+        longitude: { not: null },
+      },
+      orderBy: { siteName: 'asc' },
+      select: {
+        id: true,
+        siteCode: true,
+        siteName: true,
+        city: true,
+        latitude: true,
+        longitude: true,
+        geofenceM: true,
+        customerId: true,
+      },
+    }),
   ]);
 
   const siteIds = [...new Set(calls.map(c => c.siteId))];
-  const customerIds = [...new Set(calls.map(c => c.customerId))];
+  const customerIds = [...new Set([...calls.map(c => c.customerId), ...allBranchSites.map(s => s.customerId)])];
   const [sites, customers] = await Promise.all([
     siteIds.length ? prisma.site.findMany({ where: { id: { in: siteIds }, branchId } }) : [],
     customerIds.length ? prisma.customer.findMany({ where: { id: { in: customerIds }, branchId }, select: { id: true, name: true } }) : [],
@@ -497,6 +516,16 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
         trailPointsToday: trailCountMap.get(e.id.toString()) ?? 0,
       };
     }),
+    sites: allBranchSites.map(s => ({
+      id: s.id,
+      siteCode: s.siteCode,
+      siteName: s.siteName || s.siteCode,
+      city: s.city,
+      customerName: custMap.get(s.customerId.toString()) ?? '',
+      latitude: Number(s.latitude),
+      longitude: Number(s.longitude),
+      geofenceM: s.geofenceM ?? 200,
+    })),
     calls: calls.map(c => {
       const site = siteMap.get(c.siteId.toString());
       const sitePoint = site?.latitude != null && site?.longitude != null
@@ -510,8 +539,10 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
         slotStart: c.slotStart,
         slotEnd: c.slotEnd,
         customerName: custMap.get(c.customerId.toString()) ?? '',
+        siteId: c.siteId,
         siteName: site?.siteName || site?.siteCode || '',
         sitePoint,
+        siteGeofenceM: site?.geofenceM ?? 200,
         directionsUrl: sitePoint ? directionsLink(sitePoint) : null,
         engineerIds: c.engineers.map(ce => ce.engineerId),
       };
@@ -721,7 +752,7 @@ export async function publicTrackCall(prisma: PrismaClient, token: string) {
       ? { lat: Number(site.latitude), lng: Number(site.longitude) }
       : null;
 
-  let live: { lat: number; lng: number; updatedAt: Date; km: number | null; etaMinutes: number | null } | null = null;
+  let live: { lat: number; lng: number; updatedAt: Date; km: number | null; etaMinutes: number | null; distanceKind: 'estimated' | 'routing' } | null = null;
   if (stage === 'On the way' && moving) {
     const movingEng = engMap.get(moving.engineerId.toString());
     if (
@@ -738,7 +769,7 @@ export async function publicTrackCall(prisma: PrismaClient, token: string) {
         km = est.km;
         etaMinutes = est.minutes;
       }
-      live = { lat: pos.lat, lng: pos.lng, updatedAt: movingEng.lastSeenAt, km, etaMinutes };
+      live = { lat: pos.lat, lng: pos.lng, updatedAt: movingEng.lastSeenAt, km, etaMinutes, distanceKind: 'estimated' };
     }
   }
 

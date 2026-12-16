@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { escapeMapHtml, OsmMapView } from '../components/maps/OsmMap.tsx';
 import { ApiError, apiFetch, todayIstDate } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { Field, FormLabel, Badge, formatInr, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
@@ -195,6 +196,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
   const [rateUnitPrice, setRateUnitPrice] = useState('500');
   const [rateUnit, setRateUnit] = useState('per visit');
   const [defaultTaxInput, setDefaultTaxInput] = useState('18');
+  const [trackLinkUrl, setTrackLinkUrl] = useState<string | null>(null);
 
   const dispatchQuery = useQuery({
     queryKey: [branchId, 'phase2-dispatch', boardDate],
@@ -1038,7 +1040,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                 </div>
                 <h3 className="mt-1 text-sm font-semibold">{activeCall.subject}</h3>
               </div>
-              <button type="button" className="hd-btn text-xs" onClick={() => setSelectedCallId(null)}>Close</button>
+              <button type="button" className="hd-btn text-xs" onClick={() => { setSelectedCallId(null); setTrackLinkUrl(null); }}>Close</button>
             </div>
 
             <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2">
@@ -1106,6 +1108,15 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                     )}
                   </div>
                 </div>
+
+                <CallSiteMapAndTracking
+                  callId={activeCall.id}
+                  customerId={activeCall.customerId}
+                  siteId={activeCall.siteId}
+                  trackLinkUrl={trackLinkUrl}
+                  onTrackLink={setTrackLinkUrl}
+                  onRefresh={() => void refreshPhase2()}
+                />
               </div>
             )}
 
@@ -1317,6 +1328,133 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               </div>
             )}
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CallSiteMapAndTracking({
+  callId,
+  customerId,
+  siteId,
+  trackLinkUrl,
+  onTrackLink,
+  onRefresh,
+}: {
+  callId: string;
+  customerId: string;
+  siteId: string;
+  trackLinkUrl: string | null;
+  onTrackLink: (url: string) => void;
+  onRefresh: () => void;
+}) {
+  const { branchId, reqCtx, notify } = useAuth();
+  const [busyAction, setBusyAction] = useState('');
+
+  const siteQuery = useQuery({
+    queryKey: [branchId, 'call-site-map', customerId, siteId],
+    queryFn: () =>
+      apiFetch<{
+        items?: Array<{ id: string; siteName: string; city: string; latitude: number | string | null; longitude: number | string | null; geofenceM: number }>;
+      }>(reqCtx, `/api/sites?customerId=${encodeURIComponent(customerId)}`),
+    enabled: Boolean(branchId && customerId),
+  });
+
+  const site = (siteQuery.data?.items ?? []).find(s => s.id === siteId) ?? null;
+  const lat = site?.latitude != null ? Number(site.latitude) : null;
+  const lng = site?.longitude != null ? Number(site.longitude) : null;
+  const hasCoords = lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
+
+  const runTrackingAction = async (kind: 'on-the-way' | 'reached' | 'track-link') => {
+    setBusyAction(kind);
+    try {
+      const res = await apiFetch<{ url?: string }>(reqCtx, `/api/maps/calls/${callId}/${kind}`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (kind === 'track-link' && res.url) {
+        onTrackLink(res.url);
+        notify('Customer tracking link ready', 'ok');
+      } else {
+        notify(kind === 'on-the-way' ? 'Marked On the Way' : 'Marked Reached Site', 'ok');
+        onRefresh();
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Tracking action failed', 'err');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="font-semibold text-xs">Site Location &amp; Visit Tracking</div>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            className="hd-btn text-[11px]"
+            disabled={!!busyAction}
+            onClick={() => void runTrackingAction('on-the-way')}
+          >
+            {busyAction === 'on-the-way' ? 'Saving...' : 'On the Way'}
+          </button>
+          <button
+            type="button"
+            className="hd-btn text-[11px]"
+            disabled={!!busyAction}
+            onClick={() => void runTrackingAction('reached')}
+          >
+            {busyAction === 'reached' ? 'Saving...' : 'Reached Site'}
+          </button>
+          <button
+            type="button"
+            className="hd-btn hd-btn-primary text-[11px]"
+            disabled={!!busyAction}
+            onClick={() => void runTrackingAction('track-link')}
+          >
+            {busyAction === 'track-link' ? 'Generating...' : 'Customer Track Link'}
+          </button>
+        </div>
+      </div>
+
+      {trackLinkUrl && (
+        <div className="rounded border border-[var(--border)] bg-[var(--bg-primary)] p-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+          <code className="mono break-all">{trackLinkUrl}</code>
+          <a href={trackLinkUrl} target="_blank" rel="noreferrer" className="text-[#0f6e56] font-semibold underline">
+            Open
+          </a>
+        </div>
+      )}
+
+      {hasCoords ? (
+        <OsmMapView
+          markers={[
+            {
+              id: `call-site-${siteId}`,
+              point: { lat, lng },
+              kind: 'site',
+              title: site?.siteName ?? 'Site',
+              popupHtml: `<b>${escapeMapHtml(site?.siteName ?? 'Site')}</b><br/>Geofence: ${site?.geofenceM ?? 200} m`,
+            },
+          ]}
+          geofences={[
+            {
+              id: `call-gf-${siteId}`,
+              center: { lat, lng },
+              radiusM: site?.geofenceM ?? 200,
+              label: site?.siteName ?? 'Site',
+              color: '#0f6e56',
+            },
+          ]}
+          height={180}
+          fitKey={`call-site-${siteId}`}
+          ariaLabel="Service call site OpenStreetMap"
+        />
+      ) : (
+        <div className="text-[11px] text-[var(--text-secondary)]">
+          Site coordinates not set yet. Pick coordinates on Sites to preview the OpenStreetMap geofence.
         </div>
       )}
     </div>

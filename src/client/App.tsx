@@ -10,6 +10,9 @@ import { LoginView } from './views/LoginView.tsx';
 import { NewCallView } from './views/NewCallView.tsx';
 import { PublicFeedbackView } from './views/PublicFeedbackView.tsx';
 
+const PublicSiteLocationView = lazy(() => import('./views/PublicMapsViews.tsx').then(m => ({ default: m.PublicSiteLocationView })));
+const PublicTrackVisitView = lazy(() => import('./views/PublicMapsViews.tsx').then(m => ({ default: m.PublicTrackVisitView })));
+
 const TicketsTableView = lazy(() => import('./views/TicketsTableView.tsx').then(m => ({ default: m.TicketsTableView })));
 const TodayDashboardView = lazy(() => import('./views/TodayDashboardView.tsx').then(m => ({ default: m.TodayDashboardView })));
 const Phase2CallsViews = lazy(() => import('./views/Phase2CallsViews.tsx').then(m => ({ default: m.Phase2CallsViews })));
@@ -211,6 +214,22 @@ function AuthenticatedHelpDesk() {
 }
 
 export function App() {
+  const locMatch = /^\/l\/([A-Za-z0-9_-]{20,64})$/.exec(window.location.pathname);
+  if (locMatch) {
+    return (
+      <Suspense fallback={<div className="p-6 text-xs text-[var(--text-secondary)]">Loading location form...</div>}>
+        <PublicSiteLocationView token={locMatch[1]!} />
+      </Suspense>
+    );
+  }
+  const trackMatch = /^\/t\/([A-Za-z0-9_-]{20,64})$/.exec(window.location.pathname);
+  if (trackMatch) {
+    return (
+      <Suspense fallback={<div className="p-6 text-xs text-[var(--text-secondary)]">Loading live visit tracking...</div>}>
+        <PublicTrackVisitView token={trackMatch[1]!} />
+      </Suspense>
+    );
+  }
   if (window.location.pathname === '/feedback') {
     const params = new URLSearchParams(window.location.search);
     return <PublicFeedbackView token={params.get('t') ?? ''} />;

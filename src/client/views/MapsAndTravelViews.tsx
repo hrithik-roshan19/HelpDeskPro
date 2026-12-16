@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  escapeMapHtml,
+  haversineMeters,
+  OsmMapView,
+  OsmPinPicker,
+  type LatLng,
+  type OsmGeofence,
+  type OsmMarker,
+  type OsmPolyline,
+} from '../components/maps/OsmMap.tsx';
 import { Badge, Field, formatInr, MetricCard } from '../components/ui/Primitives.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
@@ -8,6 +18,7 @@ export function LiveMapView() {
   const { branchId, reqCtx } = useAuth();
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedEngId, setSelectedEngId] = useState<string | null>(null);
+  const [focusPoint, setFocusPoint] = useState<LatLng | null>(null);
 
   const liveQ = useQuery({
     queryKey: [branchId, 'maps-live', date],
@@ -30,6 +41,16 @@ export function LiveMapView() {
           ageMinutes: number | null;
           trailPointsToday: number;
         }>;
+        sites?: Array<{
+          id: string;
+          siteCode: string;
+          siteName: string;
+          city: string;
+          customerName: string;
+          latitude: number;
+          longitude: number;
+          geofenceM: number;
+        }>;
         calls: Array<{
           id: string;
           callNo: string;
@@ -38,8 +59,10 @@ export function LiveMapView() {
           slotStart: string | null;
           slotEnd: string | null;
           customerName: string;
+          siteId?: string;
           siteName: string;
           sitePoint: { lat: number; lng: number } | null;
+          siteGeofenceM?: number;
           directionsUrl: string | null;
           engineerIds: string[];
         }>;
@@ -67,7 +90,92 @@ export function LiveMapView() {
 
   const engineers = liveQ.data?.engineers ?? [];
   const calls = liveQ.data?.calls ?? [];
+  const sites = liveQ.data?.sites ?? [];
   const liveCount = engineers.filter(e => e.isLive).length;
+
+  const { mapMarkers, mapGeofences } = useMemo(() => {
+    const markers: OsmMarker[] = [];
+    const geofences: OsmGeofence[] = [];
+    const seenSiteIds = new Set<string>();
+
+    for (const c of calls) {
+      if (!c.sitePoint) continue;
+      const siteKey = c.siteId ?? `call-${c.id}`;
+      seenSiteIds.add(siteKey);
+      markers.push({
+        id: `site-${siteKey}`,
+        point: c.sitePoint,
+        kind: 'site',
+        title: c.siteName || c.customerName,
+        popupHtml: `<b>${escapeMapHtml(c.siteName || c.customerName)}</b><br/>Call: ${escapeMapHtml(c.callNo)} (${escapeMapHtml(c.status)})<br/>Geofence: ${c.siteGeofenceM ?? 200} m`,
+      });
+      geofences.push({
+        id: `gf-${siteKey}`,
+        center: c.sitePoint,
+        radiusM: c.siteGeofenceM ?? 200,
+        label: c.siteName || c.customerName,
+        color: '#0f6e56',
+      });
+    }
+
+    for (const s of sites) {
+      if (seenSiteIds.has(s.id)) continue;
+      const pt = { lat: s.latitude, lng: s.longitude };
+      markers.push({
+        id: `site-${s.id}`,
+        point: pt,
+        kind: 'site',
+        title: s.siteName,
+        popupHtml: `<b>${escapeMapHtml(s.siteName)}</b> (${escapeMapHtml(s.siteCode)})<br/>${escapeMapHtml(s.customerName)}${s.city ? `, ${escapeMapHtml(s.city)}` : ''}<br/>Geofence: ${s.geofenceM} m`,
+      });
+      geofences.push({
+        id: `gf-${s.id}`,
+        center: pt,
+        radiusM: s.geofenceM,
+        label: s.siteName,
+        color: '#0f6e56',
+      });
+    }
+
+    for (const e of engineers) {
+      if (e.lastLatitude === null || e.lastLongitude === null) continue;
+      markers.push({
+        id: `eng-${e.id}`,
+        point: { lat: e.lastLatitude, lng: e.lastLongitude },
+        kind: e.isLive ? 'live' : 'stale',
+        label: e.displayName.split(' ')[0],
+        title: e.displayName,
+        accuracyM: e.id === selectedEngId ? e.lastAccuracyM : null,
+        popupHtml: `<b>${escapeMapHtml(e.displayName)}</b><br/>${e.isLive ? 'Live (&le;5m)' : e.lastSeenAt ? `${e.ageMinutes}m ago` : 'No fix'}${e.lastSource ? ` (${escapeMapHtml(e.lastSource)})` : ''}`,
+      });
+    }
+
+    return { mapMarkers: markers, mapGeofences: geofences };
+  }, [calls, sites, engineers, selectedEngId]);
+
+  const trailPoints = trailQ.data?.points ?? [];
+  const trailLines: OsmPolyline[] = useMemo(() => {
+    if (trailPoints.length < 2) return [];
+    return [
+      {
+        id: `trail-${selectedEngId ?? 'none'}`,
+        points: trailPoints.map(p => [p.latitude, p.longitude] as [number, number]),
+        color: '#ea580c',
+      },
+    ];
+  }, [trailPoints, selectedEngId]);
+
+  const trailEstimatedKm = useMemo(() => {
+    if (trailPoints.length < 2) return 0;
+    let totalM = 0;
+    for (let i = 1; i < trailPoints.length; i += 1) {
+      totalM += haversineMeters(
+        { lat: trailPoints[i - 1]!.latitude, lng: trailPoints[i - 1]!.longitude },
+        { lat: trailPoints[i]!.latitude, lng: trailPoints[i]!.longitude },
+      );
+    }
+    return Math.round((totalM / 1000) * 100) / 100;
+  }, [trailPoints]);
 
   return (
     <div className="space-y-4">
@@ -75,7 +183,7 @@ export function LiveMapView() {
         <div>
           <h2 className="text-base font-semibold">Live Map &amp; Field Tracking</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Lystloc Mode: <span className="mono font-medium">{liveQ.data?.lystlocMode ?? 'simulated'}</span> | GPS points from engineer app &amp; authorized trackers
+            OpenStreetMap + Leaflet | Lystloc Mode: <span className="mono font-medium">{liveQ.data?.lystlocMode ?? 'simulated'}</span> | GPS points from engineer app &amp; authorized trackers
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -96,6 +204,41 @@ export function LiveMapView() {
         <MetricCard label="Active Engineers" value={engineers.length} />
         <MetricCard label="Live Now (<=5m)" value={liveCount} />
         <MetricCard label="Scheduled Visits" value={calls.length} />
+      </div>
+
+      <div className="hd-card p-3 space-y-2">
+        <OsmMapView
+          markers={mapMarkers}
+          lines={trailLines}
+          geofences={mapGeofences}
+          height={380}
+          fitKey={`${date}|${mapMarkers.length}|${selectedEngId ?? ''}|${trailPoints.length > 1 ? 'trail' : ''}`}
+          focus={focusPoint}
+          onMarkerClick={id => {
+            if (id.startsWith('eng-')) {
+              const eid = id.slice(4);
+              setSelectedEngId(eid);
+              const found = engineers.find(e => e.id === eid);
+              if (found?.lastLatitude != null && found?.lastLongitude != null) {
+                setFocusPoint({ lat: found.lastLatitude, lng: found.lastLongitude });
+              }
+            }
+          }}
+          ariaLabel="Live engineer and customer site OpenStreetMap"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#0f6e56]" /> Live Engineer (&le;5m)</span>
+            <span className="inline-flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#64748b]" /> Stale / Offline</span>
+            <span className="inline-flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#dc2626]" /> Customer Site &amp; Geofence</span>
+            <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0.5 w-4 bg-[#ea580c]" /> GPS Trail (straight-line estimate)</span>
+          </div>
+          {selectedEngId && trailPoints.length > 1 && (
+            <span className="mono font-medium text-[#0f6e56]">
+              Trail: {trailPoints.length} pts (~{trailEstimatedKm} km GPS estimate)
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -134,7 +277,12 @@ export function LiveMapView() {
                       <button
                         type="button"
                         className="hd-btn text-[11px]"
-                        onClick={() => setSelectedEngId(e.id)}
+                        onClick={() => {
+                          setSelectedEngId(e.id);
+                          if (e.lastLatitude != null && e.lastLongitude != null) {
+                            setFocusPoint({ lat: e.lastLatitude, lng: e.lastLongitude });
+                          }
+                        }}
                       >
                         Trail
                       </button>
@@ -164,6 +312,15 @@ export function LiveMapView() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge tone="info">{c.status}</Badge>
+                    {c.sitePoint && (
+                      <button
+                        type="button"
+                        className="hd-btn text-[11px]"
+                        onClick={() => setFocusPoint(c.sitePoint)}
+                      >
+                        Locate
+                      </button>
+                    )}
                     {c.directionsUrl && (
                       <a
                         href={c.directionsUrl}
@@ -360,6 +517,24 @@ export function TravelAllowanceView() {
             <Field label="Office phone">
               <input className="hd-input text-xs" value={officePhone} onChange={e => setOfficePhone(e.target.value)} placeholder="+91 ..." />
             </Field>
+          </div>
+          <div className="space-y-1.5 pt-1">
+            <div className="text-[11px] text-[var(--text-secondary)]">
+              Click on OpenStreetMap or drag the pin to set base office coordinates:
+            </div>
+            <OsmPinPicker
+              value={
+                officeLat !== '' && officeLng !== '' && Number.isFinite(Number(officeLat)) && Number.isFinite(Number(officeLng))
+                  ? { lat: Number(officeLat), lng: Number(officeLng) }
+                  : null
+              }
+              onChange={pt => {
+                setOfficeLat(String(pt.lat));
+                setOfficeLng(String(pt.lng));
+              }}
+              height={200}
+              ariaLabel="Pick base office coordinates on OpenStreetMap"
+            />
           </div>
         </form>
       )}

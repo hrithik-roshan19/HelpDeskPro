@@ -285,7 +285,56 @@ test(
 
         await page.click('[data-nav="live-map"]');
         await page.waitForSelector('text=Amit Rawat');
+        await page.waitForSelector('.leaflet-container');
+        const mapBox = await page.locator('.leaflet-container').first().boundingBox();
+        assert.ok(mapBox && mapBox.width > 300 && mapBox.height > 200, 'LiveMap Leaflet container must have non-zero size');
+        assert.ok(
+          (await page.locator('.leaflet-control-attribution a[href="https://www.openstreetmap.org/copyright"]').count()) >= 1,
+          'Mandatory OpenStreetMap attribution must be present',
+        );
+        assert.ok((await page.locator('.osm-div-icon').count()) >= 1, 'Map markers must render');
+        await page.click('button:has-text("Trail") >> nth=0');
+        await page.waitForSelector('text=GPS estimate');
+        assert.ok((await page.locator('path.leaflet-interactive').count()) >= 1, 'Geofence / trail SVG overlay must render');
+
+        // Verify sidebar collapse resizes map container without horizontal overflow
+        await page.click('button[title="Collapse sidebar"]');
+        await page.waitForSelector('#app-sidebar[data-collapsed="true"]');
+        const overflowAfterCollapse = await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth,
+        );
+        assert.equal(overflowAfterCollapse, false, 'LiveMap must not overflow horizontally when sidebar collapses');
+        await page.click('button[title="Expand sidebar"]');
+        await page.waitForSelector('#app-sidebar[data-collapsed="false"]');
+
         await page.screenshot({ path: join(shotDir, 'live-map.png') });
+        await page.screenshot({ path: join(process.cwd(), 'reports', 'ui-repair', 'screenshots', 'after', 'live-map.png') });
+
+        // Pre-seed customer with 0 sites before navigating to Sites/Assets so customer dropdown cache includes it
+        await prisma.customer.create({
+          data: { branchId: 1n, erpnextId: 'CUST-NOSITE-1', name: 'Zero Site Co', status: 'Active' },
+        });
+
+        // Sites OsmPinPicker: clicking map updates Latitude / Longitude inputs
+        await page.click('[data-nav="sites"]');
+        await page.waitForSelector('text=Sites & Geofence Registry');
+        await page.waitForSelector('.osm-pin-picker.leaflet-container');
+        const latBefore = await page.locator('input[aria-label="Site Latitude"]').inputValue();
+        const pickerBox = await page.locator('.osm-pin-picker.leaflet-container').boundingBox();
+        assert.ok(pickerBox && pickerBox.width > 150 && pickerBox.height > 120);
+        await page.mouse.click(pickerBox.x + pickerBox.width * 0.65, pickerBox.y + pickerBox.height * 0.35);
+        const latAfter = await page.locator('input[aria-label="Site Latitude"]').inputValue();
+        assert.notEqual(latAfter, latBefore, 'Clicking OpenStreetMap pin picker must update latitude');
+        await page.screenshot({ path: join(process.cwd(), 'reports', 'ui-repair', 'screenshots', 'after', 'sites-osm.png') });
+
+        // Public customer tracking route /t/:token renders OpenStreetMap
+        const pubPage = await browser.newPage({ viewport: { width: 430, height: 932 } });
+        await pubPage.goto(`http://127.0.0.1:${port}/t/${trackLink.body.token}`, { waitUntil: 'networkidle' });
+        await pubPage.waitForSelector('.leaflet-container');
+        assert.ok(
+          (await pubPage.locator('.leaflet-control-attribution a[href="https://www.openstreetmap.org/copyright"]').count()) >= 1,
+        );
+        await pubPage.close();
 
         await page.click('[data-nav="travel-allowance"]');
         await page.waitForSelector('text=₹250.00');
@@ -297,9 +346,6 @@ test(
         await page.screenshot({ path: join(shotDir, 'zone-master.png') });
 
         // Quick Site inside Asset form screenshot (customer with 0 sites auto-opens Quick Site)
-        await prisma.customer.create({
-          data: { branchId: 1n, erpnextId: 'CUST-NOSITE-1', name: 'Zero Site Co', status: 'Active' },
-        });
         await page.click('[data-nav="assets"]');
         await page.waitForSelector('text=Register Asset');
         await page.selectOption('form select >> nth=0', { label: 'Zero Site Co' });

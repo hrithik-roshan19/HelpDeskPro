@@ -30,4 +30,9 @@
 
 ## 4. Before & After Screenshots
 - **Before**: `reports/ui-repair/screenshots/before/` (`dashboard-expanded.png`, `dashboard-collapsed.png`, `dashboard-960x980.png`, `dashboard-tablet.png`, `dashboard-mobile.png`, `mobile-drawer.png`)
-- **After**: `reports/ui-repair/screenshots/after/` (`dashboard-expanded.png`, `dashboard-collapsed.png`, `dashboard-960x980.png`, `dashboard-tablet.png`, `dashboard-mobile.png`, `mobile-drawer.png`, `customers.png`, `assets-quicksite.png`, `zone-master.png`, `live-map.png`, `erpnext-status.png`)
+- **After**: `reports/ui-repair/screenshots/after/` (`dashboard-expanded.png`, `dashboard-collapsed.png`, `dashboard-960x980.png`, `dashboard-tablet.png`, `dashboard-mobile.png`, `mobile-drawer.png`, `customers.png`, `assets-quicksite.png`, `zone-master.png`, `live-map.png`, `sites-osm.png`, `erpnext-status.png`)
+
+## 5. OpenStreetMap + Leaflet Integration (`8979d67` Parity)
+- Installed `leaflet@^1.9.4` and `@types/leaflet@^1.9.23` (0 vulnerabilities, matching upstream `8979d67`).
+- Built `OsmMapView` and `OsmPinPicker` in `src/client/components/maps/OsmMap.tsx` using OpenStreetMap tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`, `maxZoom: 19`), mandatory OpenStreetMap attribution, `#0f6e56` geofence circles, GPS trail polylines, click-to-select coordinates, and `ResizeObserver`/`IntersectionObserver` `invalidateSize()` handling across sidebar collapse/expand, tabs, and modals.
+- Integrated interactive OpenStreetMap views into `LiveMapView`, `TravelAllowanceView` (office coordinate picker), `SitesView`, `AssetsView` Quick Site, `Phase2CallsViews` (Service Call detail modal with On the Way, Reached Site, Customer Track Link, and site geofence map), and public `/l/:token` + `/t/:token` routes (`PublicMapsViews.tsx` + SPA fallback in `src/server/app.ts`), clearly distinguishing estimated GPS/straight distances from external road routing (`MAPS_ROUTING_ENABLED=false`, `LYSTLOC_MODE=simulated`).

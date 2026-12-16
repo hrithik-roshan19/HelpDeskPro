@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getDevicePosition, OsmPinPicker } from '../components/maps/OsmMap.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { Field, FormLabel, formatInr } from '../components/ui/Primitives.tsx';
@@ -431,8 +432,8 @@ export function SitesView() {
     <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
       <div className="hd-card p-4 overflow-x-auto">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-base font-semibold">Sites & Geofence Registry</h2>
-          <span className="text-[11px] text-[var(--text-secondary)]">Offline coordinate geofence preview (no paid map API required)</span>
+          <h2 className="text-base font-semibold">Sites &amp; Geofence Registry</h2>
+          <span className="text-[11px] text-[var(--text-secondary)]">OpenStreetMap pin picker &amp; coordinate geofence</span>
         </div>
         <table className="w-full text-left text-xs">
           <thead>
@@ -498,19 +499,44 @@ export function SitesView() {
           </Field>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <input className="hd-input mono" placeholder="Lat" value={latitude} onChange={e => setLatitude(e.target.value)} />
-          <input className="hd-input mono" placeholder="Lng" value={longitude} onChange={e => setLongitude(e.target.value)} />
-          <input className="hd-input mono" type="number" min={10} placeholder="200m" value={geofenceM} onChange={e => setGeofenceM(e.target.value)} />
+          <input className="hd-input mono" aria-label="Site Latitude" placeholder="Lat" value={latitude} onChange={e => setLatitude(e.target.value)} />
+          <input className="hd-input mono" aria-label="Site Longitude" placeholder="Lng" value={longitude} onChange={e => setLongitude(e.target.value)} />
+          <input className="hd-input mono" aria-label="Site Geofence Radius (m)" type="number" min={10} placeholder="200m" value={geofenceM} onChange={e => setGeofenceM(e.target.value)} />
         </div>
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2 flex items-center gap-3 text-xs">
-          <svg width="54" height="54" viewBox="0 0 54 54" aria-label="Geofence radius preview">
-            <circle cx="27" cy="27" r="22" fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1.5" strokeDasharray="3 2" />
-            <circle cx="27" cy="27" r="4" fill="var(--accent)" />
-          </svg>
-          <div>
-            <div className="font-medium">Coordinate Geofence: {geofenceM || 200}m</div>
-            <div className="text-[11px] text-[var(--text-secondary)]">Center: {latitude || '-'}, {longitude || '-'}</div>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+            <span>Click map or drag pin ({geofenceM || 200}m geofence)</span>
+            <button
+              type="button"
+              className="text-[#0f6e56] font-medium hover:underline"
+              onClick={async () => {
+                try {
+                  const fix = await getDevicePosition();
+                  setLatitude(String(fix.lat));
+                  setLongitude(String(fix.lng));
+                  notify(`GPS captured (±${fix.accuracyM}m)`, 'ok');
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Could not read GPS', 'err');
+                }
+              }}
+            >
+              Use My GPS
+            </button>
           </div>
+          <OsmPinPicker
+            value={
+              latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
+                ? { lat: Number(latitude), lng: Number(longitude) }
+                : null
+            }
+            onChange={pt => {
+              setLatitude(String(pt.lat));
+              setLongitude(String(pt.lng));
+            }}
+            geofenceM={Number(geofenceM) || 200}
+            height={190}
+            ariaLabel="Pick site latitude and longitude on OpenStreetMap"
+          />
         </div>
         <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMutation.isPending}>
           {createMutation.isPending ? 'Creating...' : 'Create Site'}
@@ -541,6 +567,9 @@ export function AssetsView() {
   const [qsPin, setQsPin] = useState('');
   const [qsZone, setQsZone] = useState('');
   const [qsAutoZone, setQsAutoZone] = useState(true);
+  const [qsLat, setQsLat] = useState('');
+  const [qsLng, setQsLng] = useState('');
+  const [qsShowMap, setQsShowMap] = useState(false);
 
   const customersQuery = useQuery({
     queryKey: [branchId, 'stageb-customers-min'],
@@ -590,6 +619,8 @@ export function AssetsView() {
           state: qsState,
           zipCode: qsPin,
           zone: qsZone || 'Dehradun',
+          latitude: qsLat ? Number(qsLat) : null,
+          longitude: qsLng ? Number(qsLng) : null,
           geofenceM: 200,
         }),
       }),
@@ -600,6 +631,9 @@ export function AssetsView() {
       setQsAddress('');
       setQsCity('');
       setQsPin('');
+      setQsLat('');
+      setQsLng('');
+      setQsShowMap(false);
       await qc.invalidateQueries({ queryKey: [branchId, 'stageb-sites-for-cust', customerId] });
       qc.invalidateQueries({ queryKey: [branchId, 'stageb-sites'] });
       setSiteId(res.site.id);
@@ -743,6 +777,36 @@ export function AssetsView() {
                     ariaLabel="Quick Site Zone"
                   />
                 </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-secondary)]">
+                    Coords: {qsLat && qsLng ? `${qsLat}, ${qsLng}` : 'Optional'}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-[#0f6e56] font-medium hover:underline"
+                    onClick={() => setQsShowMap(v => !v)}
+                  >
+                    {qsShowMap ? 'Hide Map Picker' : 'Pick Location on Map'}
+                  </button>
+                </div>
+                {qsShowMap && (
+                  <OsmPinPicker
+                    value={
+                      qsLat && qsLng && Number.isFinite(Number(qsLat)) && Number.isFinite(Number(qsLng))
+                        ? { lat: Number(qsLat), lng: Number(qsLng) }
+                        : null
+                    }
+                    onChange={pt => {
+                      setQsLat(String(pt.lat));
+                      setQsLng(String(pt.lng));
+                    }}
+                    geofenceM={200}
+                    height={160}
+                    ariaLabel="Pick Quick Site location on OpenStreetMap"
+                  />
+                )}
               </div>
               <div className="flex gap-2 pt-1">
                 <button

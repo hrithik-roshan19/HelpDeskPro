@@ -1,5 +1,5 @@
 import express from 'express';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import { createAuthenticateMiddleware, createPrismaUserResolver, type AuthUserResolver } from './auth.ts';
@@ -87,6 +87,20 @@ export function createApp(options: CreateAppOptions) {
 
   if (existsSync(resolve(distDir, 'assets'))) {
     app.use('/assets', express.static(resolve(distDir, 'assets')));
+  }
+  const indexHtmlPath = resolve(distDir, 'index.html');
+  if (existsSync(indexHtmlPath)) {
+    for (const spaPath of ['/l/:token', '/t/:token']) {
+      app.get(spaPath, (req, res, next) => {
+        const token = String(req.params.token ?? '');
+        if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) {
+          next();
+          return;
+        }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(readFileSync(indexHtmlPath, 'utf8'));
+      });
+    }
   }
 
   app.use(notFoundHandler);

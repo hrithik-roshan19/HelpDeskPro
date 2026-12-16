@@ -181,10 +181,12 @@ test('Phase 2 Service Calls, Dispatch, Calendar, Kanban, Rate Card, Charges, App
       },
     });
 
+    const futureDate = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+
     // Reject inactive engineer
     const inactiveAssign = await request(app).post(`/api/calls/${callId}/assign`).set(adminHdr).send({
       engineerIds: [inactiveEng.id.toString()],
-      scheduledDate: '2026-12-15',
+      scheduledDate: futureDate,
       slotStart: '10:00',
       slotEnd: '12:00',
     });
@@ -194,7 +196,7 @@ test('Phase 2 Service Calls, Dispatch, Calendar, Kanban, Rate Card, Charges, App
     const badLeadAssign = await request(app).post(`/api/calls/${callId}/assign`).set(adminHdr).send({
       engineerIds: [leadEng.id.toString(), helperEng.id.toString()],
       leadEngineerId: helperEng.id.toString(),
-      scheduledDate: '2026-12-15',
+      scheduledDate: futureDate,
       slotStart: '10:00',
       slotEnd: '12:00',
     });
@@ -204,7 +206,7 @@ test('Phase 2 Service Calls, Dispatch, Calendar, Kanban, Rate Card, Charges, App
     const okAssign = await request(app).post(`/api/calls/${callId}/assign`).set(adminHdr).send({
       engineerIds: [leadEng.id.toString(), helperEng.id.toString()],
       leadEngineerId: leadEng.id.toString(),
-      scheduledDate: '2026-12-15',
+      scheduledDate: futureDate,
       slotStart: '10:00',
       slotEnd: '12:00',
     });
@@ -238,7 +240,7 @@ test('Phase 2 Service Calls, Dispatch, Calendar, Kanban, Rate Card, Charges, App
     // Hits maxJobsPerDay=1 overbook guard
     const overbookBlocked = await request(app).post(`/api/calls/${pmCallId}/assign`).set(adminHdr).send({
       engineerIds: [leadEng.id.toString()],
-      scheduledDate: '2026-12-15',
+      scheduledDate: futureDate,
       slotStart: '11:00',
       slotEnd: '13:00',
     });
@@ -247,7 +249,7 @@ test('Phase 2 Service Calls, Dispatch, Calendar, Kanban, Rate Card, Charges, App
     // With allowOverbook + reason, hits slot clash guard next
     const clashBlocked = await request(app).post(`/api/calls/${pmCallId}/assign`).set(adminHdr).send({
       engineerIds: [leadEng.id.toString()],
-      scheduledDate: '2026-12-15',
+      scheduledDate: futureDate,
       slotStart: '11:00',
       slotEnd: '13:00',
       allowOverbook: true,
@@ -258,7 +260,7 @@ test('Phase 2 Service Calls, Dispatch, Calendar, Kanban, Rate Card, Charges, App
     // With confirmSlotClash=true, succeeds
     const overrideOk = await request(app).post(`/api/calls/${pmCallId}/assign`).set(adminHdr).send({
       engineerIds: [leadEng.id.toString()],
-      scheduledDate: '2026-12-15',
+      scheduledDate: futureDate,
       slotStart: '11:00',
       slotEnd: '13:00',
       allowOverbook: true,

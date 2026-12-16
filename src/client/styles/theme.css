@@ -178,3 +178,86 @@ a:focus-visible {
 .hd-sidebar-scroll::-webkit-scrollbar-thumb:hover {
   background-color: rgba(15, 110, 86, 0.45);
 }
+
+/* OpenStreetMap + Leaflet containers & custom markers */
+.osm-map-box {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  min-height: 200px;
+}
+
+.osm-div-icon {
+  background: transparent;
+  border: 0;
+}
+
+.osm-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 2px auto 0;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: #dc2626;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.osm-pin-base {
+  background: #0f6e56;
+}
+
+.osm-pin b {
+  transform: rotate(45deg);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.osm-dot {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 3px auto;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  background: #64748b;
+}
+
+.osm-dot-live {
+  background: #0f6e56;
+}
+
+.osm-dot-moving {
+  background: #ea580c;
+}
+
+.osm-dot-atsite {
+  background: #15803d;
+}
+
+.osm-dot-stale {
+  background: #64748b;
+}
+
+.osm-dot-me {
+  background: #2563eb;
+}
+
+.osm-marker-label {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
