@@ -1,10 +1,12 @@
+import { SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
+import { ingestSimulatedVisits } from '../services/mapsTrackingService.ts';
 import type { PrismaClient, Prisma } from '../../generated/prisma/client.ts';
 import { istDateString } from '../utils/calendar.ts';
 import { isErpNextLiveAuthorized } from '../integrations/erpnextClient.ts';
 import { syncAllErpNextMasters } from '../services/erpnextSyncService.ts';
 import { refreshMasterDataForBranch, rolloverPlannerForBranch, syncStatusesForBranch } from '../services/syncService.ts';
 
-export type JobKind = 'sync_status' | 'refresh_master_data' | 'planner_rollover' | 'erpnext_sync';
+export type JobKind = 'sync_status' | 'refresh_master_data' | 'planner_rollover' | 'erpnext_sync' | 'lystloc_sync';
 
 export async function enqueueJob(
   prisma: PrismaClient,
@@ -68,7 +70,7 @@ export async function claimNextJob(
     const claimed = await prisma.backgroundJob.updateMany({
       where: {
         id: job.id,
-        status: job.status,
+        status: job.status, attempts: job.attempts, leaseUntilUtc: job.leaseUntilUtc,
       },
       data: {
         status: 'running',
@@ -104,6 +106,10 @@ export async function processJob(
       result = { success: !md.error, companies: md.companies.length, contacts: md.contacts.length };
     } else if (job.kind === 'planner_rollover') {
       result = await rolloverPlannerForBranch(prisma, job.branchId, { now, forceRetry: true });
+    } else if (job.kind === 'lystloc_sync') {
+      if (process.env.LYSTLOC_MODE !== 'simulated') throw new Error('Lystloc synchronization blocked');
+      const points = await new SimulatedLystlocTransport().day(istDateString(now));
+      result = { simulated: true, ...await ingestSimulatedVisits(prisma, job.branchId, points) };
     } else if (job.kind === 'erpnext_sync') {
       if (!isErpNextLiveAuthorized()) {
         result = { skipped: true, reason: 'ERPNEXT_LIVE_AUTHORIZED is not enabled' };
@@ -192,6 +198,10 @@ export async function ensureScheduledBranchJobs(
     scheduledAtUtc: now,
   });
 
+  if (process.env.LYSTLOC_MODE === 'simulated' && process.env.LYSTLOC_SIMULATED_SCHEDULE === 'true') {
+    await queueLystlocSimulation(prisma, branchId, now);
+  }
+
   if (isErpNextLiveAuthorized()) {
     const intervalMin = Math.max(5, Number(process.env.ERPNEXT_SYNC_INTERVAL_MINUTES ?? 60));
     const erpBucket = Math.floor(now.getTime() / (intervalMin * 60_000));
@@ -202,4 +212,10 @@ export async function ensureScheduledBranchJobs(
       scheduledAtUtc: now,
     });
   }
+}
+
+export function queueLystlocSimulation(prisma: PrismaClient, branchId: bigint, now = new Date()) {
+  const minutes = Math.max(5, Math.min(1440, Number(process.env.LYSTLOC_SYNC_INTERVAL_MINUTES) || 5));
+  return enqueueJob(prisma, { branchId, kind: 'lystloc_sync', scheduledAtUtc: now,
+    idempotencyKey: 'lystloc_sync:' + Math.floor(now.getTime() / (minutes * 60000)) });
 }

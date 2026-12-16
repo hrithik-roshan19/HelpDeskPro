@@ -1,3 +1,6 @@
+import { queueLystlocSimulation } from '../workers/jobRunner.ts';
+import { SimulatedLystlocTransport } from '../integrations/lystlocClient.ts';
+import { istDateString as simulationDay } from '../utils/calendar.ts';
 import express, { type RequestHandler } from 'express';
 import { isIP } from 'node:net';
 import QRCode from 'qrcode';
@@ -54,6 +57,56 @@ export function createMastersRouter(deps: {
   const erpnextClient = deps.erpnextClient ?? createErpNextClientFromEnv();
 
   // ── Integration Status & ERPNext Sync ──
+  router.post('/api/integrations/lystloc/action', authenticate, requireBranchAccess('integrations:sync'), async (req, res, next) => {
+    try {
+      if (process.env.LYSTLOC_MODE !== 'simulated') throw new ForbiddenError('Live contract unverified or disabled');
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const { action } = z.object({ action: z.enum(['test', 'sync', 'retry']) }).parse(req.body);
+      if (action === 'test') {
+        await new SimulatedLystlocTransport().day(simulationDay());
+        res.json({ message: 'Simulation passed. No provider connection was made.' });
+        return;
+      }
+      if (action === 'retry') {
+        const failed = await prisma.backgroundJob.findFirst({ where: { branchId, kind: 'lystloc_sync', status: 'dead_letter' }, orderBy: { id: 'desc' } });
+        if (!failed) throw new ConflictError('No failed simulation to retry');
+        const result = await prisma.backgroundJob.updateMany({ where: { id: failed.id, branchId, status: 'dead_letter' },
+          data: { status: 'pending', attempts: 0, lastFailureCode: null, lastErrorSummary: null, finishedAtUtc: null, scheduledAtUtc: new Date() } });
+        if (!result.count) throw new ConflictError('Retry already requested');
+      } else {
+        const job = await queueLystlocSimulation(prisma, branchId);
+        res.json({ message: 'Simulation for this interval is ' + job.status });
+        return;
+      }
+      res.json({ message: 'Simulation retry queued' });
+    } catch (err) { next(err); }
+  });
+
+  router.put('/api/integrations/lystloc/mapping/:id', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'engineerId');
+      const { externalId, previous } = z.object({
+        externalId: z.string().trim().min(1).max(191).nullable(),
+        previous: z.string().nullable(),
+      }).parse(req.body);
+      const actor = getActor(req);
+      await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Branch" WHERE id = ${branchId} FOR UPDATE`;
+        if (externalId && await tx.engineer.findFirst({ where: { branchId, isDeleted: false, lystlocId: externalId, id: { not: id } } }))
+          throw new ConflictError('This account is already mapped in this branch');
+        const changed = await tx.engineer.updateMany({
+          where: { branchId, id, isDeleted: false, lystlocId: previous },
+          data: { lystlocId: externalId, updatedBy: actor.userId },
+        });
+        if (!changed.count) throw new ConflictError('Mapping unavailable or changed. Refresh and retry.');
+        await recordAuditEvent(tx as unknown as PrismaClient, { branchId, actorRef: actor.actorRef,
+          action: 'lystloc.mapping', subjectRef: 'engineer:' + id, outcome: 'succeeded' });
+      });
+      res.json({ success: true });
+    } catch (err) { next(err); }
+  });
+
   router.get('/api/integrations/status', authenticate, requireBranchAccess('masters:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -67,6 +120,11 @@ export function createMastersRouter(deps: {
         prisma.erpnextItem.count({ where: { branchId, isDeleted: false } }),
         getSyncLogSummary(prisma, branchId),
       ]);
+      const people = await prisma.engineer.findMany({
+        where: { branchId, isDeleted: false }, orderBy: { displayName: 'asc' },
+        select: { id: true, displayName: true, lystlocId: true, lastSeenAt: true, lastSource: true },
+      });
+      const fixes = people.filter(e => e.lystlocId && e.lastSource === 'Lystloc' && e.lastSeenAt);
       const erpnextUrlRaw = (process.env.ERPNEXT_URL ?? process.env.ERPNEXT_BASE_URL ?? '').trim();
       let urlHost: string | null = null;
       if (erpnextUrlRaw) {
@@ -78,11 +136,22 @@ export function createMastersRouter(deps: {
         mode: {
           nativeFsm: true,
           erpnext: modeName,
-          lystloc: process.env.LYSTLOC_MODE ?? 'simulated',
+          lystloc: process.env.LYSTLOC_MODE === 'live-readonly' ? 'blocked' : process.env.LYSTLOC_MODE ?? 'simulated',
           telegram: process.env.TELEGRAM_MODE ?? 'simulated',
           whatsapp: process.env.WHATSAPP_MODE ?? 'simulated',
           email: process.env.EMAIL_MODE ?? 'simulated',
           sms: process.env.SMS_MODE ?? 'simulated',
+        },
+        lystlocStatus: {
+          history: await prisma.backgroundJob.findMany({ where: { branchId, kind: 'lystloc_sync' },
+            orderBy: { id: 'desc' }, take: 20, select: { id: true, status: true, scheduledAtUtc: true, finishedAtUtc: true, lastFailureCode: true } }),
+          configured: Boolean(process.env.LYSTLOC_API_KEY?.trim()),
+          mapped: people.filter(e => e.lystlocId).length,
+          unmapped: people.filter(e => !e.lystlocId).length,
+          locations: fixes.length,
+          stale: fixes.filter(e => Date.now() - e.lastSeenAt!.getTime() > 300000).length,
+          engineers: getAuthorizedBranch(req)!.permissions.some(p => p === '*' || p === 'masters:write')
+            ? people.map(({ id, displayName, lystlocId }) => ({ id, displayName, lystlocId })) : [],
         },
         erpnextConfig: {
           urlConfigured: Boolean(erpnextUrlRaw),
@@ -1328,6 +1397,11 @@ export function createMastersRouter(deps: {
       const whatsapp = body.whatsapp ? normalizeIndianMobile(body.whatsapp) : phone;
 
       const eng = await prisma.$transaction(async tx => {
+        if (body.lystlocId) {
+          await tx.$queryRaw`SELECT id FROM "Branch" WHERE id = ${branchId} FOR UPDATE`;
+          if (await tx.engineer.findFirst({ where: { branchId, isDeleted: false, lystlocId: body.lystlocId } }))
+            throw new ConflictError('This account is already mapped in this branch');
+        }
         if (body.skills) {
           const seen = new Set<string>();
           for (const s of body.skills) {
@@ -1342,7 +1416,7 @@ export function createMastersRouter(deps: {
             branchId,
             displayName: body.displayName,
             erpnextEmployeeId: body.erpnextEmployeeId ?? null,
-            lystlocId: body.lystlocId ?? null,
+            lystlocId: body.lystlocId || null,
             phone,
             whatsapp,
             designation: body.designation ?? null,

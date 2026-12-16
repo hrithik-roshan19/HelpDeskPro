@@ -80,6 +80,6 @@ declare module 'supertest' {
     delete(url: string): SupertestRequest;
   }
 
-  function request(app: Express | Server | ((req: IncomingMessage, res: unknown) => void)): SupertestAgent;
+  function request(app: string | Express | Server | ((req: IncomingMessage, res: unknown) => void)): SupertestAgent;
   export default request;
 }

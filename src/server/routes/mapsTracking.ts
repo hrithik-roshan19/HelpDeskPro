@@ -93,7 +93,7 @@ export function createMapsTrackingRouter(deps: {
   router.post('/api/integrations/lystloc/push', async (req, res, next) => {
     try {
       const key = String(req.headers['x-lystloc-key'] ?? '');
-      const branchId = BigInt(String(req.headers['x-branch-id'] ?? '1'));
+      const branchId = BigInt(z.string().regex(/^[1-9]\d{0,17}$/).parse(req.headers['x-branch-id']));
       const body = z.object({
         points: z.array(pointSchema.extend({ lystlocId: z.string().trim().min(1).max(191) })).min(1).max(500),
       }).parse(req.body);

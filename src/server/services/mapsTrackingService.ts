@@ -304,7 +304,7 @@ async function saveEngineerPoints(
   branchId: bigint,
   engineerId: bigint,
   points: LocationPointInput[],
-  source: 'App' | 'Lystloc',
+  source: 'App' | 'Simulated',
   callId: bigint | null,
 ): Promise<number> {
   const now = Date.now();
@@ -325,42 +325,58 @@ async function saveEngineerPoints(
 
   if (valid.length === 0) return 0;
 
-  await prisma.engineerLocation.createMany({
-    data: valid.map(p => ({
-      branchId,
-      engineerId,
-      latitude: round6(p.latitude),
-      longitude: round6(p.longitude),
-      accuracyM: p.accuracyM == null ? null : Math.round(p.accuracyM),
-      speedKmh: p.speedKmh == null ? null : Math.round(p.speedKmh * 10) / 10,
-      heading: p.heading == null ? null : Math.round(p.heading),
-      recordedAt: new Date(p.recordedAt),
-      source,
-      callId,
-    })),
-  });
-
-  const best = [...valid].reverse().find(p => p.accuracyM == null || p.accuracyM <= MAX_ACCURACY_FOR_LAST);
-  if (best) {
-    const at = new Date(best.recordedAt);
-    await prisma.engineer.updateMany({
-      where: {
-        id: engineerId,
-        branchId,
-        OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: at } }],
-      },
-      data: {
-        lastLatitude: round6(best.latitude),
-        lastLongitude: round6(best.longitude),
-        lastAccuracyM: best.accuracyM == null ? null : Math.round(best.accuracyM),
-        lastSpeedKmh: best.speedKmh == null ? null : Math.round(best.speedKmh * 10) / 10,
-        lastSeenAt: at,
-        lastSource: source,
-      },
+  return prisma.$transaction(async tx => {
+    // Serialize concurrent retries for the same engineer, including app uploads.
+    await tx.$queryRaw`SELECT id FROM "Engineer" WHERE id = ${engineerId} AND "branchId" = ${branchId} FOR UPDATE`;
+    const existing = await tx.engineerLocation.findMany({
+      where: { branchId, engineerId, source, recordedAt: { in: valid.map(p => new Date(p.recordedAt)) } },
+      select: { recordedAt: true },
     });
-  }
+    const seen = new Set(existing.map(p => p.recordedAt.getTime()));
+    const fresh = valid.filter(p => {
+      const time = Date.parse(p.recordedAt);
+      if (seen.has(time)) return false;
+      seen.add(time);
+      return true;
+    });
+    if (!fresh.length) return 0;
+    await tx.engineerLocation.createMany({
+      data: fresh.map(p => ({
+        branchId,
+        engineerId,
+        latitude: round6(p.latitude),
+        longitude: round6(p.longitude),
+        accuracyM: p.accuracyM == null ? null : Math.round(p.accuracyM),
+        speedKmh: p.speedKmh == null ? null : Math.round(p.speedKmh * 10) / 10,
+        heading: p.heading == null ? null : Math.round(p.heading),
+        recordedAt: new Date(p.recordedAt),
+        source,
+        callId,
+      })),
+    });
 
-  return valid.length;
+    const best = source === 'Simulated' ? undefined : [...fresh].reverse().find(p => p.accuracyM == null || p.accuracyM <= MAX_ACCURACY_FOR_LAST);
+    if (best) {
+      const at = new Date(best.recordedAt);
+      await tx.engineer.updateMany({
+        where: {
+          id: engineerId,
+          branchId,
+          OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: at } }],
+        },
+        data: {
+          lastLatitude: round6(best.latitude),
+          lastLongitude: round6(best.longitude),
+          lastAccuracyM: best.accuracyM == null ? null : Math.round(best.accuracyM),
+          lastSpeedKmh: best.speedKmh == null ? null : Math.round(best.speedKmh * 10) / 10,
+          lastSeenAt: at,
+          lastSource: source,
+        },
+      });
+    }
+
+    return fresh.length;
+  });
 }
 
 export async function recordMyLocations(
@@ -394,10 +410,11 @@ export async function recordLystlocPush(
   points: Array<LocationPointInput & { lystlocId: string }>,
 ) {
   const mode = (process.env.LYSTLOC_MODE ?? 'simulated').trim().toLowerCase();
-  if (mode === 'disabled') {
+  if (mode !== 'simulated') {
     throw new ForbiddenError('Lystloc tracking is disabled');
   }
-  const expectedKey = (process.env.LYSTLOC_WEBHOOK_KEY ?? '').trim();
+  const expectedKey = (process.env['LYSTLOC_WEBHOOK_KEY_' + branchId]
+    ?? (process.env.NODE_TEST_CONTEXT ? process.env.LYSTLOC_WEBHOOK_KEY : '') ?? '').trim();
   if (!expectedKey || !providedKey) {
     throw new ForbiddenError('Invalid Lystloc webhook key');
   }
@@ -407,20 +424,27 @@ export async function recordLystlocPush(
     throw new ForbiddenError('Invalid Lystloc webhook key');
   }
 
+  return ingestSimulatedVisits(prisma, branchId, points);
+}
+
+export async function ingestSimulatedVisits(prisma: PrismaClient, branchId: bigint,
+  points: Array<LocationPointInput & { lystlocId: string }>) {
+  if (process.env.LYSTLOC_MODE !== 'simulated') throw new ForbiddenError('Simulation disabled');
   const lystlocIds = [...new Set(points.map(p => p.lystlocId.trim()).filter(Boolean))];
   const engineers = lystlocIds.length
     ? await prisma.engineer.findMany({
-        where: { branchId, lystlocId: { in: lystlocIds }, isDeleted: false },
+        where: { branchId, lystlocId: { in: lystlocIds }, isDeleted: false, status: 'Active' },
         select: { id: true, lystlocId: true },
       })
     : [];
   const byLystloc = new Map(engineers.map(e => [e.lystlocId!, e.id]));
 
+  if (byLystloc.size !== engineers.length) throw new ConflictError('Resolve duplicate Lystloc mappings first');
   let saved = 0;
   let unmatched = 0;
   for (const [lystId, engId] of byLystloc) {
     const mine = points.filter(p => p.lystlocId.trim() === lystId);
-    saved += await saveEngineerPoints(prisma, branchId, engId, mine, 'Lystloc', null);
+    saved += await saveEngineerPoints(prisma, branchId, engId, mine, 'Simulated', null);
   }
   for (const p of points) {
     if (!byLystloc.has(p.lystlocId.trim())) unmatched += 1;
@@ -496,14 +520,14 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
 
   const recentCounts = await prisma.engineerLocation.groupBy({
     by: ['engineerId'],
-    where: { branchId, recordedAt: { gte: dayStart, lt: dayEnd } },
+    where: { branchId, source: { not: 'Simulated' }, recordedAt: { gte: dayStart, lt: dayEnd } },
     _count: { id: true },
   });
   const trailCountMap = new Map(recentCounts.map(r => [r.engineerId.toString(), r._count.id]));
 
   return {
     date: targetDate,
-    lystlocMode: process.env.LYSTLOC_MODE ?? 'simulated',
+    lystlocMode: process.env.LYSTLOC_MODE === 'live-readonly' ? 'blocked' : process.env.LYSTLOC_MODE ?? 'simulated',
     engineers: engineers.map(e => {
       const ageMin = e.lastSeenAt ? Math.round((nowMs - e.lastSeenAt.getTime()) / 60_000) : null;
       return {
@@ -511,7 +535,7 @@ export async function getLiveMapSnapshot(prisma: PrismaClient, branchId: bigint,
         lastLatitude: e.lastLatitude !== null ? Number(e.lastLatitude) : null,
         lastLongitude: e.lastLongitude !== null ? Number(e.lastLongitude) : null,
         lastSpeedKmh: e.lastSpeedKmh !== null ? Number(e.lastSpeedKmh) : null,
-        isLive: ageMin !== null && ageMin <= LIVE_MINUTES,
+        isLive: Boolean(e.lastSeenAt && e.lastSource !== 'Simulated' && nowMs - e.lastSeenAt.getTime() <= LIVE_MINUTES * 60_000),
         ageMinutes: ageMin,
         trailPointsToday: trailCountMap.get(e.id.toString()) ?? 0,
       };
@@ -555,7 +579,7 @@ export async function getEngineerTrail(prisma: PrismaClient, branchId: bigint, e
   const dayStart = new Date(`${targetDate}T00:00:00.000+05:30`);
   const dayEnd = new Date(dayStart.getTime() + 86_400_000);
   const points = await prisma.engineerLocation.findMany({
-    where: { branchId, engineerId, recordedAt: { gte: dayStart, lt: dayEnd } },
+    where: { branchId, engineerId, source: { not: 'Simulated' }, recordedAt: { gte: dayStart, lt: dayEnd } },
     orderBy: { recordedAt: 'asc' },
     take: 2000,
   });
@@ -758,6 +782,7 @@ export async function publicTrackCall(prisma: PrismaClient, token: string) {
     if (
       movingEng?.lastLatitude != null
       && movingEng?.lastLongitude != null
+      && movingEng.lastSource !== 'Simulated'
       && movingEng.lastSeenAt
       && Date.now() - movingEng.lastSeenAt.getTime() <= TRACK_LIVE_MINUTES * 60_000
     ) {

@@ -1,3 +1,4 @@
+import { queueLystlocSimulation, processJob } from '../src/server/workers/jobRunner.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -158,6 +159,22 @@ test(
       const engLogin = await request(app).post('/api/auth/login').send({ login: 'maps.eng@example.com', password: 'Pass#Maps123' });
       const engHdr = { Authorization: `Bearer ${engLogin.body.token}`, 'X-Branch-Id': '1' };
 
+      const status = await request(app).get('/api/integrations/status').set(adminHdr);
+      assert.equal(status.status, 200);
+      const target = status.body.lystlocStatus.engineers.find((e: {lystlocId: string}) => e.lystlocId === 'LYST-001');
+      const mappingPath = '/api/integrations/lystloc/mapping/' + target.id;
+      const change = { previous: 'LYST-001', externalId: 'TEMP' };
+      assert.equal((await request(app).put(mappingPath).set(engHdr).send(change)).status, 403);
+      assert.equal((await request(app).put(mappingPath).set(adminHdr).send(change)).status, 200);
+      assert.equal((await request(app).put(mappingPath).set(adminHdr).send(change)).status, 409);
+      assert.equal((await request(app).put(mappingPath).set(adminHdr).send({ previous: 'TEMP', externalId: 'LYST-001' })).status, 200);
+
+      const tick = new Date();
+      const scheduled = await queueLystlocSimulation(prisma, 1n, tick);
+      assert.equal((await queueLystlocSimulation(prisma, 1n, tick)).id, scheduled.id);
+      assert.equal((await processJob(prisma, 'maps-test', tick))?.result?.simulated, true);
+      assert.equal((await request(app).post('/api/integrations/lystloc/action').set(adminHdr).send({ action: 'test' })).status, 200);
+
       // 1. Travel Settings (RBAC: engineer 403, admin 200)
       assert.equal((await request(app).put('/api/travel/settings').set(engHdr).send({
         officeLabel: 'HQ', officeLatitude: 30.3165, officeLongitude: 78.0322, ratePerKm: 12,
@@ -205,6 +222,16 @@ test(
       assert.equal(myLoc.status, 200);
       assert.equal(myLoc.body.saved, 1);
 
+      const earlier = new Date(Date.parse(nowIso) - 1000).toISOString();
+      const delayed = { latitude: 30.318, longitude: 78.039, recordedAt: earlier };
+      const upload = () => request(app).post('/api/maps/my-locations').set(engHdr).send({ points: [delayed, delayed] });
+      const parallel = await Promise.all([upload(), upload()]);
+      assert.equal(parallel[0].body.saved + parallel[1].body.saved, 1);
+      assert.equal((await prisma.engineer.findUniqueOrThrow({ where: { id: BigInt(target.id) } })).lastSeenAt?.toISOString(), nowIso);
+      assert.equal((await request(app).post('/api/maps/my-locations').set(engHdr).send({
+        points: [{ ...delayed, latitude: 91 }],
+      })).status, 400);
+
       // Wrong Lystloc key rejected (403)
       assert.equal((await request(app).post('/api/integrations/lystloc/push').set({ 'X-Lystloc-Key': 'wrong', 'X-Branch-Id': '1' }).send({
         points: [{ lystlocId: 'LYST-001', latitude: 30.325, longitude: 78.045, recordedAt: nowIso }],
@@ -212,6 +239,15 @@ test(
       assert.equal((await request(app).post('/api/integrations/lystloc/push').set({ 'X-Lystloc-Key': 'test-lystloc-secret-key', 'X-Branch-Id': '1' }).send({
         points: [{ lystlocId: 'LYST-001', latitude: 30.325, longitude: 78.045, recordedAt: nowIso }],
       })).status, 200);
+
+      const replay = () => request(app).post('/api/integrations/lystloc/push')
+        .set({ 'X-Lystloc-Key': process.env.LYSTLOC_WEBHOOK_KEY!, 'X-Branch-Id': '1' })
+        .send({ points: [{ lystlocId: 'LYST-001', latitude: 30.325, longitude: 78.045, recordedAt: nowIso }] });
+      assert.equal((await replay()).body.saved, 0);
+      assert.equal(await prisma.engineerLocation.count({ where: { source: 'Simulated', branchId: 1n } }), 1);
+      process.env.LYSTLOC_MODE = 'disabled';
+      assert.equal((await replay()).status, 403);
+      process.env.LYSTLOC_MODE = 'simulated';
 
       // 4. Trip Workflow, Public Tracking Link & Travel Claim Lifecycle
       const call = await prisma.serviceCall.findFirstOrThrow({ where: { branchId: 1n } });
@@ -283,6 +319,9 @@ test(
         await page.click('button[type="submit"]');
         await page.waitForSelector('[data-nav="live-map"]');
 
+        await page.click('[data-nav="integrations"]');
+        await page.getByText('Manage engineer mapping').click();
+        await page.screenshot({ path: join(shotDir, 'lystloc-mapping.png') });
         await page.click('[data-nav="live-map"]');
         await page.waitForSelector('text=Amit Rawat');
         await page.waitForSelector('.leaflet-container');

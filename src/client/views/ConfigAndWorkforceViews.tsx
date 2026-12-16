@@ -432,7 +432,7 @@ type SyncSummaryItem = {
 };
 
 export function IntegrationsStatusView() {
-  const { branchId, reqCtx, notify } = useAuth();
+  const { branchId, reqCtx, notify, can } = useAuth();
   const qc = useQueryClient();
   const [showHistory, setShowHistory] = React.useState(true);
   const [entityFilter, setEntityFilter] = React.useState('');
@@ -450,6 +450,11 @@ export function IntegrationsStatusView() {
     queryFn: () => apiFetch<{
       simulatedLabel: string;
       mode: Record<string, string | boolean>;
+      lystlocStatus?: {
+        history: Array<{ id: string; status: string; scheduledAtUtc: string; finishedAtUtc: string | null; lastFailureCode: string | null }>;
+        configured: boolean; mapped: number; unmapped: number; locations: number; stale: number;
+        engineers: Array<{ id: string; displayName: string; lystlocId: string | null }>;
+      };
       erpnextConfig?: {
         urlConfigured: boolean;
         urlHost: string | null;
@@ -530,9 +535,57 @@ export function IntegrationsStatusView() {
 
   const isAnySyncRunning = syncMutation.isPending || retryMutation.isPending || (statusQuery.data?.syncSummary ?? []).some(s => s.running);
   const cfg = statusQuery.data?.erpnextConfig;
+  const tracking = statusQuery.data?.lystlocStatus;
+  const simulation = useMutation({
+    mutationFn: (action: string) => apiFetch<{ message: string }>(reqCtx, '/api/integrations/lystloc/action', {
+      method: 'POST', body: JSON.stringify({ action }),
+    }),
+    onSuccess: result => { notify(result.message, 'ok'); void statusQuery.refetch(); },
+    onError: (error: Error) => notify(error.message, 'err'),
+  });
+  const mapping = useMutation({
+    mutationFn: ({ id, previous, externalId }: { id: string; previous: string | null; externalId: string | null }) =>
+      apiFetch(reqCtx, '/api/integrations/lystloc/mapping/' + id, {
+        method: 'PUT', body: JSON.stringify({ previous, externalId }),
+      }),
+    onSuccess: () => { notify('Engineer mapping saved', 'ok'); void statusQuery.refetch(); },
+    onError: (error: Error) => notify(error.message, 'err'),
+  });
 
   return (
     <div className="space-y-4">
+      {tracking && <section className="hd-card p-4 space-y-3 text-sm">
+        <h2 className="text-base font-semibold">Lystloc</h2>
+        <p>Mode {statusQuery.data?.mode.lystloc} ? API key {tracking.configured ? 'configured' : 'missing'} ? Authentication unverified</p>
+        <p>Live connection and scheduling are off pending provider verification. Accessible users are unknown.</p>
+        <p>{tracking.mapped} mapped ? {tracking.unmapped} unmapped ? {tracking.locations} last known locations ? {tracking.stale} stale</p>
+        <button className="hd-btn" disabled={statusQuery.isFetching} onClick={() => void statusQuery.refetch()}>Refresh status</button>
+        {statusQuery.data?.mode.lystloc === 'simulated' && can('integrations:sync') && <div className="flex gap-2 flex-wrap">
+          <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('test')}>Test simulation</button>
+          <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('sync')}>Sync now (simulation)</button>
+          {tracking.history.some(h => h.status === 'dead_letter') && <button className="hd-btn" disabled={simulation.isPending} onClick={() => simulation.mutate('retry')}>Retry failed sync</button>}
+        </div>}
+        <details><summary className="cursor-pointer">View simulation history</summary>
+          {!tracking.history.length && <p>No runs recorded.</p>}
+          {tracking.history.map(h => <p key={h.id}>{new Date(h.scheduledAtUtc).toLocaleString()} ? {h.status} {h.lastFailureCode}</p>)}
+        </details>
+        {!!tracking.engineers.length && <details>
+          <summary className="cursor-pointer font-semibold">Manage engineer mapping</summary>
+          <p className="my-2">Confirm the employee ID in Lystloc. Clear the field to remove a mapping.</p>
+          {tracking.engineers.map(e => <form key={branchId + ':' + e.id + ':' + e.lystlocId}
+            className="flex flex-wrap gap-2 items-center py-2" onSubmit={event => {
+              event.preventDefault();
+              const externalId = String(new FormData(event.currentTarget).get('externalId') ?? '').trim() || null;
+              if (externalId !== e.lystlocId && window.confirm('Update the Lystloc mapping for ' + e.displayName + '?'))
+                mapping.mutate({ id: e.id, previous: e.lystlocId, externalId });
+            }}>
+            <label className="flex-1 min-w-0">{e.displayName}
+              <input className="hd-input" name="externalId" maxLength={191} defaultValue={e.lystlocId ?? ''} placeholder="Lystloc employee ID" />
+            </label>
+            <button className="hd-btn" disabled={mapping.isPending}>Save mapping</button>
+          </form>)}
+        </details>}
+      </section>}
       <div className="hd-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

@@ -38,6 +38,7 @@ const envSchema = z.object({
   ERPNEXT_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(5).max(1440).default(60),
   LYSTLOC_MODE: z.enum(['simulated', 'live-readonly', 'disabled']).default('simulated'),
   LYSTLOC_LIVE_AUTHORIZED: booleanString,
+  LYSTLOC_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(5).max(1440).default(5),
   TELEGRAM_MODE: z.enum(['simulated', 'disabled']).default('simulated'),
   TRUST_PROXY: booleanString,
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -47,6 +48,11 @@ export type AppEnv = z.infer<typeof envSchema> & {
   sessionSecret: string;
   testDatabaseUrl?: string;
 };
+
+if (process.env.NODE_TEST_CONTEXT) {
+  Object.assign(process.env, { LYSTLOC_MODE: 'simulated', LYSTLOC_LIVE_AUTHORIZED: 'false',
+    ERPNEXT_MODE: 'simulated', ERPNEXT_LIVE_AUTHORIZED: 'false' });
+}
 
 export function loadLocalEnvFile(filePath = resolve('.env')): void {
   if (existsSync(filePath) && typeof process.loadEnvFile === 'function') {

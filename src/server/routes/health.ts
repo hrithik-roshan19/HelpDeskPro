@@ -8,7 +8,7 @@ export function createHealthRouter(prisma: PrismaClient | null) {
   router.get('/healthz', (_req, res) => {
     res.status(200).json({
       ok: true,
-      service: 'helpdesk-pro-sern',
+      service: 'helpdesk-pro-pern',
       timestampUtc: new Date().toISOString(),
     });
   });
