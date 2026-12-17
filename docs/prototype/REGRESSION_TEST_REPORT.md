@@ -1,5 +1,17 @@
 # HelpDesk Pro — Final Regression Test Report
 
+## 2026-12-17 | Isolated PERN regression
+
+Final sequential run: **49 passed, 0 failed, 0 skipped, 0 cancelled** in 562.51 seconds. Node 26.1.0, local PostgreSQL test database only for destructive fixtures. Run after building with HELPDESK_APPROVED_TEST_DB=helpdesk_pro_pern_test and node --test --test-concurrency=1 --test-timeout=180000 "tests/*.test.ts". Tests sharing this database must not run concurrently.
+
+- [Employee authentication and login evidence](../../reports/auth-ui/README.md): six role landings; browser creation, activation, recovery, reset, logout and navigation; API authorization, expiry, invitation rotation, revocation and replay checks. After the suite, a screenshot-only wait was refined and this focused test passed again in 31.21 seconds. [Users screen](../../reports/auth-ui/screenshots/03-users-management-desktop.png).
+- [Field reports](../../reports/fsr/README.md): lifecycle, signatures, evidence, submission, review, PDF, history and assignment isolation. The 34-module browser crawl also passed with no uncaught JS or server 5xx errors. Multi-day travel, Q12 closure and branch isolation passed.
+- Chromium, Firefox and WebKit passed the 24-cell responsive matrix. The synthetic backup/restore test passed; the development administrator was checked read-only. No live external sync was used.
+- npm run typecheck, npx prisma validate, npm run build, npm audit and npm audit --omit=dev passed. Both audits found zero known vulnerabilities. Vite warns about the main chunk above 500 kB. The FSR run emitted a node-postgres concurrent-query deprecation warning; revisit before pg 9.
+- Initial suite: 43/49. Two legacy tests expected Create Call before navigation, one fixture exceeded a five-second transaction limit, one engineer claim route was over-restricted, one run encountered an incomplete ticket guard during editing, and a global referrer-policy change conflicted with maps. The rerun passed after explicit navigation, bounded fixture setup, owner checks, completed middleware and scoping no-referrer to recovery pages. No tests were skipped.
+
+## Earlier verification
+
 **Date**: 2026-12-16  
 **Working Tree**: Final verified codebase (`fcb5649` + QA fixes `202612160002`, `resolveRecordId` branch check, `/favicon.ico` `204`, `stageE1` `ErpnextSyncLog` truncate)
 

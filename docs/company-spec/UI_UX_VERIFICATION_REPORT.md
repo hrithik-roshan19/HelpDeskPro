@@ -1,5 +1,11 @@
 # HelpDesk Pro — Stage D UI/UX Verification Report
 
+## 2026-12-17 | PERN prototype update
+
+The redesigned employee login was reviewed in Chrome at 360x800, 390x844, 768x1024, 1024x768, 1280x720, 1440x900 and 1920x1080. Native 100%, 125% and 150% zoom checks found no horizontal overflow. See [before/after and keyboard checks](../../reports/auth-ui/README.md).
+
+## Earlier verification
+
 **Workspace**: `C:\helpdesk-pro-pern`  
 **Evidence Directory**: `reports/stage-d/screenshots/`  
 

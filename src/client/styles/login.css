@@ -1,0 +1,70 @@
+.signin {
+  --ink:#142723; --muted:#586962; --paper:#fff; --line:#ccd6d3; --link:var(--brand);
+  display:grid; grid-template-columns:57% 43%; min-height:100svh;
+  background:var(--paper); color:var(--ink); line-height:1.5;
+}
+.scene { position:relative; isolation:isolate; display:flex; flex-direction:column; padding:clamp(32px,4vw,88px); color:white; background:#112421 }
+.scene-photo,.scene::after { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:52% 30%; z-index:-2 }
+.scene::after { content:""; z-index:-1; background:linear-gradient(180deg,#07141999,transparent 23%,transparent 35%,#061514b5 61%,#041714f5) }
+.identity,.identity span,.features,.features span,.access small,.options,.options label,.entry,.primary { display:flex; align-items:center }
+.identity { gap:12px; font-size:21px; font-weight:700; letter-spacing:-.65px; overflow-wrap:anywhere }
+.identity span { justify-content:center; flex:none; width:44px; height:44px; background:var(--brand); border-radius:13px; color:white }
+.scene .identity span { background:white; color:var(--brand) }
+.identity img { max-width:120px; max-height:48px; object-fit:contain }
+.story { margin-top:auto; padding:120px 0 clamp(36px,7vh,88px) }
+.story h1 { font-size:clamp(40px,4.85vw,94px); font-weight:650; line-height:1.04; letter-spacing:-.054em }
+.story em { font-style:normal; color:#98efd1 }
+.story p { margin:20px 0 26px; max-width:490px; font-size:clamp(16px,1.25vw,21px); color:#f3f7f6 }
+.features { gap:28px; flex-wrap:wrap }
+.features span { gap:8px; font-weight:500 }
+.features svg { width:18px; color:#98efd1 }
+.scene small { color:#d4dedb; font-size:12px }
+.access { padding:36px clamp(30px,4vw,70px) 24px; display:flex; flex-direction:column; align-items:center; min-width:0 }
+.credentials { width:min(100%,410px); margin:auto; padding:20px 0 36px }
+.credentials .identity { margin-bottom:36px; font-size:19px }
+.credentials h2 { font-weight:700; font-size:clamp(32px,2.7vw,40px); letter-spacing:-.045em; line-height:1.2 }
+.credentials p { color:var(--muted); margin-top:8px; font-size:15px }
+.credentials form { margin-top:32px }
+.credentials form > label { font-size:14px; font-weight:600; color:var(--ink); margin-bottom:8px }
+.entry { height:50px; gap:11px; padding-left:15px; border:1px solid var(--line); border-radius:10px; margin-bottom:21px; box-shadow:0 2px 4px #132c2208; color:var(--muted); transition:border-color .18s,box-shadow .18s }
+.entry svg,.primary svg { width:19px; flex:none }
+.entry input { flex:1; min-width:0; color:var(--ink); outline:none; font-size:16px; background:none }
+.entry input::placeholder { color:var(--muted); font-size:14px }
+.entry:focus-within { border-color:var(--link); box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 16%,transparent) }
+.signin button { cursor:pointer }
+.entry button { padding:12px }
+.options { justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:13px }
+.options label { gap:8px; cursor:pointer }
+.options input { width:16px; height:16px; accent-color:var(--brand) }
+.link { color:var(--link); font-weight:600 }
+.link:hover { text-decoration:underline }
+.credentials p[role=alert] { color:#bd3939 }
+.primary { margin:26px 0 14px; height:51px; width:100%; justify-content:center; gap:10px; font-size:16px; font-weight:600; background:var(--brand); color:white; border-radius:10px; box-shadow:0 4px 10px #073c2d1c; transition:filter .2s }
+.primary:hover { filter:brightness(.89) }
+.primary:disabled { opacity:.7; cursor:wait }
+.credentials .assist { margin-top:30px; border-top:1px solid var(--line); padding-top:24px; text-align:center; font-size:13px }
+.access small { gap:7px; color:var(--muted); font-size:12px }
+@media(prefers-reduced-motion:no-preference) {
+  .credentials { animation:enter-login .32s ease-out }
+  @keyframes enter-login { from { opacity:0; transform:translateY(6px) } }
+}
+@media(prefers-color-scheme:dark) {
+  .signin { --paper:#111d1b; --ink:#f3f9f7; --muted:#b4c6c1; --line:#4d625c; --link:#89e3c2; color-scheme:dark }
+  .credentials p[role=alert] { color:#ff9999 }
+}
+@media(max-width:900px) {
+  .signin { grid-template-columns:100%; grid-template-rows:clamp(136px,23svh,270px) auto }
+  .scene { padding:24px; justify-content:flex-end }
+  .scene-photo { object-position:55% 29% }
+  .scene::after { background:linear-gradient(0deg,#061514bc,transparent 76%) }
+  .story,.scene small,.credentials .identity { display:none }
+  .access { padding:24px 22px 18px }
+  .credentials { padding:8px 0 26px }
+  .credentials form { margin-top:24px }
+  .credentials .assist { margin-top:22px; padding-top:18px }
+}
+@media(max-height:760px) and (min-width:901px) {
+  .access { padding-block:18px }
+  .credentials { padding:8px 0 20px }
+  .credentials .identity { margin-bottom:22px }
+}

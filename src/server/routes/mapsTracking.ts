@@ -1,3 +1,4 @@
+import { ForbiddenError } from '../errors.ts';
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
@@ -274,6 +275,13 @@ export function createMapsTrackingRouter(deps: {
         oneWayKm: z.coerce.number().min(0).max(2000),
         reason: z.string().trim().min(5).max(500),
       }).parse(req.body);
+      if (getAuthorizedBranch(req)!.roleCode.toLowerCase() === 'engineer') {
+        const engineer = actor.userId && await prisma.engineer.findFirst({
+          where: { branchId, userId: actor.userId, isDeleted: false, status: 'Active' },
+        });
+        if (!engineer || !await prisma.travelClaim.findFirst({ where: { id, branchId, engineerId: engineer.id } }))
+          throw new ForbiddenError('Only your own travel claims may be adjusted.');
+      }
       const claim = await adjustTravelClaim(prisma, branchId, id, body);
       await recordAuditEvent(prisma, {
         branchId,

@@ -5,14 +5,24 @@ import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 
 export function AdminUsersRolesView() {
-  const { branchId, reqCtx, notify } = useAuth();
+  const { branchId, reqCtx, notify, user, activeBranch } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [login, setLogin] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
+  const [createMode, setCreateMode] = useState<'invite' | 'temp_password'>('invite');
+  const [additionalBranches, setAdditionalBranches] = useState<string[]>([]);
+  const [engineerId, setEngineerId] = useState('');
+  const [erpId, setErpId] = useState('');
+  const [employeeCode, setEmployeeCode] = useState('');
+  const [designation, setDesignation] = useState('');
+  const [department, setDepartment] = useState('');
   const [roleCode, setRoleCode] = useState('Support Agent');
   const [mobile, setMobile] = useState('');
+  const [generatedLink, setGeneratedLink] = useState<{ label: string; url: string } | null>(null);
 
   const [adminTab, setAdminTab] = useState<'users' | 'roles-profiles' | 'permission-manager'>('users');
   const [newRoleCode, setNewRoleCode] = useState('');
@@ -26,11 +36,29 @@ export function AdminUsersRolesView() {
   const [permOnlyOwner, setPermOnlyOwner] = useState(false);
 
   const usersQ = useQuery({
-    queryKey: [branchId, 'admin-users', search],
-    queryFn: () => apiFetch<{ users: Array<{ id: string; login: string; fullName: string | null; mobile: string | null; isActive: boolean; grants: Array<{ role: { code: string } }> }> }>(
-      reqCtx,
-      `/api/admin/users?q=${encodeURIComponent(search)}`,
-    ),
+    queryKey: [branchId, 'admin-users', search, roleFilter, statusFilter],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (search) qs.set('q', search);
+      if (roleFilter) qs.set('roleCode', roleFilter);
+      if (statusFilter) qs.set('accountStatus', statusFilter);
+      return apiFetch<{
+        users: Array<{
+          id: string;
+          login: string;
+          fullName: string | null;
+          mobile: string | null;
+          employeeCode: string | null;
+          designation: string | null;
+          accountStatus: string;
+          lastLoginAt: string | null;
+          createdAt: string;
+          hasPendingInvite: boolean;
+          isActive: boolean;
+          grants: Array<{ role: { code: string } }>;
+        }>;
+      }>(reqCtx, `/api/admin/users?${qs.toString()}`);
+    },
   });
 
   const rolesQ = useQuery({
@@ -89,13 +117,30 @@ export function AdminUsersRolesView() {
 
   const createMut = useMutation({
     mutationFn: () =>
-      apiFetch(reqCtx, '/api/admin/users', {
+      apiFetch<{ user: unknown; inviteUrl?: string }>(reqCtx, '/api/admin/users', {
         method: 'POST',
-        body: JSON.stringify({ login, fullName, password, roleCode, mobile: mobile || null, isActive: true }),
+        body: JSON.stringify({
+          login,
+          fullName,
+          additionalBranches, mode: createMode,
+          ...(createMode === 'temp_password' ? { password, mustChangePassword: true } : {}),
+          roleCode,
+          mobile: mobile || null,
+          engineerId: engineerId || null, erpnextEmployeeId: erpId || null,
+          employeeCode: employeeCode || null,
+          designation: designation || null,
+          department: department || null,
+          isActive: true,
+        }),
       }),
-    onSuccess: () => {
-      notify('User created with scrypt hash', 'ok');
-      setLogin(''); setFullName(''); setPassword(''); setMobile('');
+    onSuccess: res => {
+      if (res.inviteUrl) {
+        setGeneratedLink({ label: `Invitation link for ${login}`, url: `${window.location.origin}${res.inviteUrl}` });
+        notify('Account created with invitation link', 'ok');
+      } else {
+        notify('User created with scrypt hash', 'ok');
+      }
+      setAdditionalBranches([]); setEngineerId(''); setErpId(''); setLogin(''); setFullName(''); setPassword(''); setMobile(''); setEmployeeCode(''); setDesignation(''); setDepartment('');
       qc.invalidateQueries({ queryKey: [branchId, 'admin-users'] });
     },
     onError: (e: Error) => notify(e.message, 'err'),
@@ -247,29 +292,96 @@ export function AdminUsersRolesView() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="hd-card p-4 overflow-x-auto space-y-3">
-          <input className="hd-input max-w-xs" placeholder="Search users…" value={search} onChange={e => setSearch(e.target.value)} />
+          {generatedLink && (
+            <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold">{generatedLink.label}</div>
+                <div className="mono truncate text-[11px]">{generatedLink.url}</div>
+              </div>
+              <button
+                type="button"
+                className="hd-btn text-xs"
+                onClick={() => {
+                  if (!navigator.clipboard) return notify('Select and copy the link manually.', 'err');
+                  void navigator.clipboard.writeText(generatedLink.url).then(() => notify('Link copied', 'ok')).catch(() => notify('Select and copy the link manually.', 'err'));
+                }}
+              >
+                Copy Link
+              </button>
+              <button type="button" className="hd-btn" onClick={() => setGeneratedLink(null)}>Dismiss</button>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <input className="hd-input max-w-xs" placeholder="Search name, email, emp ID…" value={search} onChange={e => setSearch(e.target.value)} />
+            <select className="hd-select w-40 text-xs" aria-label="Filter Role" value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>
+              <option value="">All Roles</option>
+              {['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director'].map(r => <option key={r} value={r}>{r}</option>)}
+            </select>
+            <select className="hd-select w-36 text-xs" aria-label="Filter Status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              <option value="">All Statuses</option>
+              {['Active', 'Invited', 'Deactivated'].map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
           {usersQ.isLoading && <Skeleton />}
           {usersQ.isError && <ErrorState message={(usersQ.error as Error).message} onRetry={() => usersQ.refetch()} />}
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
-                <th className="py-2 pr-3">Name / Login</th>
+                <th className="py-2 pr-3">Employee / Email</th>
+                <th className="py-2 pr-3">Emp ID</th>
                 <th className="py-2 pr-3">Role</th>
                 <th className="py-2 pr-3">Status</th>
-                <th className="py-2">Action</th>
+                <th className="py-2 pr-3">Last Login</th>
+                <th className="py-2">Actions</th>
               </tr>
             </thead>
             <tbody>
               {(usersQ.data?.users ?? []).map(u => (
                 <tr key={u.id} className="border-b border-[var(--border)] last:border-0">
-                  <td className="py-2 pr-3 font-medium">{u.fullName ?? u.login}<div className="text-[11px] text-[var(--text-secondary)] mono">{u.login}</div></td>
-                  <td className="py-2 pr-3">{u.grants.map(g => g.role.code).join(', ')}</td>
-                  <td className="py-2 pr-3">
-                    <Badge tone={u.isActive ? 'success' : 'danger'}>{u.isActive ? 'Active' : 'Inactive'}</Badge>
+                  <td className="py-2 pr-3 font-medium">
+                    {u.fullName ?? u.login}
+                    <div className="text-[11px] text-[var(--text-secondary)] mono">{u.login}</div>
+                    {u.designation && <div className="text-[10px] text-[var(--text-secondary)]">{u.designation}</div>}
                   </td>
-                  <td className="py-2">
-                    <button type="button" className="hd-btn text-xs" onClick={() => toggleActiveMut.mutate({ id: u.id, isActive: u.isActive })}>
+                  <td className="py-2 pr-3 mono">{u.employeeCode ?? '-'}</td>
+                  <td className="py-2 pr-3">{u.id === user?.userId ? u.grants.map(g => g.role.code).join(', ') :
+                    <select aria-label={'Role for ' + u.login} className="hd-select" value={u.grants[0]?.role.code}
+                      onChange={e => void apiFetch(reqCtx, '/api/admin/users/' + u.id, { method: 'PUT', body: JSON.stringify({roleCode: e.target.value}) })
+                        .then(() => qc.invalidateQueries({queryKey:[branchId,'admin-users']})).catch((e: Error) => notify(e.message,'err'))}>
+                      {['Admin','Service Coordinator','Support Agent','Engineer','Manager','Director'].map(r => <option key={r}>{r}</option>)}
+                    </select>}</td>
+                  <td className="py-2 pr-3">
+                    <Badge tone={u.isActive ? 'success' : u.accountStatus === 'Invited' ? 'warning' : 'danger'}>
+                      {u.accountStatus || (u.isActive ? 'Active' : 'Deactivated')}
+                    </Badge>
+                  </td>
+                  <td className="py-2 pr-3 mono text-[11px]">{u.lastLoginAt ? u.lastLoginAt.slice(0, 10) : 'Never'}</td>
+                  <td className="py-2 flex flex-wrap gap-1">
+                    {u.accountStatus !== 'Invited' && <button type="button" className="hd-btn text-[11px]" onClick={() => toggleActiveMut.mutate({ id: u.id, isActive: u.isActive })}>
                       {u.isActive ? 'Deactivate' : 'Activate'}
+                    </button>}
+                    {u.accountStatus === 'Invited' && <button
+                      type="button"
+                      className="hd-btn text-[11px]"
+                      onClick={() => void apiFetch<{ inviteUrl: string }>(reqCtx, `/api/admin/users/${u.id}/invite`, { method: 'POST', body: '{}' }).then(r => { setGeneratedLink({ label: `Invite link for ${u.login}`, url: `${window.location.origin}${r.inviteUrl}` }); qc.invalidateQueries({ queryKey: [branchId, 'admin-users'] }); }).catch((e: Error) => notify(e.message, 'err'))}
+                    >
+                      {u.hasPendingInvite ? 'Resend Invite' : 'Invite Link'}
+                    </button>}
+                    {u.hasPendingInvite && <button className="hd-btn" onClick={() => void apiFetch(reqCtx, '/api/admin/users/' + u.id + '/revoke-invite', {method:'POST',body:'{}'})
+                      .then(() => { setGeneratedLink(null); return qc.invalidateQueries({queryKey:[branchId,'admin-users']}); }).catch((e: Error) => notify(e.message,'err'))}>Revoke Invite</button>}
+                    {u.isActive && <button
+                      type="button"
+                      className="hd-btn text-[11px]"
+                      onClick={() => void apiFetch<{ resetUrl: string }>(reqCtx, `/api/admin/users/${u.id}/initiate-reset`, { method: 'POST', body: '{}' }).then(r => setGeneratedLink({ label: `Reset link for ${u.login}`, url: `${window.location.origin}${r.resetUrl}` })).catch((e: Error) => notify(e.message, 'err'))}
+                    >
+                      Reset Link
+                    </button>}
+                    <button
+                      type="button"
+                      className="hd-btn text-[11px]"
+                      onClick={() => void apiFetch(reqCtx, `/api/admin/users/${u.id}/revoke-sessions`, { method: 'POST', body: '{}' }).then(() => notify('Sessions revoked', 'ok')).catch((e: Error) => notify(e.message, 'err'))}
+                    >
+                      Revoke Sessions
                     </button>
                   </td>
                 </tr>
@@ -280,23 +392,47 @@ export function AdminUsersRolesView() {
 
         <form className="hd-card p-4 space-y-2.5" onSubmit={e => { e.preventDefault(); createMut.mutate(); }}>
           <h3 className="text-sm font-semibold">Create User</h3>
+          <div className="flex gap-2 text-xs">
+            <label className="flex items-center gap-1"><input type="radio" checked={createMode === 'temp_password'} onChange={() => setCreateMode('temp_password')} /> Temp Password</label>
+            <label className="flex items-center gap-1"><input type="radio" checked={createMode === 'invite'} onChange={() => setCreateMode('invite')} /> Invite Link</label>
+          </div>
           <Field label="Full Name" required>
             <input className="hd-input" placeholder="Full Name" value={fullName} onChange={e => setFullName(e.target.value)} />
           </Field>
           <Field label="Email Login" required>
             <input className="hd-input" type="email" placeholder="Email Login" value={login} onChange={e => setLogin(e.target.value)} />
           </Field>
-          <Field label="Password (min 8 chars)" required>
-            <input className="hd-input" type="password" minLength={8} placeholder="Password (min 8 chars)" value={password} onChange={e => setPassword(e.target.value)} />
-          </Field>
-          <input className="hd-input" pattern="[6-9][0-9]{9}" placeholder="10-digit Mobile" value={mobile} onChange={e => setMobile(e.target.value)} />
+          {createMode === 'temp_password' && (
+            <>
+              <Field label="Password (min 8 chars)" required>
+                <input className="hd-input" type="password" minLength={8} placeholder="Password (min 8 chars)" value={password} onChange={e => setPassword(e.target.value)} />
+              </Field>
+              <label className="flex items-center gap-2 text-xs">
+                <span>Require password change on first login</span>
+              </label>
+            </>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <input className="hd-input text-xs" placeholder="Employee ID" value={employeeCode} onChange={e => setEmployeeCode(e.target.value)} />
+            <input className="hd-input text-xs" pattern="[6-9][0-9]{9}" placeholder="10-digit Mobile" value={mobile} onChange={e => setMobile(e.target.value)} />
+            <input className="hd-input text-xs" placeholder="Designation" value={designation} onChange={e => setDesignation(e.target.value)} />
+            <input className="hd-input text-xs" placeholder="Department" value={department} onChange={e => setDepartment(e.target.value)} />
+          </div>
+          <p className="text-xs">Branch: {activeBranch?.branchName || activeBranch?.branchCode}. Optional links use local synced records.</p>
+          {user?.grants.filter(g => g.branchId !== branchId && g.tenantId === activeBranch?.tenantId && g.permissions.includes('*')).map(g =>
+            <label className="flex gap-2 text-xs" key={g.branchId}><input type="checkbox" checked={additionalBranches.includes(g.branchId)}
+              onChange={e => setAdditionalBranches(e.target.checked ? [...additionalBranches,g.branchId] : additionalBranches.filter(id => id !== g.branchId))}/>
+              Also grant access to {g.branchName ?? g.branchCode}
+            </label>)}
+          <input className="hd-input" aria-label="Native engineer ID" placeholder="Native engineer ID" inputMode="numeric" value={engineerId} onChange={e => setEngineerId(e.target.value)} />
+          <input className="hd-input" aria-label="ERPNext employee ID" placeholder="ERPNext employee ID" value={erpId} onChange={e => setErpId(e.target.value)} />
           <Field label="Role" required>
             <select className="hd-select" value={roleCode} onChange={e => setRoleCode(e.target.value)} aria-label="User Role">
               {['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director'].map(r => <option key={r} value={r}>{r}</option>)}
             </select>
           </Field>
           <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMut.isPending}>
-            {createMut.isPending ? 'Creating…' : 'Create User'}
+            {createMut.isPending ? 'Creating…' : createMode === 'invite' ? 'Create & Generate Invite' : 'Create User'}
           </button>
         </form>
       </div>

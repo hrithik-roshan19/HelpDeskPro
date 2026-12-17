@@ -18,7 +18,7 @@ function findChrome(): string | undefined {
   return candidates.find(p => existsSync(p));
 }
 
-const ALL_32_NAV_IDS = [
+const ALL_NAV_IDS = [
   'native-dashboard',
   'native-tickets',
   'native-new-ticket',
@@ -27,6 +27,8 @@ const ALL_32_NAV_IDS = [
   'today',
   'planner',
   'my-jobs',
+  'service-reports',
+  'lystloc-field',
   'blockers',
   'feedback',
   'customers',
@@ -54,7 +56,7 @@ const ALL_32_NAV_IDS = [
 ] as const;
 
 test(
-  'Final QA: All 32 modules browser crawl (0 console/5xx errors, 0 overflow), branch isolation on RecordSidebar, multi-day travel/reschedule & chargeType safety',
+  'Final QA: All 34 modules browser crawl (0 console/5xx errors, 0 overflow), branch isolation on RecordSidebar, multi-day travel/reschedule & chargeType safety',
   async () => {
     loadLocalEnvFile();
     process.env.ERPNEXT_MODE = 'simulated';
@@ -74,7 +76,7 @@ test(
       const adminRole = await tx.role.create({ data: { code: 'administrator' } });
       const wild = await tx.permission.create({ data: { code: '*' } });
       await tx.rolePermission.create({ data: { roleId: adminRole.id, permissionId: wild.id } });
-    });
+    }, {timeout: 30000, maxWait: 10000});
 
     const attachDir = resolve('runtime/test-attachments-final-qa');
     mkdirSync(attachDir, { recursive: true });
@@ -283,7 +285,7 @@ test(
         await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
         await page.waitForSelector('#app-sidebar');
 
-        for (const navId of ALL_32_NAV_IDS) {
+        for (const navId of ALL_NAV_IDS) {
           await page.click(`[data-nav="${navId}"]`);
           await page.waitForTimeout(180);
           const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

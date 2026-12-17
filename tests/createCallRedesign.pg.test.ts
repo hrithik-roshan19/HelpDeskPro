@@ -389,6 +389,8 @@ test(
           await page.fill('#login-username', 'cc.admin@example.com');
           await page.fill('#login-password', 'Pass#CC123');
           await page.click('button[type="submit"]');
+          await page.waitForSelector('text=Home Command Centre');
+          await page.click('[data-nav="new-call"]');
           await page.waitForSelector('h1:has-text("Create Call")');
           await page.waitForSelector('text=3 Services | 4 Parts');
 
@@ -461,6 +463,8 @@ test(
             const path = '**/api/create-call/catalog';
             await page.route(path, route => route.fulfill({ status: 409, json: {error: 'Synthetic catalog conflict'} }));
             await page.reload();
+            await page.waitForSelector('text=Home Command Centre');
+            await page.click('[data-nav="new-call"]');
             await page.getByRole('button', {name: 'Retry', exact: true}).waitFor();
             await page.unroute(path);
             await page.getByRole('button', {name: 'Retry', exact: true}).click();

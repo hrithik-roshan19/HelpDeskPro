@@ -79,6 +79,7 @@ export type NavViewId =
   | 'audit-history'
   | 'rate-card'
   | 'my-jobs'
+  | 'service-reports'
   | 'dropdown-options'
   | 'live-map'
   | 'lystloc-field'
@@ -101,6 +102,7 @@ const NAV_ICONS: Record<NavViewId, LucideIcon> = {
   today: Calendar,
   planner: CalendarClock,
   'my-jobs': Briefcase,
+  'service-reports': FileCheck2,
   blockers: AlertTriangle,
   feedback: MessageSquare,
   customers: Building2,
@@ -143,6 +145,7 @@ const NAV_GROUPS: Array<{
       { id: 'today', label: 'Today', badgeKey: 'todayCalls', perm: 'tickets:read' },
       { id: 'planner', label: 'Call planner', badgeKey: 'planCount', perm: 'tickets:read' },
       { id: 'my-jobs', label: 'My Jobs', perm: 'tickets:read' },
+      { id: 'service-reports', label: 'Service Reports', perm: 'tickets:read' },
       { id: 'blockers', label: 'Blockers', badgeKey: 'blockerCount', perm: 'tickets:read' },
       { id: 'feedback', label: 'Feedback', perm: 'tickets:read' },
     ],
@@ -192,6 +195,14 @@ const NAV_GROUPS: Array<{
   },
 ];
 
+export function allowedView(id: NavViewId, role: string | undefined, can: (permission: string) => boolean) {
+  if (role?.toLowerCase() === 'engineer') return ['my-jobs', 'service-reports'].includes(id) && can('tickets:read');
+  if (id === 'admin-users') return can('*');
+  if (id === 'service-reports') return can('tickets:close');
+  const item = NAV_GROUPS.flatMap(group => group.items).find(item => item.id === id);
+  return item ? !item.perm || can(item.perm) : can('tickets:read');
+}
+
 const VIEW_TITLES: Record<NavViewId, string> = {
   'new-call': 'Create Call',
   'all-tickets': 'All Tickets',
@@ -222,6 +233,7 @@ const VIEW_TITLES: Record<NavViewId, string> = {
   'audit-history': 'Audit History',
   'rate-card': 'Rate Card & Default GST',
   'my-jobs': 'My Jobs & Notifications',
+  'service-reports': 'Digital Field Service Reports',
   'dropdown-options': 'Dropdown Options',
   'live-map': 'Live Map & Field Tracking',
   'lystloc-field': 'Field Attendance & Lystloc',
@@ -270,7 +282,12 @@ export function AppShell(props: {
   activeTicketBadge?: string;
   children: React.ReactNode;
 }) {
-  const { user, branchId, reqCtx, activeBranch, setBranchId, logout, can, toasts } = useAuth();
+  const { user, branchId, reqCtx, activeBranch, setBranchId, logout, can, toasts, updateSessionToken, notify } = useAuth();
+  const fieldOnly = activeBranch?.roleCode?.toLowerCase() === 'engineer';
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [currPwd, setCurrPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confPwd, setConfPwd] = useState('');
   const qc = useQueryClient();
   const isDesktop = useIsDesktopMd();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -302,7 +319,7 @@ export function AppShell(props: {
   const notifQ = useQuery({
     queryKey: [branchId, 'notifications'],
     queryFn: () => apiFetch<{ notifications: Array<{ id: string; ticketId: string; ticketNumber: string; level: string; note: string; read: boolean }>; unreadCount: number }>(reqCtx, '/api/notifications'),
-    enabled: Boolean(user && branchId),
+    enabled: Boolean(user && branchId && activeBranch?.roleCode?.toLowerCase() !== 'engineer'),
   });
 
   const markReadMut = useMutation({
@@ -334,14 +351,14 @@ export function AppShell(props: {
         setDrawerOpen(false);
         setNotifOpen(false);
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (!fieldOnly && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [fieldOnly]);
 
   useEffect(() => {
     const activeGrp = NAV_GROUPS.find(g => g.items.some(i => i.id === props.activeView));
@@ -438,7 +455,7 @@ export function AppShell(props: {
 
         <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2.5 space-y-2 hd-sidebar-scroll">
           {NAV_GROUPS.map(grp => {
-            const visibleItems = grp.items.filter(item => !item.perm || can(item.perm));
+            const visibleItems = grp.items.filter(item => allowedView(item.id, activeBranch?.roleCode, can));
             if (visibleItems.length === 0) return null;
             const isGroupOpen = isCompactDesktop ? true : (openGroups[grp.group] ?? true);
             const panelId = `nav-group-${grp.group.toLowerCase().replace(/\s+/g, '-')}`;
@@ -542,7 +559,18 @@ export function AppShell(props: {
                 type="button"
                 onClick={e => {
                   (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
-                  selectAndClose('settings');
+                  setProfileModalOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+              >
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                My Profile &amp; Security
+              </button>
+              <button
+                type="button"
+                onClick={e => {
+                  (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+                  if (activeBranch?.roleCode?.toLowerCase() === 'engineer') setProfileModalOpen(true); else selectAndClose('settings');
                 }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
               >
@@ -611,6 +639,7 @@ export function AppShell(props: {
                 </select>
               </label>
             )}
+            {!fieldOnly && <>
             <button
               type="button"
               data-testid="global-search-btn"
@@ -636,6 +665,7 @@ export function AppShell(props: {
                 </span>
               )}
             </button>
+            </>}
             {notifOpen && (
               <div className="hd-card absolute right-0 top-11 z-40 w-80 max-w-[calc(100vw-24px)] p-3 shadow-[var(--shadow-md)] space-y-2 text-xs">
                 <div className="font-semibold">Simulated SLA &amp; System Alerts</div>
@@ -697,6 +727,58 @@ export function AppShell(props: {
               {t.message}
             </div>
           ))}
+        </div>
+      )}
+      {profileModalOpen && user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="hd-card w-full max-w-md p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+              <h3 className="text-sm font-semibold text-[#0f6e56]">My Profile &amp; Security</h3>
+              <button type="button" className="hd-btn text-xs" onClick={() => setProfileModalOpen(false)}>Close</button>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-secondary)] p-3 space-y-1">
+              <div><strong>Name:</strong> {user.fullName || user.login}</div>
+              <div><strong>Email / Login:</strong> <span className="mono">{user.login}</span></div>
+              <div><strong>Assigned Role:</strong> {activeBranch?.roleCode ?? 'Member'} (read-only)</div>
+              <div><strong>Branch:</strong> {activeBranch?.branchName || activeBranch?.branchCode}</div>
+              {user.lastLoginAt && <div><strong>Last login:</strong> {new Date(user.lastLoginAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</div>}
+              {user.employeeCode && <div><strong>Employee ID:</strong> <span className="mono">{user.employeeCode}</span></div>}
+              {user.designation && <div><strong>Designation:</strong> {user.designation}</div>}
+              {user.department && <div><strong>Department:</strong> {user.department}</div>}
+            </div>
+            <form
+              className="space-y-2"
+              onSubmit={async e => {
+                e.preventDefault();
+                try {
+                  const res = await apiFetch<{ token: string }>(reqCtx, '/api/auth/change-password', {
+                    method: 'POST',
+                    body: JSON.stringify({ currentPassword: currPwd, newPassword: newPwd, confirmPassword: confPwd }),
+                  });
+                  updateSessionToken(res.token);
+                  setCurrPwd(''); setNewPwd(''); setConfPwd('');
+                  notify('Password changed and other sessions invalidated', 'ok');
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Failed to change password', 'err');
+                }
+              }}
+            >
+              <div className="font-semibold">Change Password</div>
+              <input type="password" required className="hd-input text-xs" placeholder="Current password" value={currPwd} onChange={e => setCurrPwd(e.target.value)} />
+              <input type="password" required minLength={8} className="hd-input text-xs" placeholder="New password (min 8 chars)" value={newPwd} onChange={e => setNewPwd(e.target.value)} />
+              <input type="password" required minLength={8} className="hd-input text-xs" placeholder="Confirm new password" value={confPwd} onChange={e => setConfPwd(e.target.value)} />
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="submit" className="hd-btn hd-btn-primary text-xs">Update Password</button>
+                <button
+                  type="button"
+                  className="hd-btn text-xs"
+                  onClick={() => void apiFetch(reqCtx, '/api/auth/revoke-my-sessions', { method: 'POST', body: '{}' }).then(() => { notify('All active sessions revoked; please sign in again.', 'ok'); logout(); }).catch((err: Error) => notify(err.message, 'err'))}
+                >
+                  Revoke All Sessions
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

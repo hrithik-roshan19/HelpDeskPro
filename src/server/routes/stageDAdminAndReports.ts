@@ -1,9 +1,11 @@
 import { engineerPerformance, getPerformanceSettings, updatePerformanceSettings } from '../services/engineerPerformance.ts';
+import { randomBytes } from 'node:crypto';
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
-import { hashPassword } from '../auth.ts';
-import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
+import { getAuthContext, hashPassword } from '../auth.ts';
+import { generateAuthTokenPair, assertStrongPassword, linkExpiry } from './authRoutes.ts';
+import { ticketScope, getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { PHASE1_ROLE_PERMISSIONS } from '../seed/stageBSeed.ts';
 import {
@@ -55,6 +57,7 @@ export function createStageDAdminAndReportsRouter(deps: {
         canTickets
           ? prisma.ticket.findMany({
               where: {
+                ...ticketScope(req),
                 branchId,
                 isDeleted: false,
                 OR: [
@@ -338,19 +341,37 @@ export function createStageDAdminAndReportsRouter(deps: {
     }
   });
 
-  router.get('/api/admin/users', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+  // Passwords and account status are global. A branch-only admin must not take over a shared account.
+  const manageAccount: RequestHandler = async (req, _res, next) => {
+    const managed = getAuthContext(req)!.grants.filter(g => g.permissions.includes('*')).map(g => BigInt(g.branchId));
+    const foreign = await prisma.branchGrant.findFirst({
+      where: { userId: parseBigIntId(req.params.id, 'userId'), branchId: { notIn: managed } },
+    });
+    if (foreign) throw new ForbiddenError('Administrative access to every assigned branch is required.');
+    next();
+  };
+  router.get('/api/admin/users', authenticate, requireBranchAccess('*'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const roleCode = typeof req.query.roleCode === 'string' ? req.query.roleCode.trim() : '';
+      const accountStatus = typeof req.query.accountStatus === 'string' ? req.query.accountStatus.trim() : '';
       const users = await prisma.user.findMany({
         where: {
           isDeleted: false,
-          grants: { some: { branchId } },
+          grants: {
+            some: {
+              branchId,
+              ...(roleCode ? { role: { code: roleCode } } : {}),
+            },
+          },
+          ...(accountStatus ? { accountStatus } : {}),
           ...(q
             ? {
                 OR: [
                   { login: { contains: q, mode: 'insensitive' } },
                   { fullName: { contains: q, mode: 'insensitive' } },
+                  { employeeCode: { contains: q, mode: 'insensitive' } },
                 ],
               }
             : {}),
@@ -360,6 +381,13 @@ export function createStageDAdminAndReportsRouter(deps: {
           login: true,
           fullName: true,
           mobile: true,
+          employeeCode: true,
+          erpnextEmployeeId: true,
+          designation: true,
+          department: true,
+          accountStatus: true,
+          lastLoginAt: true,
+          mustChangePassword: true,
           telegramChatId: true,
           engineerId: true,
           roleProfileId: true,
@@ -373,7 +401,26 @@ export function createStageDAdminAndReportsRouter(deps: {
         },
         orderBy: { id: 'asc' },
       });
-      res.json(serializeJson({ users }));
+
+      const pendingInvites = await prisma.userAuthToken.findMany({
+        where: {
+          branchId,
+          kind: 'invite',
+          usedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      const inviteMap = new Map(pendingInvites.map(inv => [inv.userId.toString(), inv.expiresAt]));
+
+      res.json(serializeJson({
+        users: users.map(u => ({
+          ...u,
+          hasPendingInvite: inviteMap.has(u.id.toString()),
+          inviteExpiresAt: inviteMap.get(u.id.toString()) ?? null,
+        })),
+      }));
     } catch (err) {
       next(err);
     }
@@ -382,73 +429,122 @@ export function createStageDAdminAndReportsRouter(deps: {
   const createUserSchema = z.object({
     login: z.string().trim().email().max(191),
     fullName: z.string().trim().min(1).max(191),
-    password: z.string().min(8).max(255),
+    password: z.string().min(8).max(255).optional(),
+    additionalBranches: z.array(z.coerce.bigint().positive()).max(100).default([]),
+    mode: z.enum(['invite', 'temp_password']).optional(),
+    mustChangePassword: z.boolean().optional(),
     roleCode: z.enum(['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director']),
     mobile: z.string().trim().regex(/^[6-9]\d{9}$/).nullable().optional(),
+    employeeCode: z.string().trim().max(64).nullable().optional(),
+    erpnextEmployeeId: z.string().trim().max(191).nullable().optional(),
+    designation: z.string().trim().max(128).nullable().optional(),
+    department: z.string().trim().max(128).nullable().optional(),
     telegramChatId: z.string().trim().max(64).nullable().optional(),
     engineerId: z.coerce.bigint().nullable().optional(),
     roleProfileId: z.coerce.bigint().nullable().optional(),
     isActive: z.boolean().default(true),
   });
 
-  router.post('/api/admin/users', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+  router.post('/api/admin/users', authenticate, requireBranchAccess('*'), async (req, res, next) => {
     try {
       const authBranch = getAuthorizedBranch(req)!;
       const branchId = BigInt(authBranch.branchId);
       const actor = getActor(req);
       const body = createUserSchema.parse(req.body);
-
-      const isAdminCaller = authBranch.permissions.includes('*');
-      if (!isAdminCaller) {
-        const targetPerms = PHASE1_ROLE_PERMISSIONS[body.roleCode] ?? [];
-        const hasEscalation = targetPerms.some(p => p === '*' || !authBranch.permissions.includes(p));
-        if (hasEscalation) {
-          throw new ForbiddenError('Cannot assign a role with permissions exceeding your own scope');
-        }
+      const mode = body.mode ?? (body.password ? 'temp_password' : 'invite');
+      if (mode === 'temp_password' && !body.password) {
+        throw new BadRequestError('Password is required when creating an account with a temporary password.');
       }
 
+      const branchIds = [...new Set([branchId, ...body.additionalBranches])];
+      const managed = getAuthContext(req)!.grants.filter(g => g.tenantId === authBranch.tenantId && g.permissions.includes('*'));
+      if (branchIds.some(id => !managed.some(g => g.branchId === String(id)))) throw new ForbiddenError('Not a branch administrator.');
+
+      if (body.roleProfileId != null && !await prisma.roleProfile.findFirst({ where: { id: body.roleProfileId, branchId, isActive: true } }))
+        throw new BadRequestError('Invalid branch role profile.');
       const role = await prisma.role.findUnique({ where: { code: body.roleCode } });
       if (!role) throw new BadRequestError(`Role '${body.roleCode}' is not provisioned`);
 
-      const existing = await prisma.user.findUnique({ where: { login: body.login } });
+      if (mode === 'temp_password') assertStrongPassword(body.password!);
+      const existing = await prisma.user.findFirst({ where: { login: { equals: body.login, mode: 'insensitive' } } });
       if (existing) throw new ConflictError('A user with this login already exists');
+
+      const invitePair = mode === 'invite' ? generateAuthTokenPair() : null;
+      const inviteExpiresAt = mode === 'invite' ? linkExpiry('invite') : null;
+      const rawPwd = mode === 'invite' ? randomBytes(24).toString('hex') : body.password!;
+      const activeFlag = mode === 'invite' ? false : body.isActive;
 
       const created = await prisma.$transaction(async tx => {
         const user = await tx.user.create({
           data: {
-            login: body.login,
-            passwordHash: hashPassword(body.password),
+            login: body.login.toLowerCase(),
+            passwordHash: hashPassword(rawPwd),
             fullName: body.fullName,
             mobile: body.mobile ?? null,
+            employeeCode: body.employeeCode ?? null,
+            erpnextEmployeeId: body.erpnextEmployeeId ?? null,
+            designation: body.designation ?? null,
+            department: body.department ?? null,
+            accountStatus: mode === 'invite' ? 'Invited' : activeFlag ? 'Active' : 'Deactivated',
+            mustChangePassword: mode === 'temp_password',
             telegramChatId: body.telegramChatId ?? null,
             engineerId: body.engineerId ?? null,
             roleProfileId: body.roleProfileId ?? null,
-            isActive: body.isActive,
-            disabled: !body.isActive,
+            isActive: activeFlag,
+            disabled: !activeFlag,
             isDeleted: false,
             createdBy: actor.userId,
             updatedBy: actor.userId,
           },
-          select: { id: true, login: true, fullName: true, mobile: true, isActive: true, disabled: true },
+          select: {
+            id: true, login: true, fullName: true, mobile: true, employeeCode: true,
+            erpnextEmployeeId: true, designation: true, department: true, accountStatus: true,
+            mustChangePassword: true, isActive: true, disabled: true,
+          },
         });
-        await tx.branchGrant.create({ data: { branchId, userId: user.id, roleId: role.id } });
+        await tx.branchGrant.createMany({ data: branchIds.map(branchId => ({ branchId, userId: user.id, roleId: role.id })) });
+        if (body.engineerId != null || body.erpnextEmployeeId != null) {
+          const engineer = await tx.engineer.findFirst({
+            where: { branchId, id: body.engineerId ?? undefined, erpnextEmployeeId: body.erpnextEmployeeId ?? undefined,
+              userId: null, isDeleted: false, status: 'Active' },
+          });
+          if (!engineer) throw new BadRequestError('Select an available engineer or matching ERPNext employee in this branch.');
+          const bound = await tx.engineer.updateMany({ where: { id: engineer.id, userId: null }, data: { userId: user.id } });
+          if (!bound.count) throw new ConflictError('Engineer already linked.');
+          await tx.user.update({ where: { id: user.id }, data: { engineerId: engineer.id, erpnextEmployeeId: engineer.erpnextEmployeeId } });
+        }
+        if (invitePair && inviteExpiresAt) {
+          await tx.userAuthToken.create({
+            data: {
+              branchId,
+              userId: user.id,
+              kind: 'invite',
+              tokenHash: invitePair.tokenHash,
+              expiresAt: inviteExpiresAt,
+              createdBy: actor.userId,
+            },
+          });
+        }
         await recordAuditEvent(tx as unknown as PrismaClient, {
           branchId,
           action: 'admin.user_create',
           actorRef: actor.actorRef,
           subjectRef: body.login,
           outcome: 'succeeded',
-          metadata: { roleCode: body.roleCode, isActive: body.isActive },
+          metadata: { roleCode: body.roleCode, branches: branchIds.map(String), mode, isActive: activeFlag },
         });
         return user;
       });
-      res.status(201).json(serializeJson({ user: created }));
+      res.status(201).json(serializeJson({
+        user: created,
+        ...(invitePair ? { inviteUrl: `/activate?token=${invitePair.rawToken}`, inviteExpiresAt } : {}),
+      }));
     } catch (err) {
       next(err);
     }
   });
 
-  router.put('/api/admin/users/:id', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+  router.put('/api/admin/users/:id', authenticate, requireBranchAccess('*'), manageAccount, async (req, res, next) => {
     try {
       const authBranch = getAuthorizedBranch(req)!;
       const branchId = BigInt(authBranch.branchId);
@@ -457,6 +553,11 @@ export function createStageDAdminAndReportsRouter(deps: {
       const patch = z.object({
         fullName: z.string().trim().min(1).max(191).optional(),
         mobile: z.string().trim().regex(/^[6-9]\d{9}$/).nullable().optional(),
+        employeeCode: z.string().trim().max(64).nullable().optional(),
+        erpnextEmployeeId: z.string().trim().max(191).nullable().optional(),
+        designation: z.string().trim().max(128).nullable().optional(),
+        department: z.string().trim().max(128).nullable().optional(),
+        engineerId: z.coerce.bigint().nullable().optional(),
         telegramChatId: z.string().trim().max(64).nullable().optional(),
         isActive: z.boolean().optional(),
         roleCode: z.enum(['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director']).optional(),
@@ -468,41 +569,56 @@ export function createStageDAdminAndReportsRouter(deps: {
       });
       if (!target) throw new NotFoundError('User not found in branch');
 
-      const isAdminCaller = authBranch.permissions.includes('*');
-      if (patch.roleCode && !isAdminCaller) {
-        const targetPerms = PHASE1_ROLE_PERMISSIONS[patch.roleCode] ?? [];
-        if (targetPerms.some(p => p === '*' || !authBranch.permissions.includes(p))) {
-          throw new ForbiddenError('Cannot escalate role beyond your own permissions');
-        }
-      }
-
-      // Protect against removing or deactivating the last active Admin in the branch
-      const currentlyAdmin = target.grants.some(g => g.role.code === 'Admin');
-      const losingAdmin = currentlyAdmin && (patch.isActive === false || (patch.roleCode && patch.roleCode !== 'Admin'));
-      if (losingAdmin) {
-        const activeAdmins = await prisma.branchGrant.count({
-          where: {
-            branchId,
-            role: { code: 'Admin' },
-            user: { isActive: true, disabled: false, isDeleted: false },
-          },
-        });
-        if (activeAdmins <= 1) {
-          throw new ConflictError('Cannot deactivate or demote the last active Admin');
-        }
-      }
-
+      if (patch.roleCode && id === actor.userId) throw new ForbiddenError('Cannot change your own role.');
+      if (patch.isActive && target.accountStatus === 'Invited') throw new ConflictError('Complete invitation first.');
+      const revokeSessions = patch.isActive === false || Boolean(patch.roleCode) || patch.engineerId !== undefined || patch.erpnextEmployeeId !== undefined;
       const updated = await prisma.$transaction(async tx => {
+        const adminCodes = ['Admin', 'administrator'];
+        const grants = await tx.branchGrant.findMany({ where: { userId: id }, include: { role: true } });
+        if (!grants.some(g => g.branchId === branchId)) throw new ForbiddenError();
+        for (const grant of grants) {
+          const losingRole = grant.branchId === branchId && patch.roleCode && patch.roleCode !== 'Admin';
+          if (adminCodes.includes(grant.role.code) && (patch.isActive === false || losingRole)) {
+            const other = await tx.branchGrant.findFirst({
+              where: { branchId: grant.branchId, userId: { not: id }, role: { code: { in: adminCodes } },
+                user: { isActive: true, disabled: false, isDeleted: false } },
+            });
+            if (!other) throw new ConflictError('Cannot deactivate or demote the last active Admin');
+          }
+        }
+        if (revokeSessions) await tx.userAuthToken.updateMany({ where: { userId: id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+        if (patch.engineerId !== undefined || patch.erpnextEmployeeId !== undefined) {
+          await tx.engineer.updateMany({ where: { branchId, userId: id }, data: { userId: null } });
+          if (patch.engineerId != null || patch.erpnextEmployeeId != null) {
+            const eng = await tx.engineer.findFirst({ where: { branchId, isDeleted: false, status: 'Active', userId: null,
+              id: patch.engineerId ?? undefined, erpnextEmployeeId: patch.erpnextEmployeeId ?? undefined } });
+            if (!eng) throw new BadRequestError('Invalid or unavailable engineer.');
+            await tx.engineer.update({ where: { id: eng.id, userId: null }, data: { userId: id } });
+            patch.engineerId = eng.id;
+            patch.erpnextEmployeeId = eng.erpnextEmployeeId;
+          } else {
+            patch.engineerId = null;
+            patch.erpnextEmployeeId = null;
+          }
+        }
         const u = await tx.user.update({
           where: { id },
           data: {
             ...(patch.fullName !== undefined ? { fullName: patch.fullName } : {}),
             ...(patch.mobile !== undefined ? { mobile: patch.mobile } : {}),
+            ...(patch.employeeCode !== undefined ? { employeeCode: patch.employeeCode } : {}),
+            ...(patch.erpnextEmployeeId !== undefined ? { erpnextEmployeeId: patch.erpnextEmployeeId } : {}),
+            ...(patch.designation !== undefined ? { designation: patch.designation } : {}),
+            ...(patch.department !== undefined ? { department: patch.department } : {}),
+            ...(patch.engineerId !== undefined ? { engineerId: patch.engineerId } : {}),
             ...(patch.telegramChatId !== undefined ? { telegramChatId: patch.telegramChatId } : {}),
-            ...(patch.isActive !== undefined ? { isActive: patch.isActive, disabled: !patch.isActive } : {}),
+            ...(patch.isActive !== undefined
+              ? { isActive: patch.isActive, disabled: !patch.isActive, accountStatus: patch.isActive ? 'Active' : 'Deactivated' }
+              : {}),
+            ...(revokeSessions ? { sessionVersion: { increment: 1 } } : {}),
             updatedBy: actor.userId,
           },
-          select: { id: true, login: true, fullName: true, mobile: true, isActive: true, disabled: true },
+          select: { id: true, login: true, fullName: true, mobile: true, accountStatus: true, isActive: true, disabled: true },
         });
         if (patch.roleCode) {
           const newRole = await tx.role.findUniqueOrThrow({ where: { code: patch.roleCode } });
@@ -515,28 +631,156 @@ export function createStageDAdminAndReportsRouter(deps: {
           actorRef: actor.actorRef,
           subjectRef: target.login,
           outcome: 'succeeded',
-          metadata: patch,
+          metadata: (() => {
+            const { engineerId: engIdVal, ...rest } = patch;
+            return { ...rest, ...(engIdVal !== undefined ? { engineerId: engIdVal ? engIdVal.toString() : null } : {}) };
+          })(),
         });
         return u;
-      });
+      }, { isolationLevel: 'Serializable' });
       res.json(serializeJson({ user: updated }));
     } catch (err) {
       next(err);
     }
   });
 
-  router.post('/api/admin/users/:id/reset-password', authenticate, requireBranchAccess('admin:write'), async (req, res, next) => {
+  router.post('/api/admin/users/:id/invite', authenticate, requireBranchAccess('*'), manageAccount, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'userId');
       const actor = getActor(req);
-      const { password } = z.object({ password: z.string().min(8).max(255) }).parse(req.body);
       const target = await prisma.user.findFirst({ where: { id, isDeleted: false, grants: { some: { branchId } } } });
       if (!target) throw new NotFoundError('User not found in branch');
 
-      await prisma.user.update({
-        where: { id },
-        data: { passwordHash: hashPassword(password), updatedBy: actor.userId },
+      const { rawToken, tokenHash } = generateAuthTokenPair();
+      if (target.accountStatus !== 'Invited') throw new ConflictError('Only pending accounts can be invited.');
+      const expiresAt = linkExpiry('invite');
+      await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`;
+        await tx.userAuthToken.updateMany({
+          where: { userId: id, kind: 'invite', usedAt: null, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await tx.userAuthToken.create({
+          data: { branchId, userId: id, kind: 'invite', tokenHash, expiresAt, createdBy: actor.userId },
+        });
+        await tx.user.update({ where: { id, accountStatus: 'Invited', isDeleted: false }, data: { updatedBy: actor.userId } });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          action: 'admin.user_invite_sent',
+          actorRef: actor.actorRef,
+          subjectRef: target.login,
+          outcome: 'succeeded',
+        });
+      });
+      res.json({ inviteUrl: `/activate?token=${rawToken}`, expiresAt });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/users/:id/revoke-invite', authenticate, requireBranchAccess('*'), manageAccount, async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'userId');
+      const actor = getActor(req);
+      await prisma.userAuthToken.updateMany({
+        where: { userId: id, branchId, kind: 'invite', usedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'admin.user_invite_revoked',
+        actorRef: actor.actorRef,
+        subjectRef: `user:${id}`,
+        outcome: 'succeeded',
+      });
+      res.json({ revoked: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/users/:id/revoke-sessions', authenticate, requireBranchAccess('*'), manageAccount, async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'userId');
+      const actor = getActor(req);
+      const target = await prisma.user.findFirst({ where: { id, isDeleted: false, grants: { some: { branchId } } } });
+      if (!target) throw new NotFoundError('User not found in branch');
+      await prisma.user.update({ where: { id }, data: { sessionVersion: { increment: 1 }, updatedBy: actor.userId } });
+      await recordAuditEvent(prisma, {
+        branchId,
+        action: 'admin.user_sessions_revoked',
+        actorRef: actor.actorRef,
+        subjectRef: target.login,
+        outcome: 'succeeded',
+      });
+      res.json({ revoked: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/users/:id/initiate-reset', authenticate, requireBranchAccess('*'), manageAccount, async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'userId');
+      const actor = getActor(req);
+      const target = await prisma.user.findFirst({ where: { id, isDeleted: false, grants: { some: { branchId } } } });
+      if (!target) throw new NotFoundError('User not found in branch');
+
+      const { rawToken, tokenHash } = generateAuthTokenPair();
+      if (!target.isActive || target.disabled) throw new ConflictError('Account is not active.');
+      const expiresAt = linkExpiry('password_reset');
+      await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`;
+        await tx.userAuthToken.updateMany({
+          where: { userId: id, kind: 'password_reset', usedAt: null, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await tx.userAuthToken.create({
+          data: { branchId, userId: id, kind: 'password_reset', tokenHash, expiresAt, createdBy: actor.userId },
+        });
+        await recordAuditEvent(tx as unknown as PrismaClient, {
+          branchId,
+          action: 'admin.user_reset_initiated',
+          actorRef: actor.actorRef,
+          subjectRef: target.login,
+          outcome: 'succeeded',
+        });
+      });
+      res.json({ resetUrl: `/reset-password?token=${rawToken}`, expiresAt });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/admin/users/:id/reset-password', authenticate, requireBranchAccess('*'), manageAccount, async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'userId');
+      const actor = getActor(req);
+      const { password } = z.object({
+        password: z.string().min(8).max(255),
+        mustChangePassword: z.boolean().optional(),
+      }).parse(req.body);
+      const target = await prisma.user.findFirst({ where: { id, isDeleted: false, grants: { some: { branchId } } } });
+      if (!target) throw new NotFoundError('User not found in branch');
+
+      assertStrongPassword(password);
+      if (!target.isActive || target.disabled) throw new ConflictError('Account is not active.');
+      await prisma.$transaction(async tx => {
+        await tx.user.update({
+          where: { id },
+          data: {
+            passwordHash: hashPassword(password),
+            mustChangePassword: true,
+            sessionVersion: { increment: 1 },
+            updatedBy: actor.userId,
+          },
+        });
+        await tx.userAuthToken.updateMany({ where: { userId: id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
       });
       await recordAuditEvent(prisma, {
         branchId,

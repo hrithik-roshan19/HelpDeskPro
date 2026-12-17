@@ -36,7 +36,7 @@ async function resetStageATestDb(prisma: ReturnType<typeof connectDb>) {
     });
     const role = await tx.role.create({ data: { code: 'Admin' } });
     await tx.branchGrant.create({ data: { branchId: 1n, userId: user.id, roleId: role.id } });
-  });
+  }, {timeout: 30000, maxWait: 10000});
 }
 
 test('Stage A: PostgreSQL 0002 schema, sequences, IST rollover, concurrency, rollback, FKs, soft-delete, and Q12 schema guard', {

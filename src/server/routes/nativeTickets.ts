@@ -4,7 +4,7 @@ import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.ts';
-import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
+import { ticketScope, getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import {
   evaluateTicketCoverage,
@@ -56,6 +56,17 @@ export function createNativeTicketsRouter(deps: {
 }) {
   const router = express.Router();
   const { prisma, authenticate, attachmentsDir } = deps;
+  const checkTicket: RequestHandler = async (req, _res, next) => {
+    const branch = getAuthorizedBranch(req)!;
+    if (branch.roleCode === 'Support Agent') {
+      const ticket = await prisma.ticket.findFirst({ where: {
+        branchId: BigInt(branch.branchId), id: parseBigIntId(req.params.id, 'ticketId'),
+        isDeleted: false, ...ticketScope(req),
+      }, select: { id: true } });
+      if (!ticket) throw new NotFoundError('Ticket not found');
+    }
+    next();
+  };
 
   // ── Native Dashboard Metrics ──────────────────────────────────────────────
   router.get('/api/native/dashboard', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
@@ -63,11 +74,11 @@ export function createNativeTicketsRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const [tickets, recentActivities] = await Promise.all([
         prisma.ticket.findMany({
-          where: { branchId, isDeleted: false },
+          where: { branchId, isDeleted: false, ...ticketScope(req) },
           select: { id: true, localStatus: true, priority: true, slaStatus: true },
         }),
         prisma.ticketHistory.findMany({
-          where: { branchId },
+          where: { branchId, ticket: ticketScope(req) },
           orderBy: { atUtc: 'desc' },
           take: 12,
           include: { ticket: { select: { id: true, ticketNumber: true, localId: true, subject: true } } },
@@ -148,6 +159,7 @@ export function createNativeTicketsRouter(deps: {
       const coverageType = typeof req.query.coverageType === 'string' && req.query.coverageType ? req.query.coverageType : undefined;
 
       const where = {
+        ...ticketScope(req),
         branchId,
         isDeleted: false,
         ...(status ? { localStatus: status } : {}),
@@ -219,6 +231,8 @@ export function createNativeTicketsRouter(deps: {
         })).default([]),
       }).parse(req.body);
 
+      if (body.parentTicketId && !await prisma.ticket.findFirst({ where: { branchId, id: body.parentTicketId, isDeleted: false, ...ticketScope(req) } }))
+        throw new NotFoundError('Parent ticket unavailable');
       const result = await createNativeTicket(prisma, {
         branchId,
         ...body,
@@ -232,7 +246,7 @@ export function createNativeTicketsRouter(deps: {
   });
 
   // ── Native Ticket Detail Workspace ────────────────────────────────────────
-  router.get('/api/native/tickets/:id', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+  router.get('/api/native/tickets/:id', authenticate, requireBranchAccess('tickets:read'), checkTicket, async (req, res, next) => {
     try {
       const authBranch = getAuthorizedBranch(req)!;
       const branchId = BigInt(authBranch.branchId);
@@ -248,7 +262,7 @@ export function createNativeTicketsRouter(deps: {
           ticketCategory: true,
           ticketSubcategory: true,
           parentTicket: { select: { id: true, ticketNumber: true, localId: true, subject: true, localStatus: true } },
-          childTickets: { where: { isDeleted: false }, select: { id: true, ticketNumber: true, localId: true, subject: true, localStatus: true, createdAt: true } },
+          childTickets: { where: { isDeleted: false, ...ticketScope(req) }, select: { id: true, ticketNumber: true, localId: true, subject: true, localStatus: true, createdAt: true } },
           ticketAssets: { include: { asset: true } },
           diagnosticResponses: { orderBy: { position: 'asc' } },
           history: { orderBy: { atUtc: 'desc' } },
@@ -290,7 +304,7 @@ export function createNativeTicketsRouter(deps: {
   });
 
   // ── Status Transition (9 Statuses + Revised Q12 Permanent Closure) ────────
-  router.post('/api/native/tickets/:id/transition', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+  router.post('/api/native/tickets/:id/transition', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
     try {
       const authBranch = getAuthorizedBranch(req)!;
       const branchId = BigInt(authBranch.branchId);
@@ -319,7 +333,7 @@ export function createNativeTicketsRouter(deps: {
   });
 
   // ── Assignment, Priority, Coverage Override, Charges ──────────────────────
-  router.post('/api/native/tickets/:id/assign', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+  router.post('/api/native/tickets/:id/assign', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'ticketId');
@@ -360,7 +374,7 @@ export function createNativeTicketsRouter(deps: {
     }
   });
 
-  router.post('/api/native/tickets/:id/priority', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+  router.post('/api/native/tickets/:id/priority', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'ticketId');
@@ -387,7 +401,7 @@ export function createNativeTicketsRouter(deps: {
     }
   });
 
-  router.post('/api/native/tickets/:id/coverage-override', authenticate, requireBranchAccess('tickets:close'), async (req, res, next) => {
+  router.post('/api/native/tickets/:id/coverage-override', authenticate, requireBranchAccess('tickets:close'), checkTicket, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'ticketId');
@@ -412,7 +426,7 @@ export function createNativeTicketsRouter(deps: {
     }
   });
 
-  router.put('/api/native/tickets/:id/charges', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+  router.put('/api/native/tickets/:id/charges', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'ticketId');
@@ -436,7 +450,7 @@ export function createNativeTicketsRouter(deps: {
   });
 
   // ── Activity Timeline ─────────────────────────────────────────────────────
-  router.post('/api/native/tickets/:id/activities', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+  router.post('/api/native/tickets/:id/activities', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'ticketId');
@@ -468,12 +482,12 @@ export function createNativeTicketsRouter(deps: {
     }
   });
 
-  router.delete('/api/native/tickets/:id/activities/:activityId', authenticate, requireBranchAccess('tickets:write'), async (_req, _res, next) => {
+  router.delete('/api/native/tickets/:id/activities/:activityId', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (_req, _res, next) => {
     next(new ForbiddenError('System and audit timeline entries are immutable'));
   });
 
   // ── Feedback Recording (Enables Closure) ──────────────────────────────────
-  router.post('/api/native/tickets/:id/feedback', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+  router.post('/api/native/tickets/:id/feedback', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'ticketId');
@@ -538,7 +552,7 @@ export function createNativeTicketsRouter(deps: {
       const entityType = typeof req.query.entityType === 'string' ? req.query.entityType : undefined;
       const entityId = typeof req.query.entityId === 'string' && req.query.entityId ? parseBigIntId(req.query.entityId, 'entityId') : undefined;
       const items = await prisma.attachment.findMany({
-        where: { branchId, isDeleted: false, ...(entityType ? { entityType } : {}), ...(entityId ? { entityId } : {}) },
+        where: { branchId, isDeleted: false, ...(getAuthorizedBranch(req)?.roleCode === 'Support Agent' ? { createdBy: getActor(req).userId } : {}), ...(entityType ? { entityType } : {}), ...(entityId ? { entityId } : {}) },
         orderBy: { uploadedAtUtc: 'desc' },
       });
       res.json(serializeJson({ items }));
@@ -577,7 +591,7 @@ export function createNativeTicketsRouter(deps: {
 
       // Verify entity belongs to branch
       if (body.entityType === 'Ticket') {
-        const t = await prisma.ticket.findFirst({ where: { id: body.entityId, branchId, isDeleted: false } });
+        const t = await prisma.ticket.findFirst({ where: { id: body.entityId, branchId, isDeleted: false, ...ticketScope(req) } });
         if (!t) throw new NotFoundError('Ticket not found in branch');
         if (t.localStatus === 'Closed' || t.localStatus === 'Cancelled' || t.isClosed === 1n) {
           throw new ConflictError(`Cannot upload attachments to a ${t.localStatus ?? 'Closed'} ticket`);
@@ -666,6 +680,8 @@ export function createNativeTicketsRouter(deps: {
       const id = parseBigIntId(req.params.id, 'attachmentId');
       const att = await prisma.attachment.findFirst({ where: { id, branchId, isDeleted: false } });
       if (!att) throw new NotFoundError('Attachment not found');
+      if (getAuthorizedBranch(req)?.roleCode === 'Support Agent' && att.createdBy !== getActor(req).userId)
+        throw new ForbiddenError('Attachment access denied');
       const filePath = resolve(attachmentsDir, `branch-${branchId.toString()}`, basename(att.storedName));
       const data = await readFile(filePath);
       res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -684,6 +700,8 @@ export function createNativeTicketsRouter(deps: {
       const actor = getActor(req);
       const att = await prisma.attachment.findFirst({ where: { id, branchId, isDeleted: false } });
       if (!att) throw new NotFoundError('Attachment not found');
+      if (getAuthorizedBranch(req)?.roleCode === 'Support Agent' && att.createdBy !== getActor(req).userId)
+        throw new ForbiddenError('Attachment access denied');
       await prisma.attachment.update({
         where: { id },
         data: { isDeleted: true, updatedBy: actor.userId },

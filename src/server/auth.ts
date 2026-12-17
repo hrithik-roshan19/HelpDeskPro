@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler } from 'express';
 import type { PrismaClient } from '../generated/prisma/client.ts';
-import { UnauthorizedError } from './errors.ts';
+import { ForbiddenError, UnauthorizedError } from './errors.ts';
 
 export type BranchGrantContext = {
   branchId: string;
@@ -27,12 +27,19 @@ export type AuthContext = {
   userId: string;
   login: string;
   fullName?: string | null;
+  mustChangePassword?: boolean;
+  employeeCode?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  lastLoginAt?: string | null;
+  sessionVersion?: number;
   grants: BranchGrantContext[];
 };
 
 export type SessionTokenPayload = {
   sub: string;
   exp: number;
+  sv?: number;
 };
 
 export type AuthUserResolver = (userId: string) => Promise<AuthContext | null>;
@@ -61,10 +68,11 @@ export function hashOpaqueToken(token: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-export function signSessionToken(userId: string, secret: string, ttlSeconds = 28800): string {
+export function signSessionToken(userId: string, secret: string, ttlSeconds = 28800, sessionVersion = 1): string {
   const payload: SessionTokenPayload = {
     sub: userId,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    sv: sessionVersion,
   };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = createHmac('sha256', secret).update(body, 'utf8').digest('base64url');
@@ -126,12 +134,18 @@ export function createPrismaUserResolver(prisma: PrismaClient): AuthUserResolver
       },
     });
 
-    if (!user || user.disabled) return null;
+    if (!user || user.disabled || !user.isActive || user.isDeleted || user.accountStatus !== 'Active') return null;
 
     return {
       userId: user.id.toString(),
       login: user.login,
       fullName: user.fullName,
+      mustChangePassword: user.mustChangePassword,
+      employeeCode: user.employeeCode,
+      designation: user.designation,
+      department: user.department,
+      lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
+      sessionVersion: user.sessionVersion,
       grants: user.grants.map(g => ({
         branchId: g.branchId.toString(),
         tenantId: g.branch.tenantId.toString(),
@@ -170,6 +184,14 @@ export function createAuthenticateMiddleware(
     const auth = await resolveUser(payload.sub);
     if (!auth) {
       next(new UnauthorizedError('Account is disabled or does not exist'));
+      return;
+    }
+    if (typeof auth.sessionVersion === 'number' && (payload.sv ?? 1) !== auth.sessionVersion) {
+      next(new UnauthorizedError('Session has been revoked'));
+      return;
+    }
+    if (auth.mustChangePassword && !['/api/auth/me', '/api/auth/change-password', '/api/auth/logout', '/api/auth/revoke-my-sessions'].includes(req.path)) {
+      next(new ForbiddenError('Change your temporary password first.'));
       return;
     }
     (req as unknown as { auth: AuthContext }).auth = auth;

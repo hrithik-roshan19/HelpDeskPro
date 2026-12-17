@@ -1,5 +1,11 @@
 # HelpDesk Pro — Six-Role RBAC Verification Matrix
 
+## 2026-12-17 | PERN prototype update
+
+[Current login and landing matrix](../../reports/auth-ui/README.md): only wildcard administrators can manage users. Engineer navigation is restricted to My Jobs and Service Reports. Native support tickets are filtered by creator or assignee. Forced password change is enforced server-side. The earlier table below is historical.
+
+## Earlier verification
+
 Verified via `test:stageE`, `test:stageD`, `test:stageC`, `test:stageB`, and `test:secperf` on `helpdesk_pro_pern_test`:
 
 | Role | Native Tickets Read/Write | Ticket Closure / Reopen | Admin Users & Roles | Reports & CSV | Cross-Branch Access |

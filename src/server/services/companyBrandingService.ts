@@ -87,6 +87,7 @@ export async function getPublicBranding(prisma: PrismaClient) {
   const c = await getCompanySettings(prisma);
   const url = (kind: LogoKind, v: string) => (v ? `/api/public/branding/logo/${kind}?v=${v}` : null);
   return {
+    email: c.email,
     appName: c.appName,
     companyName: c.companyName,
     shortName: c.shortName,

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthContext } from '../auth.ts';
-import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
+import { ticketScope, getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import {
   generateLocalTicketId,
   setTicketStatusForBranch,
@@ -186,7 +186,7 @@ export function createTicketsRouter(options: {
       let existingTicket: { id: bigint; localId: string; zohoRecordId: string | null } | null = null;
       if (existingId) {
         existingTicket = await prisma.ticket.findUnique({
-          where: { branchId_localId: { branchId, localId: existingId } },
+          where: { branchId_localId: { branchId, localId: existingId }, ...ticketScope(req) },
           select: { id: true, localId: true, zohoRecordId: true },
         });
         if (existingTicket?.zohoRecordId?.trim()) {
@@ -263,6 +263,7 @@ export function createTicketsRouter(options: {
               branchId,
               localId,
               ticketNo,
+              createdBy: BigInt(auth.userId),
               createdAtUtc: now,
               createdAtUtcSource: now.toISOString(),
               localStatus: 'open',
@@ -394,7 +395,7 @@ export function createTicketsRouter(options: {
     const limit = Math.max(50, Math.min(5000, Number(req.query.limit ?? 2000) || 2000));
 
     const rows = await prisma.ticket.findMany({
-      where: { branchId },
+      where: { branchId, ...ticketScope(req) },
       orderBy: { id: 'desc' },
       take: limit,
     });
@@ -448,7 +449,7 @@ export function createTicketsRouter(options: {
     }
 
     const row = await prisma.ticket.findUnique({
-      where: { branchId_localId: { branchId, localId } },
+      where: { branchId_localId: { branchId, localId }, ...ticketScope(req) },
       include: {
         blockers: { orderBy: { id: 'desc' } },
         visits: { orderBy: { number: 'asc' } },
@@ -595,6 +596,13 @@ export function createTicketsRouter(options: {
       const branch = getAuthorizedBranch(req)!;
       const auth = getAuthContext(req)!;
       const body = (req as unknown as { validatedBody: z.infer<typeof ticketStatusBodySchema> }).validatedBody;
+      if (branch.roleCode === 'Support Agent') {
+        const own = await prisma.ticket.findFirst({ where: { branchId: BigInt(branch.branchId), localId: body.local_id, ...ticketScope(req) } });
+        if (!own || ['closed', 'cancelled', 'canceled'].includes(body.status.toLowerCase())) {
+          res.status(403).json({ success: false, error: 'Ticket action not permitted' });
+          return;
+        }
+      }
       const result = await setTicketStatusForBranch(prisma, {
         branchId: BigInt(branch.branchId),
         localId: body.local_id,
@@ -633,7 +641,7 @@ export function createTicketsRouter(options: {
 
       const deleteOne = async (localId: string) => {
         const ticket = await prisma.ticket.findUnique({
-          where: { branchId_localId: { branchId, localId } },
+          where: { branchId_localId: { branchId, localId }, ...ticketScope(req) },
           include: { attachments: true },
         });
         if (!ticket) return { success: false, error: 'Ticket not found.' };

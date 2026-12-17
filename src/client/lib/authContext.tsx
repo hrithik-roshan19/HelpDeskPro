@@ -21,7 +21,8 @@ type AuthContextValue = {
   bootError: string | null;
   retryAuth: () => void;
   reqCtx: RequestContext;
-  loginWithCredentials: (login: string, password: string) => Promise<void>;
+  loginWithCredentials: (login: string, password: string, rememberMe?: boolean) => Promise<void>;
+  updateSessionToken: (token: string) => void;
   logout: () => void;
   setBranchId: (id: string) => void;
   can: (permission: string) => boolean;
@@ -42,10 +43,10 @@ export const queryClient = new QueryClient({
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
+  const [token, setToken] = useState<string | null>(() => (sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? localStorage.getItem(TOKEN_STORAGE_KEY)));
   const [branchId, setBranchIdState] = useState<string | null>(() => localStorage.getItem(BRANCH_STORAGE_KEY));
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [booting, setBooting] = useState<boolean>(Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)));
+  const [booting, setBooting] = useState<boolean>(Boolean((sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? localStorage.getItem(TOKEN_STORAGE_KEY))));
   const [bootError, setBootError] = useState<string | null>(null);
   const [authAttempt, setAuthAttempt] = useState<number>(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -64,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(BRANCH_STORAGE_KEY);
     setToken(null);
@@ -75,9 +77,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const syncUserFromMe = useCallback(
     async (tok: string) => {
       const me = await apiFetch<
-        { success: boolean; user?: AuthUser; userId?: string; login?: string; fullName?: string | null; grants?: BranchSummary[] }
+        { success: boolean; user?: AuthUser } & Partial<AuthUser>
       >({ token: tok, branchId: null, onUnauthorized: logout }, '/api/auth/me');
       const resolved: AuthUser = me.user ?? {
+        ...me,
         userId: me.userId ?? '',
         login: me.login ?? '',
         fullName: me.fullName,
@@ -124,16 +127,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token, user, authAttempt, syncUserFromMe, logout]);
 
   const loginWithCredentials = useCallback(
-    async (login: string, password: string) => {
+    async (login: string, password: string, rememberMe = false) => {
       const data = await apiFetch<{ success: boolean; token: string; user: AuthUser }>(
         { token: null, branchId: null },
         '/api/auth/login',
         {
           method: 'POST',
-          body: JSON.stringify({ login, password }),
+          body: JSON.stringify({ login, password, rememberMe }),
         },
       );
-      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      (rememberMe ? sessionStorage : localStorage).removeItem(TOKEN_STORAGE_KEY);
+      (rememberMe ? localStorage : sessionStorage).setItem(TOKEN_STORAGE_KEY, data.token);
       const defaultBranch = data.user.grants[0]?.branchId ?? null;
       if (defaultBranch) localStorage.setItem(BRANCH_STORAGE_KEY, defaultBranch);
       setToken(data.token);
@@ -143,6 +147,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+
+  const updateSessionToken = useCallback((newToken: string) => {
+    (sessionStorage.getItem(TOKEN_STORAGE_KEY) ? sessionStorage : localStorage).setItem(TOKEN_STORAGE_KEY, newToken);
+    setToken(newToken);
+    setUser(prev => (prev ? { ...prev, mustChangePassword: false } : prev));
+  }, []);
 
   const setBranchId = useCallback((id: string) => {
     localStorage.setItem(BRANCH_STORAGE_KEY, id);
@@ -181,7 +191,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           retryAuth,
           reqCtx,
           loginWithCredentials,
-          logout,
+          updateSessionToken,
+          logout: () => {
+            if (token) void apiFetch({ token, branchId: null }, '/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
+            logout();
+          },
           setBranchId,
           can,
           notify,

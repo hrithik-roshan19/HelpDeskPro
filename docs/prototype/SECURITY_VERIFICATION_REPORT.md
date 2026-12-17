@@ -1,4 +1,10 @@
 
+
+## 2026-12-17 | PERN prototype update
+
+[Employee security review](../../reports/auth-ui/README.md): server-validated versioned bearer sessions, single-use invitation/reset links, mandatory password change, last-admin protection, branch checks and owner restrictions. The current system has no per-device session list. Both npm audits reported zero known vulnerabilities; this is not a penetration test.
+
+## Earlier verification
 ## Integration and isolation review | 16 December 2026
 
 - `.env` credentials (`ERPNEXT_*`, `LYSTLOC_API_KEY`), cookies, session tokens, and customer/employee PII are never logged, exposed in UI responses, or written to documentation. `GET /api/integrations/lystloc/employees` requires `masters:write` and strips PII (`empId` and `name` only).

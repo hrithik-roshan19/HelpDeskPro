@@ -1,12 +1,12 @@
-import React, { lazy, Suspense, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AppShell, type NavViewId, type SidebarBadges } from './components/AppShell.tsx';
+import { allowedView, AppShell, type NavViewId, type SidebarBadges } from './components/AppShell.tsx';
 import { TicketDetailModal } from './components/TicketDetailModal.tsx';
-import { Skeleton } from './components/ui/Primitives.tsx';
+import { FormLabel, Skeleton } from './components/ui/Primitives.tsx';
 import { apiFetch } from './lib/api.ts';
 import { AuthProvider, useAuth } from './lib/authContext.tsx';
 import type { TicketEntry, TodayResponse } from './lib/types.ts';
-import { LoginView } from './views/LoginView.tsx';
+import { LoginView, TokenActionView } from './views/LoginView.tsx';
 import { NewCallView } from './views/NewCallView.tsx';
 import { PublicFeedbackView } from './views/PublicFeedbackView.tsx';
 
@@ -47,11 +47,52 @@ const NativeNewTicketView = lazy(() => import('./views/NativeTicketsViews.tsx').
 
 const AdminUsersRolesView = lazy(() => import('./views/AdminReportsAuditViews.tsx').then(m => ({ default: m.AdminUsersRolesView })));
 const NativeReportsView = lazy(() => import('./views/AdminReportsAuditViews.tsx').then(m => ({ default: m.NativeReportsView })));
+const ServiceReportsView = lazy(() => import('./views/FieldServiceReportViews.tsx').then(m => ({ default: m.ServiceReportsView })));
 const AuditHistoryView = lazy(() => import('./views/AdminReportsAuditViews.tsx').then(m => ({ default: m.AuditHistoryView })));
 
+function defaultLandingForRole(roleCode?: string): NavViewId {
+  switch (roleCode) {
+    case 'Admin':
+    case 'administrator':
+      return 'today';
+    case 'Service Coordinator':
+      return 'planner';
+    case 'Support Agent':
+      return 'native-tickets';
+    case 'Engineer':
+    case 'engineer':
+      return 'my-jobs';
+    case 'Manager':
+      return 'native-dashboard';
+    case 'Director':
+      return 'reports';
+    default:
+      return 'new-call';
+  }
+}
+
 function AuthenticatedHelpDesk() {
-  const { user, booting, bootError, retryAuth, logout, branchId, reqCtx } = useAuth();
+  const { user, can, activeBranch, booting, bootError, retryAuth, logout, branchId, reqCtx, updateSessionToken, notify } = useAuth();
   const [activeView, setActiveView] = useState<NavViewId>('new-call');
+  const landingAppliedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user) {
+      setTmpCurrPwd(''); setTmpNewPwd(''); setTmpConfirmPwd(''); setTmpErr(null);
+      landingAppliedRef.current = null;
+      return;
+    }
+    const identity = [user.userId, activeBranch?.branchId, activeBranch?.roleCode].join(':');
+    if (landingAppliedRef.current !== identity) {
+      landingAppliedRef.current = identity;
+      setActiveView(defaultLandingForRole(activeBranch?.roleCode));
+    }
+  }, [user, activeBranch]);
+
+  const [tmpCurrPwd, setTmpCurrPwd] = useState('');
+  const [tmpNewPwd, setTmpNewPwd] = useState('');
+  const [tmpConfirmPwd, setTmpConfirmPwd] = useState('');
+  const [tmpErr, setTmpErr] = useState<string | null>(null);
+  const [tmpSaving, setTmpSaving] = useState(false);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [nativeTicketId, setNativeTicketId] = useState<string | null>(null);
   const [repeatParentId, setRepeatParentId] = useState<string | null>(null);
@@ -61,19 +102,19 @@ function AuthenticatedHelpDesk() {
   const todayQuery = useQuery({
     queryKey: [branchId, 'today'],
     queryFn: () => apiFetch<TodayResponse>(reqCtx, '/today.json'),
-    enabled: Boolean(user && branchId),
+    enabled: Boolean(user && !user.mustChangePassword && branchId && activeBranch?.roleCode?.toLowerCase() !== 'engineer'),
   });
 
   const amcQuery = useQuery({
     queryKey: [branchId, 'amc-all'],
     queryFn: () => apiFetch<{ amc: Array<{ status?: string }> }>(reqCtx, '/amc.json'),
-    enabled: Boolean(user && branchId),
+    enabled: Boolean(user && !user.mustChangePassword && branchId && activeBranch?.roleCode?.toLowerCase() !== 'engineer'),
   });
 
   const ticketsListQuery = useQuery({
     queryKey: [branchId, 'tickets-list'],
     queryFn: () => apiFetch<TicketEntry[]>(reqCtx, '/tickets.json'),
-    enabled: Boolean(user && branchId),
+    enabled: Boolean(user && !user.mustChangePassword && branchId && activeBranch?.roleCode?.toLowerCase() !== 'engineer'),
   });
 
   const badges = useMemo<SidebarBadges>(() => {
@@ -113,13 +154,79 @@ function AuthenticatedHelpDesk() {
   }
 
   if (!user) {
+    const path = window.location.pathname;
+    const tokenParam = new URLSearchParams(window.location.search).get('token') ?? '';
+    if (path === '/activate' && tokenParam) {
+      return <TokenActionView mode="activate" token={tokenParam} />;
+    }
+    if (path === '/reset-password' && tokenParam) {
+      return <TokenActionView mode="reset" token={tokenParam} />;
+    }
     return <LoginView />;
   }
 
+  if (user.mustChangePassword) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-tertiary)] p-4">
+        <form
+          className="hd-card w-full max-w-md p-6 space-y-3 text-xs"
+          onSubmit={async e => {
+            e.preventDefault();
+            setTmpErr(null);
+            if (tmpNewPwd !== tmpConfirmPwd) {
+              setTmpErr('Passwords do not match.');
+              return;
+            }
+            setTmpSaving(true);
+            try {
+              const res = await apiFetch<{ token: string }>(reqCtx, '/api/auth/change-password', {
+                method: 'POST',
+                body: JSON.stringify({ currentPassword: tmpCurrPwd, newPassword: tmpNewPwd, confirmPassword: tmpConfirmPwd }),
+              });
+              setTmpCurrPwd(''); setTmpNewPwd(''); setTmpConfirmPwd('');
+              updateSessionToken(res.token);
+              notify('Password updated successfully', 'ok');
+            } catch (err) {
+              setTmpErr(err instanceof Error ? err.message : 'Unable to update password.');
+            } finally {
+              setTmpSaving(false);
+            }
+          }}
+        >
+          <h1 className="text-base font-bold text-[#0f6e56]">Change Temporary Password</h1>
+          <p className="text-[var(--text-secondary)]">For security, set a new personal password before accessing the workspace.</p>
+          <div>
+            <FormLabel htmlFor="tmp-curr" required>Current Temporary Password</FormLabel>
+            <input id="tmp-curr" autoComplete="current-password" type="password" required className="hd-input" value={tmpCurrPwd} onChange={e => setTmpCurrPwd(e.target.value)} />
+          </div>
+          <div>
+            <FormLabel htmlFor="tmp-new" required>New Password (min 8 chars, letter + number)</FormLabel>
+            <input id="tmp-new" autoComplete="new-password" type="password" required minLength={8} className="hd-input" value={tmpNewPwd} onChange={e => setTmpNewPwd(e.target.value)} />
+          </div>
+          <div>
+            <FormLabel htmlFor="tmp-conf" required>Confirm New Password</FormLabel>
+            <input id="tmp-conf" autoComplete="new-password" type="password" required minLength={8} className="hd-input" value={tmpConfirmPwd} onChange={e => setTmpConfirmPwd(e.target.value)} />
+          </div>
+          {tmpErr && <div role="alert" className="rounded bg-red-50 border border-red-300 p-2 text-red-700">{tmpErr}</div>}
+          <div className="flex gap-2">
+            <button type="submit" disabled={tmpSaving} className="hd-btn hd-btn-primary flex-1 justify-center">
+              {tmpSaving ? 'Updating...' : 'Update Password'}
+            </button>
+            <button type="button" className="hd-btn" onClick={logout}>Sign Out</button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  if (!activeBranch) return <button className="hd-btn" onClick={logout}>No branch access. Sign out</button>;
+  if (!allowedView(activeView, activeBranch.roleCode, can)) return <button className="hd-btn" onClick={logout}>Access unavailable. Sign out</button>;
   return (
     <AppShell
+      key={branchId}
       activeView={activeView}
       onSelectView={(view, ticketId) => {
+        if (!allowedView(view, activeBranch?.roleCode, can)) return;
         if (ticketId) setNativeTicketId(ticketId);
         setActiveView(view);
       }}
@@ -152,6 +259,7 @@ function AuthenticatedHelpDesk() {
         )}
         {activeView === 'rate-card' && <Phase2CallsViews initialTab="rate-card" />}
         {activeView === 'my-jobs' && <Phase2CallsViews initialTab="my-jobs" />}
+        {activeView === 'service-reports' && <ServiceReportsView />}
         {activeView === 'blockers' && <VisitsBlockersView onSelectTicket={id => setSelectedTicketId(id)} />}
         {activeView === 'amc' && <AmcView />}
         {activeView === 'feedback' && <FeedbackView onSelectTicket={id => setSelectedTicketId(id)} />}

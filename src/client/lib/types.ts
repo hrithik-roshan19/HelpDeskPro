@@ -12,6 +12,11 @@ export type AuthUser = {
   userId: string;
   login: string;
   fullName?: string | null;
+  mustChangePassword?: boolean;
+  employeeCode?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  lastLoginAt?: string | null;
   grants: BranchSummary[];
 };
 

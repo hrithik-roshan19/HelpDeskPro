@@ -1,5 +1,11 @@
 # HelpDesk Pro — Backend & Database Verification Report
 
+## 2026-12-17 | PERN prototype update
+
+[Authentication API and migration notes](../../reports/auth-ui/README.md) and [field service lifecycle](../../reports/fsr/README.md) supersede the earlier schema counts. The isolated PostgreSQL test checks 89 application tables. No production database or live integration was used.
+
+## Earlier verification
+
 **Date**: 2026-12-10  
 **PostgreSQL**: `18.6` (`UTF8` server & client encoding) | **Prisma**: `7.10.1` (`8` applied migrations, `62` PostgreSQL tables)
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getDevicePosition, OsmPinPicker } from '../components/maps/OsmMap.tsx';
 import { CustomerCommsPanel } from '../components/CustomerCommsPanel.tsx';
 import { RecordSidebar } from '../components/RecordSidebar.tsx';
+import { EntityServiceHistoryPanel } from './FieldServiceReportViews.tsx';
 import { apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { Field, FormLabel, formatInr } from '../components/ui/Primitives.tsx';
@@ -49,7 +50,7 @@ export function CustomersView() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<'contacts' | 'sites' | 'assets' | 'amc' | 'tickets' | 'comms'>('contacts');
+  const [detailTab, setDetailTab] = useState<'contacts' | 'sites' | 'assets' | 'amc' | 'tickets' | 'comms' | 'history'>('contacts');
 
   const listQuery = useQuery({
     queryKey: [branchId, 'stageb-customers', search, statusFilter],
@@ -173,6 +174,7 @@ export function CustomersView() {
               ['amc', `AMC Contracts (${detail.contracts.length})`],
               ['tickets', `Tickets (${detail.tickets.length})`],
               ['comms', 'Communications & Email'],
+              ['history', 'Service History'],
             ] as const).map(([key, label]) => (
               <button
                 key={key}
@@ -184,7 +186,11 @@ export function CustomersView() {
               </button>
             ))}
           </div>
-          {detailTab === 'comms' ? (
+          {detailTab === 'history' ? (
+            <div className="mt-3">
+              <EntityServiceHistoryPanel kind="customer" entityId={detail.id} />
+            </div>
+          ) : detailTab === 'comms' ? (
             <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_320px]">
               <CustomerCommsPanel
                 customerId={detail.id}

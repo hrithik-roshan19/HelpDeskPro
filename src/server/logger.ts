@@ -1,5 +1,5 @@
 const REDACTED_KEYS = new Set([
-  'password',
+  'password', 'newpassword', 'currentpassword', 'confirmpassword', 'inviteurl', 'reseturl', 'rawtoken', 'signaturedataurl',
   'passwordhash',
   'token',
   'tokenhash',

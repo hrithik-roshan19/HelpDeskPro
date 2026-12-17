@@ -107,6 +107,8 @@ test(
     await page.fill('#login-username', 'admin.e2e@example.com');
     await page.fill('#login-password', 'Pass#E2E123');
     await page.click('button[type="submit"]');
+    await page.waitForSelector('text=Home Command Centre');
+    await page.click('[data-nav="new-call"]');
     await page.waitForSelector('h1:has-text("Create Call")');
 
     await Promise.all([

@@ -25,6 +25,12 @@ export function resolveRequestedBranchId(req: Request): string {
   return branchId;
 }
 
+export function ticketScope(req: Request): Pick<Prisma.TicketWhereInput, 'AND'> {
+  if (getAuthorizedBranch(req)?.roleCode !== 'Support Agent') return {};
+  const userId = BigInt(getAuthContext(req)!.userId);
+  return { AND: [{ OR: [{ createdBy: userId }, { assignedAgentId: userId }] }] };
+}
+
 export function getAuthorizedBranch(req: Request): BranchGrantContext | undefined {
   return (req as unknown as { authorizedBranch?: BranchGrantContext }).authorizedBranch;
 }
@@ -48,6 +54,14 @@ export function requireBranchAccess(requiredPermission?: string): RequestHandler
       return;
     }
 
+    const role = matchingGrants[0]!.roleCode.toLowerCase();
+    const path = req.path.toLowerCase().replace(/\/$/, '');
+    if (role === 'engineer' && !/^\/api\/(?:travel\/claims\/\d+\/adjust|my-jobs(?:\/performance)?|app-notifications(?:\/read)?|options|service-reports(?:\/.*)?|service-history\/.*|calls\/\d+(?:\/job-action)?|maps\/(?:my-locations|sites\/\d+\/device-location|calls\/\d+\/(?:on-the-way|reached)))$/.test(path)) {
+      return next(new ForbiddenError('Assigned field work only.'));
+    }
+    if (role === 'director' && !['GET', 'HEAD'].includes(req.method) && !/^\/api\/(?:app-notifications|notifications\/\d+)\/read$/.test(path)) {
+      return next(new ForbiddenError('Read-only access.'));
+    }
     if (requiredPermission) {
       const permitted = matchingGrants.find(g =>
         g.permissions.includes(requiredPermission) || g.permissions.includes('*'),

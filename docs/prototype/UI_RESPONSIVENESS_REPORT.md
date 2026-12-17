@@ -1,5 +1,11 @@
 # HelpDesk Pro — UI & Responsive Verification Report
 
+## 2026-12-17 | PERN prototype update
+
+See the [employee access screenshots](../../reports/auth-ui/README.md) and [FSR list and modal](../../reports/fsr/README.md) for the new screens.
+
+## Earlier verification
+
 **Date**: 2026-12-16  
 **Suites**: `test:uiLayout`, `test:uiShell`, `test:stageD`, `test:stageE`, `test:stageE1`, `test:maps`, `test:finalQa`
 

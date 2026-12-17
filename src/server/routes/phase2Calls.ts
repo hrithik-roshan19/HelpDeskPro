@@ -137,8 +137,11 @@ export function createPhase2CallsRouter(deps: {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const id = parseBigIntId(req.params.id, 'callId');
+      const isEngineer = getAuthorizedBranch(req)!.roleCode.toLowerCase() === 'engineer';
+      const userId = getActor(req).userId;
+      const assigned = isEngineer && userId ? await prisma.engineer.findFirst({ where: { branchId, userId, isDeleted: false } }) : null;
       const call = await prisma.serviceCall.findFirst({
-        where: { id, branchId, isDeleted: false },
+        where: { id, branchId, isDeleted: false, ...(isEngineer ? { engineers: { some: { engineerId: assigned?.id ?? -1n } } } : {}) },
         include: {
           engineers: true,
           chargeLines: { orderBy: { sortOrder: 'asc' } },

@@ -15,6 +15,7 @@ model Tenant {
 }
 
 model Branch {
+  authTokens UserAuthToken[]
   id                        BigInt                  @id @default(autoincrement())
   tenantId                  BigInt
   tenant                    Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -806,6 +807,7 @@ model DiagnosticResponse {
 }
 
 model User {
+  authTokens UserAuthToken[]
   id                  BigInt        @id @default(autoincrement())
   login               String        @unique @db.VarChar(191)
   passwordHash        String        @db.VarChar(255)
@@ -817,6 +819,14 @@ model User {
   roleProfileId       BigInt?       @map("role_profile_id")
   roleProfile         RoleProfile?  @relation(fields: [roleProfileId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   isActive            Boolean       @default(true) @map("is_active")
+  employeeCode        String?       @map("employee_code") @db.VarChar(64)
+  erpnextEmployeeId   String?       @map("erpnext_employee_id") @db.VarChar(191)
+  designation         String?       @db.VarChar(128)
+  department          String?       @db.VarChar(128)
+  accountStatus       String        @default("Active") @map("account_status") @db.VarChar(32)
+  lastLoginAt         DateTime?     @map("last_login_at") @db.Timestamptz(3)
+  mustChangePassword  Boolean       @default(false) @map("must_change_password")
+  sessionVersion      Int           @default(1) @map("session_version")
   emailSignature      String        @default("") @map("email_signature") @db.Text
   createdBy           BigInt?       @map("created_by")
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1416,14 +1426,18 @@ model ServiceCall {
 }
 
 model CallEngineer {
-  assignedAt       DateTime?   @default(now()) @map("assigned_at") @db.Timestamptz(3)
-  callId           BigInt      @map("call_id")
-  engineerId       BigInt      @map("engineer_id")
-  isLead           Boolean     @default(false) @map("is_lead")
-  onTheWayAt       DateTime?   @map("on_the_way_at") @db.Timestamptz(3)
-  reachedAt        DateTime?   @map("reached_at") @db.Timestamptz(3)
-  reachedDistanceM Int?        @map("reached_distance_m")
-  call             ServiceCall @relation(fields: [callId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  assignedAt          DateTime?   @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  acceptedAt          DateTime?   @map("accepted_at") @db.Timestamptz(3)
+  callId              BigInt      @map("call_id")
+  engineerId          BigInt      @map("engineer_id")
+  isLead              Boolean     @default(false) @map("is_lead")
+  onTheWayAt          DateTime?   @map("on_the_way_at") @db.Timestamptz(3)
+  reachedAt           DateTime?   @map("reached_at") @db.Timestamptz(3)
+  workStartedAt       DateTime?   @map("work_started_at") @db.Timestamptz(3)
+  leftSiteAt          DateTime?   @map("left_site_at") @db.Timestamptz(3)
+  reachedDistanceM    Int?        @map("reached_distance_m")
+  manualArrivalReason String      @default("") @map("manual_arrival_reason") @db.Text
+  call                ServiceCall @relation(fields: [callId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([callId, engineerId])
 }
@@ -1857,4 +1871,210 @@ model LystlocCustomerContact {
   cardImage         String          @default("") @map("card_image") @db.VarChar(500)
 
   @@index([branchId, lystlocCustomerId])
+}
+
+model ServiceReport {
+  id                     BigInt                        @id @default(autoincrement())
+  branchId               BigInt                        @map("branch_id")
+  reportNo               String                        @map("report_no") @db.VarChar(32)
+  ticketId               BigInt?                       @map("ticket_id")
+  callId                 BigInt                        @map("call_id")
+  visitDayId             BigInt?                       @map("visit_day_id")
+  visitDate              DateTime                      @map("visit_date") @db.Date
+  isConsolidated         Boolean                       @default(false) @map("is_consolidated")
+  customerId             BigInt                        @map("customer_id")
+  siteId                 BigInt                        @map("site_id")
+  primaryEngineerId      BigInt?                       @map("primary_engineer_id")
+  completedById          BigInt?                       @map("completed_by_id")
+  status                 String                        @default("Draft") @db.VarChar(32)
+  resolutionStatus       String                        @default("Resolved") @map("resolution_status") @db.VarChar(40)
+  currentRevision        Int                           @default(1) @map("current_revision")
+  acceptedAt             DateTime?                     @map("accepted_at") @db.Timestamptz(3)
+  travelStartedAt        DateTime?                     @map("travel_started_at") @db.Timestamptz(3)
+  arrivedAt              DateTime?                     @map("arrived_at") @db.Timestamptz(3)
+  workStartedAt          DateTime?                     @map("work_started_at") @db.Timestamptz(3)
+  workCompletedAt        DateTime?                     @map("work_completed_at") @db.Timestamptz(3)
+  departedAt             DateTime?                     @map("departed_at") @db.Timestamptz(3)
+  submittedAt            DateTime?                     @map("submitted_at") @db.Timestamptz(3)
+  reviewedAt             DateTime?                     @map("reviewed_at") @db.Timestamptz(3)
+  approvedAt             DateTime?                     @map("approved_at") @db.Timestamptz(3)
+  travelDurationMin      Int?                          @map("travel_duration_min")
+  serviceDurationMin     Int?                          @map("service_duration_min")
+  customerSnapshot       Json?                         @map("customer_snapshot")
+  siteSnapshot           Json?                         @map("site_snapshot")
+  assetSnapshots         Json?                         @map("asset_snapshots")
+  reportedProblem        String                        @default("") @map("reported_problem") @db.Text
+  actualIssue            String                        @default("") @map("actual_issue") @db.Text
+  inspectionFindings     String                        @default("") @map("inspection_findings") @db.Text
+  rootCause              String                        @default("") @map("root_cause") @db.Text
+  diagnosticObservations String                        @default("") @map("diagnostic_observations") @db.Text
+  conditionBefore        String                        @default("") @map("condition_before") @db.Text
+  technicalReadings      String                        @default("") @map("technical_readings") @db.Text
+  workPerformed          String                        @default("") @map("work_performed") @db.Text
+  repairDetails          String                        @default("") @map("repair_details") @db.Text
+  maintenanceActivities  String                        @default("") @map("maintenance_activities") @db.Text
+  configurationChanges   String                        @default("") @map("configuration_changes") @db.Text
+  replacedComponents     String                        @default("") @map("replaced_components") @db.Text
+  testingPerformed       String                        @default("") @map("testing_performed") @db.Text
+  conditionAfter         String                        @default("") @map("condition_after") @db.Text
+  finalResolutionNotes   String                        @default("") @map("final_resolution_notes") @db.Text
+  recommendations        String                        @default("") @db.Text
+  engineerAckAt          DateTime?                     @map("engineer_ack_at") @db.Timestamptz(3)
+  engineerAckById        BigInt?                       @map("engineer_ack_by_id")
+  engineerAckName        String                        @default("") @map("engineer_ack_name") @db.VarChar(160)
+  engineerSigData        String?                       @map("engineer_sig_data") @db.Text
+  reviewedById           BigInt?                       @map("reviewed_by_id")
+  reviewNotes            String                        @default("") @map("review_notes") @db.Text
+  correctionReason       String                        @default("") @map("correction_reason") @db.Text
+  approvedById           BigInt?                       @map("approved_by_id")
+  pdfStoredName          String?                       @map("pdf_stored_name") @db.Text
+  pdfGeneratedAt         DateTime?                     @map("pdf_generated_at") @db.Timestamptz(3)
+  pdfRevision            Int?                          @map("pdf_revision")
+  createdBy              BigInt?                       @map("created_by")
+  updatedBy              BigInt?                       @map("updated_by")
+  createdAt              DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime                      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  isDeleted              Boolean                       @default(false) @map("is_deleted")
+  revisions              ServiceReportRevision[]
+  tasks                  ServiceReportTask[]
+  parts                  ServiceReportPart[]
+  evidences              ServiceReportEvidence[]
+  acknowledgements       ServiceReportAcknowledgement[]
+
+  @@unique([branchId, reportNo])
+  @@index([branchId, callId, visitDate])
+  @@index([branchId, customerId, visitDate])
+  @@index([branchId, status, visitDate])
+  @@index([branchId, ticketId])
+  @@map("service_reports")
+}
+
+model ServiceReportRevision {
+  id            BigInt        @id @default(autoincrement())
+  branchId      BigInt        @map("branch_id")
+  reportId      BigInt        @map("report_id")
+  revisionNo    Int           @map("revision_no")
+  status        String        @db.VarChar(32)
+  snapshotJson  Json          @map("snapshot_json")
+  changeSummary String        @default("") @map("change_summary") @db.Text
+  changedBy     BigInt?       @map("changed_by")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  report        ServiceReport @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([reportId, revisionNo])
+  @@index([branchId, reportId])
+  @@map("service_report_revisions")
+}
+
+model ServiceReportTask {
+  id              BigInt        @id @default(autoincrement())
+  branchId        BigInt        @map("branch_id")
+  reportId        BigInt        @map("report_id")
+  ticketTaskId    BigInt?       @map("ticket_task_id")
+  title           String        @db.VarChar(200)
+  instructions    String        @default("") @db.Text
+  assetId         BigInt?       @map("asset_id")
+  status          String        @default("Pending") @db.VarChar(24)
+  remarks         String        @default("") @db.Text
+  completedById   BigInt?       @map("completed_by_id")
+  completedByName String        @default("") @map("completed_by_name") @db.VarChar(160)
+  completedAt     DateTime?     @map("completed_at") @db.Timestamptz(3)
+  isMandatory     Boolean       @default(false) @map("is_mandatory")
+  sortOrder       Int           @default(0) @map("sort_order")
+  report          ServiceReport @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([branchId, reportId])
+  @@map("service_report_tasks")
+}
+
+model ServiceReportPart {
+  id                  BigInt        @id @default(autoincrement())
+  branchId            BigInt        @map("branch_id")
+  reportId            BigInt        @map("report_id")
+  itemId              BigInt?       @map("item_id")
+  itemCode            String        @default("") @map("item_code") @db.VarChar(120)
+  itemName            String        @map("item_name") @db.VarChar(200)
+  description         String        @default("") @db.Text
+  qty                 Decimal       @default(1) @db.Decimal(10, 2)
+  unit                String        @default("Nos") @db.VarChar(32)
+  serialNumber        String        @default("") @map("serial_number") @db.VarChar(120)
+  oldComponentDetails String        @default("") @map("old_component_details") @db.Text
+  replacementDetails  String        @default("") @map("replacement_details") @db.Text
+  coverageType        String        @default("Chargeable") @map("coverage_type") @db.VarChar(24)
+  isEstimated         Boolean       @default(false) @map("is_estimated")
+  unitRate            Decimal?      @map("unit_rate") @db.Decimal(12, 2)
+  remarks             String        @default("") @db.Text
+  recordedById        BigInt?       @map("recorded_by_id")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  report              ServiceReport @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([branchId, reportId])
+  @@map("service_report_parts")
+}
+
+model ServiceReportEvidence {
+  id             BigInt        @id @default(autoincrement())
+  branchId       BigInt        @map("branch_id")
+  reportId       BigInt        @map("report_id")
+  attachmentId   BigInt?       @map("attachment_id")
+  storedName     String        @map("stored_name") @db.Text
+  originalName   String        @map("original_name") @db.Text
+  mimeType       String        @map("mime_type") @db.VarChar(120)
+  sizeBytes      BigInt        @map("size_bytes")
+  sha256         Bytes?        @db.ByteA
+  category       String        @default("before") @db.VarChar(24)
+  caption        String        @default("") @db.VarChar(250)
+  visitDate      DateTime      @map("visit_date") @db.Date
+  uploadedById   BigInt?       @map("uploaded_by_id")
+  uploadedByName String        @default("") @map("uploaded_by_name") @db.VarChar(160)
+  uploadedAt     DateTime      @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  isDeleted      Boolean       @default(false) @map("is_deleted")
+  report         ServiceReport @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([branchId, reportId, category])
+  @@map("service_report_evidences")
+}
+
+model ServiceReportAcknowledgement {
+  id                   BigInt        @id @default(autoincrement())
+  branchId             BigInt        @map("branch_id")
+  reportId             BigInt        @map("report_id")
+  revisionNo           Int           @map("revision_no")
+  outcome              String        @db.VarChar(32)
+  repName              String        @default("") @map("rep_name") @db.VarChar(160)
+  repDesignation       String        @default("") @map("rep_designation") @db.VarChar(120)
+  customerRemarks      String        @default("") @map("customer_remarks") @db.Text
+  acknowledgementText  String        @default("") @map("acknowledgement_text") @db.Text
+  acknowledgedCheckbox Boolean       @default(false) @map("acknowledged_checkbox")
+  signatureDataUrl     String?       @map("signature_data_url") @db.Text
+  signatureSha256      String?       @map("signature_sha256") @db.VarChar(64)
+  exceptionReason      String        @default("") @map("exception_reason") @db.Text
+  capturedAt           DateTime      @default(now()) @map("captured_at") @db.Timestamptz(3)
+  capturedById         BigInt?       @map("captured_by_id")
+  isInvalidated        Boolean       @default(false) @map("is_invalidated")
+  invalidatedAt        DateTime?     @map("invalidated_at") @db.Timestamptz(3)
+  invalidationReason   String        @default("") @map("invalidation_reason") @db.Text
+  report               ServiceReport @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([branchId, reportId, revisionNo])
+  @@map("service_report_acknowledgements")
+}
+
+model UserAuthToken {
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  id        BigInt    @id @default(autoincrement())
+  branchId  BigInt    @map("branch_id")
+  userId    BigInt    @map("user_id")
+  kind      String    @db.VarChar(32)
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdBy BigInt?   @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId, kind])
+  @@index([branchId, kind])
+  @@map("user_auth_tokens")
 }

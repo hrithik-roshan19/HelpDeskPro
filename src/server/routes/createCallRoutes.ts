@@ -1,7 +1,7 @@
 import express, { type RequestHandler } from 'express';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
-import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
+import { ticketScope, getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { evaluateTicketCoverage } from '../services/coverageService.ts';
 import { getOptionsSnapshot } from '../services/selectOptionsService.ts';
@@ -444,7 +444,7 @@ export function createCreateCallRouter(deps: {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const ticket = await prisma.ticket.findFirst({
-        where: { branchId, localId: req.params.localId, isDeleted: false, localStatus: { in: ['draft', 'Draft'] } },
+        where: { branchId, ...ticketScope(req), localId: req.params.localId, isDeleted: false, localStatus: { in: ['draft', 'Draft'] } },
         include: {
           lineItems: { orderBy: { sortOrder: 'asc' } },
           serviceTasks: { orderBy: { sortOrder: 'asc' } },
@@ -642,7 +642,7 @@ export function createCreateCallRouter(deps: {
           await tx.$queryRaw`SELECT id FROM "Ticket" WHERE "branchId" = ${branchId} AND "localId" = ${body.draftLocalId} FOR UPDATE`;
         }
         const existingDraft = body.draftLocalId
-          ? await tx.ticket.findFirst({ where: { branchId, localId: body.draftLocalId, isDeleted: false } })
+          ? await tx.ticket.findFirst({ where: { branchId, ...ticketScope(req), localId: body.draftLocalId, isDeleted: false } })
           : null;
 
         if (body.draftLocalId && !existingDraft) throw new NotFoundError('Draft not found');
