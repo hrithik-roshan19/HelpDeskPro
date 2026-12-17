@@ -10,6 +10,9 @@ import {
 } from '../integrations/lystlocClient.ts';
 import { getLystlocRetentionDays, ingestLiveLystlocVisits, purgeExpiredLocations } from '../services/mapsTrackingService.ts';
 import {
+  bulkConfirmLystlocMappings,
+  classifyLystlocStaff,
+  createAndLinkEngineerFromLystloc,
   getAttendanceBoard,
   getLystlocCustomerContacts,
   getLystlocMappingHistory,
@@ -303,6 +306,68 @@ export function createMastersRouter(deps: {
         branchId,
         String(req.params.empId),
         parsed.engineerId,
+        getActor(req).actorRef,
+      );
+      res.json(serializeJson(out));
+    } catch (err) { next(err); }
+  });
+
+  router.post('/api/lystloc/staff/:empId/create-engineer', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const parsed = z.object({
+        displayName: z.string().trim().min(1).max(160),
+        erpnextEmployeeId: z.string().trim().max(191).nullable().optional(),
+        email: z.string().trim().email().max(191).nullable().optional(),
+        phone: z.string().trim().max(64).nullable().optional(),
+        designation: z.string().trim().max(128).nullable().optional(),
+        baseZone: z.string().trim().max(64).nullable().optional(),
+        createInvite: z.boolean().optional(),
+        loginEmail: z.string().trim().email().max(191).nullable().optional(),
+      }).parse(req.body ?? {});
+      const out = await createAndLinkEngineerFromLystloc(
+        prisma,
+        branchId,
+        String(req.params.empId),
+        parsed,
+        actor.userId,
+        actor.actorRef,
+      );
+      res.status(201).json(serializeJson(out));
+    } catch (err) { next(err); }
+  });
+
+  router.put('/api/lystloc/staff/:empId/classify', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const parsed = z.object({
+        classification: z.enum(['unclassified', 'field_engineer', 'not_field_engineer']),
+      }).parse(req.body ?? {});
+      const out = await classifyLystlocStaff(
+        prisma,
+        branchId,
+        String(req.params.empId),
+        parsed.classification,
+        getActor(req).actorRef,
+      );
+      res.json(serializeJson(out));
+    } catch (err) { next(err); }
+  });
+
+  router.post('/api/lystloc/staff/bulk-link', authenticate, requireBranchAccess('masters:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const parsed = z.object({
+        mappings: z.array(z.object({
+          empId: z.string().trim().min(1).max(140),
+          engineerId: z.coerce.bigint().positive(),
+        })).min(1).max(50),
+      }).parse(req.body ?? {});
+      const out = await bulkConfirmLystlocMappings(
+        prisma,
+        branchId,
+        parsed.mappings,
         getActor(req).actorRef,
       );
       res.json(serializeJson(out));

@@ -1,4 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.ts';
+import { hashPassword } from '../auth.ts';
+import { generateAuthTokenPair, linkExpiry } from '../routes/authRoutes.ts';
 import {
   isLystlocLiveAuthorized,
   isLystlocLiveGpsEnabled,
@@ -523,12 +526,17 @@ export async function syncLystlocLiveTracking(
   return { ok: true, employees: list.length, moved, unknownEmployeeIds: unknown, perEmployee, blockedReason };
 }
 
+function normalizePhone10(v?: string | null): string {
+  const digits = (v ?? '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : '';
+}
+
 export async function getLystlocStaffDirectory(
   prisma: PrismaClient,
   branchId: bigint,
   liveEmployees?: Array<{ empId: string; name: string }>,
 ) {
-  const [liveRows, attRows, engs] = await Promise.all([
+  const [liveRows, attRows, engs, branch, allBranchEngsWithLystloc] = await Promise.all([
     prisma.lystlocEmployee.findMany({ where: { branchId }, orderBy: { name: 'asc' } }),
     prisma.lystlocAttendance.findMany({
       where: { branchId },
@@ -537,51 +545,430 @@ export async function getLystlocStaffDirectory(
       select: { empId: true, empName: true },
     }),
     prisma.engineer.findMany({
-      where: { branchId, isDeleted: false, status: { not: 'Left' } },
+      where: { branchId, isDeleted: false },
       orderBy: { displayName: 'asc' },
-      select: { id: true, displayName: true, lystlocId: true, erpnextEmployeeId: true, status: true },
+      select: {
+        id: true,
+        displayName: true,
+        lystlocId: true,
+        erpnextEmployeeId: true,
+        status: true,
+        designation: true,
+        email: true,
+        phone: true,
+        userId: true,
+        baseZone: true,
+      },
+    }),
+    prisma.branch.findUnique({ where: { id: branchId }, select: { id: true, code: true } }),
+    prisma.engineer.findMany({
+      where: { branchId: { not: branchId }, isDeleted: false, lystlocId: { not: null } },
+      select: { id: true, branchId: true, displayName: true, lystlocId: true },
     }),
   ]);
 
-  const staffMap = new Map<string, { empId: string; name: string; lastSeenAt: Date | null; address: string }>();
-  for (const a of attRows) staffMap.set(a.empId, { empId: a.empId, name: a.empName, lastSeenAt: null, address: '' });
+  const userIds = engs.map(e => e.userId).filter((id): id is bigint => id !== null);
+  const engIds = engs.map(e => e.id);
+  const [users, assignGroups, reportGroups, attGroups] = await Promise.all([
+    userIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: userIds }, isDeleted: false },
+          select: { id: true, login: true, accountStatus: true, employeeCode: true, isActive: true },
+        })
+      : [],
+    engIds.length
+      ? prisma.callEngineer.groupBy({ by: ['engineerId'], where: { engineerId: { in: engIds } }, _count: { _all: true } })
+      : [],
+    engIds.length
+      ? prisma.serviceReport.groupBy({
+          by: ['primaryEngineerId'],
+          where: { branchId, isDeleted: false, primaryEngineerId: { in: engIds } },
+          _count: { _all: true },
+        })
+      : [],
+    engIds.length
+      ? prisma.lystlocAttendance.groupBy({
+          by: ['engineerId'],
+          where: { branchId, engineerId: { in: engIds } },
+          _count: { _all: true },
+        })
+      : [],
+  ]);
+
+  const userMap = new Map(users.map(u => [u.id.toString(), u]));
+  const assignMap = new Map(assignGroups.map(g => [g.engineerId.toString(), g._count._all]));
+  const reportMap = new Map(
+    reportGroups.filter(g => g.primaryEngineerId !== null).map(g => [g.primaryEngineerId!.toString(), g._count._all]),
+  );
+  const attCountMap = new Map(
+    attGroups.filter(g => g.engineerId !== null).map(g => [g.engineerId!.toString(), g._count._all]),
+  );
+
+  const staffMap = new Map<string, {
+    empId: string;
+    name: string;
+    lastSeenAt: Date | null;
+    address: string;
+    classification: string;
+    email: string;
+    mobile: string;
+    erpnextEmployeeId: string;
+  }>();
+
+  for (const a of attRows) {
+    staffMap.set(a.empId, {
+      empId: a.empId,
+      name: a.empName,
+      lastSeenAt: null,
+      address: '',
+      classification: 'unclassified',
+      email: '',
+      mobile: '',
+      erpnextEmployeeId: '',
+    });
+  }
   for (const l of liveRows) {
     staffMap.set(l.empId, {
       empId: l.empId,
       name: l.name || staffMap.get(l.empId)?.name || '',
       lastSeenAt: l.lastSeenAt,
       address: l.shortAddress,
+      classification: l.classification || 'unclassified',
+      email: l.email || '',
+      mobile: l.mobile || '',
+      erpnextEmployeeId: l.erpnextEmployeeId || '',
     });
   }
   for (const dir of liveEmployees ?? []) {
     if (!staffMap.has(dir.empId)) {
-      staffMap.set(dir.empId, { empId: dir.empId, name: dir.name, lastSeenAt: null, address: '' });
+      staffMap.set(dir.empId, {
+        empId: dir.empId,
+        name: dir.name,
+        lastSeenAt: null,
+        address: '',
+        classification: 'unclassified',
+        email: '',
+        mobile: '',
+        erpnextEmployeeId: '',
+      });
     }
   }
 
+  const activeEngs = engs.filter(e => e.status !== 'Left');
+  const crossBranchByLystloc = new Map(
+    allBranchEngsWithLystloc
+      .filter(e => e.lystlocId)
+      .map(e => [e.lystlocId!.toLowerCase(), e]),
+  );
+
   const staff = [...staffMap.values()].map((s) => {
-    const linked =
-      engs.find((e) => (e.lystlocId ?? '').toLowerCase() === s.empId.toLowerCase())
-      ?? engs.find((e) => (e.erpnextEmployeeId ?? '').toLowerCase() === s.empId.toLowerCase())
-      ?? null;
+    const matchingHolders = activeEngs.filter(
+      e => (e.lystlocId ?? '').toLowerCase() === s.empId.toLowerCase(),
+    );
+    const linked = matchingHolders[0] ?? null;
+
+    const crossHolder = crossBranchByLystloc.get(s.empId.toLowerCase());
+    let conflictReason = '';
+    if (matchingHolders.length > 1) {
+      conflictReason = `Multiple local engineers (${matchingHolders.map(m => `#${m.id}`).join(', ')}) hold Lystloc ID ${s.empId}.`;
+    } else if (crossHolder) {
+      conflictReason = `Lystloc ID ${s.empId} is also mapped to ${crossHolder.displayName} in branch #${crossHolder.branchId}.`;
+    }
+
+    let suggestion: { engineerId: string; engineerName: string; reason: string } | null = null;
+    if (!linked && s.classification !== 'not_field_engineer') {
+      const candidates = activeEngs.filter(e => e.status === 'Active' && !e.lystlocId);
+      const byErp = s.erpnextEmployeeId
+        ? candidates.find(e => (e.erpnextEmployeeId ?? '').toLowerCase() === s.erpnextEmployeeId.toLowerCase())
+        : undefined;
+      const byEmail = !byErp && s.email
+        ? candidates.find(e => (e.email ?? '').toLowerCase() === s.email.toLowerCase() || (e.userId && userMap.get(e.userId.toString())?.login.toLowerCase() === s.email.toLowerCase()))
+        : undefined;
+      const normMob = normalizePhone10(s.mobile);
+      const byMobile = !byErp && !byEmail && normMob
+        ? candidates.find(e => normalizePhone10(e.phone) === normMob)
+        : undefined;
+
+      if (byErp) {
+        suggestion = { engineerId: byErp.id.toString(), engineerName: byErp.displayName, reason: `Matched ERPNext Employee ID (${s.erpnextEmployeeId})` };
+      } else if (byEmail) {
+        suggestion = { engineerId: byEmail.id.toString(), engineerName: byEmail.displayName, reason: `Matched verified email (${s.email})` };
+      } else if (byMobile) {
+        suggestion = { engineerId: byMobile.id.toString(), engineerName: byMobile.displayName, reason: `Matched normalized mobile (${normMob})` };
+      }
+    }
+
+    const linkedUser = linked?.userId ? userMap.get(linked.userId.toString()) ?? null : null;
+    const mappingStatus: 'mapped' | 'unmapped' | 'conflict' | 'not_field_engineer' = conflictReason
+      ? 'conflict'
+      : s.classification === 'not_field_engineer'
+        ? 'not_field_engineer'
+        : linked
+          ? 'mapped'
+          : 'unmapped';
+
     return {
       ...s,
+      branchCode: branch?.code ?? '',
       engineerId: linked?.id ?? null,
       engineerName: linked?.displayName ?? null,
+      engineerUserId: linked?.userId ?? null,
+      userLogin: linkedUser?.login ?? null,
+      accountStatus: linkedUser ? linkedUser.accountStatus : 'No Account',
+      mappingStatus,
+      conflictReason: conflictReason || null,
+      suggestion,
     };
   });
 
-  return {
-    staff,
-    engineers: engs.map((e) => ({
+  // Duplicate / Ambiguous Engineer Name Review (read-only)
+  const byName = new Map<string, typeof engs>();
+  for (const e of engs) {
+    const k = e.displayName.trim().toLowerCase();
+    const list = byName.get(k) ?? [];
+    list.push(e);
+    byName.set(k, list);
+  }
+  const duplicateReview = [...byName.values()]
+    .filter(group => group.length > 1)
+    .map(group => ({
+      displayName: group[0]!.displayName,
+      count: group.length,
+      profiles: group.map(e => {
+        const u = e.userId ? userMap.get(e.userId.toString()) ?? null : null;
+        return {
+          id: e.id,
+          branchCode: branch?.code ?? '',
+          displayName: e.displayName,
+          status: e.status,
+          userId: e.userId,
+          userLogin: u?.login ?? null,
+          accountStatus: u?.accountStatus ?? 'No Account',
+          erpnextEmployeeId: e.erpnextEmployeeId ?? '',
+          lystlocId: e.lystlocId ?? '',
+          assignmentCount: assignMap.get(e.id.toString()) ?? 0,
+          reportCount: reportMap.get(e.id.toString()) ?? 0,
+          attendanceCount: attCountMap.get(e.id.toString()) ?? 0,
+        };
+      }),
+    }));
+
+  const engineers = activeEngs.map((e) => {
+    const u = e.userId ? userMap.get(e.userId.toString()) ?? null : null;
+    return {
       id: e.id,
       name: e.displayName,
       lystlocId: e.lystlocId ?? '',
       erpnextEmployeeId: e.erpnextEmployeeId ?? '',
       status: e.status,
-    })),
-    unmappedCount: engs.filter((e) => !e.lystlocId).length,
+      designation: e.designation ?? '',
+      email: e.email || u?.login || '',
+      phone: e.phone ?? '',
+      userId: e.userId,
+      userLogin: u?.login ?? '',
+      accountStatus: u?.accountStatus ?? 'No Account',
+      employeeCode: u?.employeeCode ?? '',
+      branchCode: branch?.code ?? '',
+      assignmentCount: assignMap.get(e.id.toString()) ?? 0,
+      reportCount: reportMap.get(e.id.toString()) ?? 0,
+      attendanceCount: attCountMap.get(e.id.toString()) ?? 0,
+    };
+  });
+
+  const summary = {
+    totalStaff: staff.length,
+    mapped: staff.filter(s => s.mappingStatus === 'mapped').length,
+    unmapped: staff.filter(s => s.mappingStatus === 'unmapped').length,
+    conflicts: staff.filter(s => s.mappingStatus === 'conflict').length,
+    notFieldEngineers: staff.filter(s => s.mappingStatus === 'not_field_engineer').length,
   };
+
+  return {
+    staff,
+    engineers,
+    summary,
+    duplicateReview,
+    unmappedCount: activeEngs.filter((e) => !e.lystlocId).length,
+  };
+}
+
+export async function createAndLinkEngineerFromLystloc(
+  prisma: PrismaClient,
+  branchId: bigint,
+  empIdRaw: string,
+  input: {
+    displayName: string;
+    erpnextEmployeeId?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    designation?: string | null;
+    baseZone?: string | null;
+    createInvite?: boolean;
+    loginEmail?: string | null;
+  },
+  actorUserId: bigint | null,
+  actorRef: string,
+) {
+  const empId = empIdRaw.trim().slice(0, 140);
+  if (!empId) throw new BadRequestError('Missing Lystloc employee ID');
+  const displayName = input.displayName.trim();
+  if (!displayName) throw new BadRequestError('Engineer display name is required');
+  if (input.createInvite && !input.loginEmail?.trim()) {
+    throw new BadRequestError('Official email is required to send an invitation.');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Branch" WHERE id = ${branchId} FOR UPDATE`;
+    const holder = await tx.engineer.findFirst({
+      where: { branchId, isDeleted: false, lystlocId: { equals: empId, mode: 'insensitive' } },
+      select: { id: true, displayName: true },
+    });
+    if (holder) {
+      throw new ConflictError(`Lystloc ID ${empId} is already linked to ${holder.displayName} (#${holder.id}).`);
+    }
+
+    const eng = await tx.engineer.create({
+      data: {
+        branchId,
+        displayName,
+        lystlocId: empId,
+        erpnextEmployeeId: input.erpnextEmployeeId?.trim() || null,
+        email: input.email?.trim() || input.loginEmail?.trim() || null,
+        phone: input.phone?.trim() || '',
+        designation: input.designation?.trim() || 'Field Service Engineer',
+        baseZone: input.baseZone?.trim() || null,
+        status: 'Active',
+        canLead: true,
+        createdBy: actorUserId,
+      },
+    });
+
+    await tx.lystlocEmployee.upsert({
+      where: { branchId_empId: { branchId, empId } },
+      create: {
+        branchId,
+        empId,
+        name: displayName,
+        classification: 'field_engineer',
+        email: input.email?.trim() || input.loginEmail?.trim() || '',
+        mobile: input.phone?.trim() || '',
+        erpnextEmployeeId: input.erpnextEmployeeId?.trim() || '',
+      },
+      update: {
+        classification: 'field_engineer',
+        ...(input.email?.trim() ? { email: input.email.trim() } : {}),
+        ...(input.phone?.trim() ? { mobile: input.phone.trim() } : {}),
+        ...(input.erpnextEmployeeId?.trim() ? { erpnextEmployeeId: input.erpnextEmployeeId.trim() } : {}),
+      },
+    });
+
+    await tx.lystlocAttendance.updateMany({
+      where: { branchId, empId },
+      data: { engineerId: eng.id },
+    });
+
+    let inviteUrl: string | null = null;
+    if (input.createInvite && input.loginEmail?.trim()) {
+      const login = input.loginEmail.trim().toLowerCase();
+      const existingUser = await tx.user.findFirst({ where: { login: { equals: login, mode: 'insensitive' } } });
+      if (existingUser) throw new ConflictError('A user with this email already exists.');
+      const engRole = await tx.role.findUniqueOrThrow({ where: { code: 'Engineer' } });
+      const pair = generateAuthTokenPair();
+      const user = await tx.user.create({
+        data: {
+          login,
+          passwordHash: hashPassword(randomBytes(24).toString('hex')),
+          fullName: displayName,
+          mobile: input.phone?.trim() || null,
+          erpnextEmployeeId: input.erpnextEmployeeId?.trim() || null,
+          designation: input.designation?.trim() || 'Field Service Engineer',
+          accountStatus: 'Invited',
+          engineerId: eng.id,
+          isActive: false,
+          disabled: true,
+          isDeleted: false,
+          createdBy: actorUserId,
+          updatedBy: actorUserId,
+        },
+      });
+      await tx.branchGrant.create({ data: { branchId, userId: user.id, roleId: engRole.id } });
+      await tx.engineer.update({ where: { id: eng.id }, data: { userId: user.id } });
+      await tx.userAuthToken.create({
+        data: {
+          branchId,
+          userId: user.id,
+          kind: 'invite',
+          tokenHash: pair.tokenHash,
+          expiresAt: linkExpiry('invite'),
+          createdBy: actorUserId,
+        },
+      });
+      inviteUrl = `/activate?token=${pair.rawToken}`;
+    }
+
+    await recordAuditEvent(tx as unknown as PrismaClient, {
+      branchId,
+      actorRef,
+      action: 'engineer.lystloc_mapping_updated',
+      subjectRef: `engineer:${eng.id}`,
+      outcome: 'succeeded',
+      metadata: { engineerName: eng.displayName, before: null, after: empId, createdFromLystloc: true, invited: Boolean(inviteUrl) },
+    });
+
+    return { empId, engineerId: eng.id, engineerName: eng.displayName, inviteUrl };
+  });
+}
+
+export async function classifyLystlocStaff(
+  prisma: PrismaClient,
+  branchId: bigint,
+  empIdRaw: string,
+  classification: 'unclassified' | 'field_engineer' | 'not_field_engineer',
+  actorRef: string,
+) {
+  const empId = empIdRaw.trim().slice(0, 140);
+  if (!empId) throw new BadRequestError('Missing Lystloc employee ID');
+
+  return prisma.$transaction(async (tx) => {
+    const holder = await tx.engineer.findFirst({
+      where: { branchId, isDeleted: false, lystlocId: { equals: empId, mode: 'insensitive' } },
+      select: { id: true, displayName: true },
+    });
+    if (classification === 'not_field_engineer' && holder) {
+      throw new ConflictError(`Unmap ${holder.displayName} (#${holder.id}) before marking as Not a Field Engineer.`);
+    }
+
+    const existing = await tx.lystlocEmployee.findUnique({ where: { branchId_empId: { branchId, empId } } });
+    if (existing) {
+      await tx.lystlocEmployee.update({ where: { id: existing.id }, data: { classification } });
+    } else {
+      await tx.lystlocEmployee.create({ data: { branchId, empId, name: empId, classification } });
+    }
+
+    await recordAuditEvent(tx as unknown as PrismaClient, {
+      branchId,
+      actorRef,
+      action: 'engineer.lystloc_mapping_updated',
+      subjectRef: `lystloc:${empId}`,
+      outcome: 'succeeded',
+      metadata: { engineerName: existing?.name ?? empId, classification },
+    });
+    return { empId, classification };
+  });
+}
+
+export async function bulkConfirmLystlocMappings(
+  prisma: PrismaClient,
+  branchId: bigint,
+  pairs: Array<{ empId: string; engineerId: bigint }>,
+  actorRef: string,
+) {
+  const results: Array<{ empId: string; engineerId: bigint }> = [];
+  for (const pair of pairs) {
+    const out = await linkLystlocStaff(prisma, branchId, pair.empId, pair.engineerId, actorRef);
+    if (out.engineerId !== null) results.push({ empId: out.empId, engineerId: out.engineerId });
+  }
+  return { count: results.length, mapped: results };
 }
 
 export async function linkLystlocStaff(

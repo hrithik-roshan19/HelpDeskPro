@@ -1,0 +1,10 @@
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+
+Bundled fonts in this directory:
+- NotoSans-Regular.ttf
+- NotoSans-Bold.ttf
+- NotoSansDevanagari-Regular.ttf
+- NotoSansDevanagari-Bold.ttf
+
+Copyright (c) Google LLC (https://github.com/notofonts/noto-fonts).
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).

@@ -1827,9 +1827,13 @@ model LystlocEmployee {
   latitude     Decimal?  @db.Decimal(9, 6)
   longitude    Decimal?  @db.Decimal(9, 6)
   lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz(3)
-  shortAddress String    @default("") @map("short_address") @db.VarChar(300)
-  longAddress  String    @default("") @map("long_address") @db.Text
-  syncedAt     DateTime  @default(now()) @map("synced_at") @db.Timestamptz(3)
+  shortAddress      String    @default("") @map("short_address") @db.VarChar(300)
+  longAddress       String    @default("") @map("long_address") @db.Text
+  classification    String    @default("unclassified") @db.VarChar(32)
+  email             String    @default("") @db.VarChar(191)
+  mobile            String    @default("") @db.VarChar(64)
+  erpnextEmployeeId String    @default("") @map("erpnext_employee_id") @db.VarChar(191)
+  syncedAt          DateTime  @default(now()) @map("synced_at") @db.Timestamptz(3)
 
   @@unique([branchId, empId])
 }
@@ -1930,6 +1934,7 @@ model ServiceReport {
   pdfStoredName          String?                       @map("pdf_stored_name") @db.Text
   pdfGeneratedAt         DateTime?                     @map("pdf_generated_at") @db.Timestamptz(3)
   pdfRevision            Int?                          @map("pdf_revision")
+  brandingSnapshot       Json?                         @map("branding_snapshot")
   createdBy              BigInt?                       @map("created_by")
   updatedBy              BigInt?                       @map("updated_by")
   createdAt              DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)

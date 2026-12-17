@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { recordAuditEvent } from '../authorize.ts';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
+import { getCompanySettings } from './companyBrandingService.ts';
 import { metresBetween } from './mapsGeoService.ts';
 
 export const FSR_STATUSES = ['Draft', 'Submitted', 'Under Review', 'Correction Requested', 'Approved'] as const;
@@ -880,6 +881,7 @@ export async function submitServiceReport(
   }
 
   const now = new Date();
+  const companyBranding = report.brandingSnapshot ? null : await getCompanySettings(prisma);
   return prisma.$transaction(async tx => {
     const submitted = await tx.serviceReport.update({
       where: { id: report.id, status: report.status, currentRevision: report.currentRevision },
@@ -893,6 +895,7 @@ export async function submitServiceReport(
         engineerAckName: access.engineerName,
         engineerSigData: input.engineerSigData ?? null,
         completedById: report.primaryEngineerId ?? access.engineerId ?? report.completedById,
+        ...(companyBranding ? { brandingSnapshot: companyBranding } : {}),
         updatedBy: input.actorUserId,
       },
       include: {
@@ -904,24 +907,33 @@ export async function submitServiceReport(
       },
     });
 
-    await tx.serviceReportRevision.create({
-      data: {
+    await tx.serviceReportRevision.upsert({
+      where: { reportId_revisionNo: { reportId: report.id, revisionNo: report.currentRevision } },
+      create: {
         branchId: input.branchId,
         reportId: report.id,
-        revisionNo: report.currentRevision + 1,
+        revisionNo: report.currentRevision,
         status: 'Submitted',
         changeSummary: `Submitted for coordinator review (${submitted.resolutionStatus})`,
         changedBy: input.actorUserId,
         snapshotJson: {
           reportNo: submitted.reportNo,
+          revisionNo: report.currentRevision,
           resolutionStatus: submitted.resolutionStatus,
           ackOutcome: validAck.outcome,
         },
       },
-    });
-    await tx.serviceReport.update({
-      where: { id: report.id },
-      data: { currentRevision: report.currentRevision + 1 },
+      update: {
+        status: 'Submitted',
+        changeSummary: `Submitted for coordinator review (${submitted.resolutionStatus})`,
+        changedBy: input.actorUserId,
+        snapshotJson: {
+          reportNo: submitted.reportNo,
+          revisionNo: report.currentRevision,
+          resolutionStatus: submitted.resolutionStatus,
+          ackOutcome: validAck.outcome,
+        },
+      },
     });
 
     await recordAuditEvent(tx as unknown as PrismaClient, {
