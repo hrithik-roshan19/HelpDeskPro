@@ -38,7 +38,7 @@ async function resetSyntheticTestDb(client: ReturnType<typeof connectMigrationTa
       data: { id: 1001n, login: 'synth-user-b1', passwordHash: hashPassword('Synth#12345'), disabled: false },
     });
     await tx.branchGrant.create({ data: { branchId: 1n, userId: user.id, roleId: role.id } });
-  });
+  }, { timeout: 25_000, maxWait: 10_000 });
 }
 
 test('PostgreSQL 18 integration: schema, FKs, isolation, Unicode, dates, synthetic migration, and Express RBAC', {

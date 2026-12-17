@@ -1,6 +1,6 @@
 import { Field } from '../components/ui/Primitives.tsx';
 import React, { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiDownloadBlob, apiFetch } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import type { AgentRow, TicketEntry } from '../lib/types.ts';
@@ -224,7 +224,7 @@ export function ReportsView() {
 }
 
 export function SettingsNoticeView() {
-  const { branchId, activeBranch, reqCtx, notify } = useAuth();
+  const { branchId, activeBranch, reqCtx, notify, can } = useAuth();
   const qc = useQueryClient();
 
   const settingsQuery = useQuery({
@@ -239,6 +239,70 @@ export function SettingsNoticeView() {
     enabled: Boolean(branchId),
   });
 
+  const companyQuery = useQuery({
+    queryKey: [branchId, 'company-branding-settings'],
+    queryFn: () =>
+      apiFetch<{
+        companyName: string;
+        appName: string;
+        shortName: string;
+        primaryColor: string;
+        address: string;
+        phone: string;
+        email: string;
+        website: string;
+        gstin: string;
+        cin: string;
+        description: string;
+      }>(reqCtx, '/api/settings/company'),
+    enabled: Boolean(branchId),
+  });
+
+  const [companyForm, setCompanyForm] = useState({
+    companyName: '',
+    appName: '',
+    shortName: '',
+    primaryColor: '#0f6e56',
+    address: '',
+    phone: '',
+    email: '',
+    website: '',
+    gstin: '',
+    cin: '',
+    description: '',
+  });
+
+  React.useEffect(() => {
+    if (companyQuery.data) {
+      setCompanyForm({
+        companyName: companyQuery.data.companyName,
+        appName: companyQuery.data.appName,
+        shortName: companyQuery.data.shortName,
+        primaryColor: companyQuery.data.primaryColor,
+        address: companyQuery.data.address,
+        phone: companyQuery.data.phone,
+        email: companyQuery.data.email,
+        website: companyQuery.data.website,
+        gstin: companyQuery.data.gstin,
+        cin: companyQuery.data.cin,
+        description: companyQuery.data.description,
+      });
+    }
+  }, [companyQuery.data]);
+
+  const saveCompanyMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(reqCtx, '/api/settings/company', {
+        method: 'PUT',
+        body: JSON.stringify(companyForm),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [branchId, 'company-branding-settings'] });
+      notify('Company & Branding settings saved', 'ok');
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
   const handleRefreshMaster = async () => {
     await apiFetch(reqCtx, '/fsm-data.json?refresh=1');
     await qc.invalidateQueries({ queryKey: [branchId, 'fsm-data'] });
@@ -248,36 +312,87 @@ export function SettingsNoticeView() {
   const data = settingsQuery.data;
 
   return (
-    <div className="hd-card max-w-2xl p-5 space-y-4">
-      <div>
-        <h2 className="text-sm font-semibold">Environment &amp; Integration Status</h2>
-        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-          Non-secret operational configuration for {activeBranch?.branchName ?? activeBranch?.branchCode ?? 'this branch'}.
-        </p>
+    <div className="space-y-4 max-w-3xl">
+      <div className="hd-card p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold">Environment &amp; Integration Status</h2>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            Non-secret operational configuration for {activeBranch?.branchName ?? activeBranch?.branchCode ?? 'this branch'}.
+          </p>
+        </div>
+
+        {data && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
+              <div className="text-[var(--text-secondary)]">Policy</div>
+              <div className="font-medium mt-0.5">{data.message}</div>
+            </div>
+            {data.settings.length > 0 && (
+              <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {data.settings.map(item => (
+                  <div key={item.name} className="rounded-lg bg-[var(--bg-secondary)] p-3">
+                    <dt className="text-[var(--text-secondary)]">{item.name}</dt>
+                    <dd className="font-semibold mt-0.5">{item.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        )}
+
+        <button type="button" onClick={handleRefreshMaster} className="hd-btn hd-btn-primary text-xs">
+          Refresh Master Data Cache
+        </button>
       </div>
 
-      {data && (
-        <div className="space-y-3 text-xs">
-          <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
-            <div className="text-[var(--text-secondary)]">Policy</div>
-            <div className="font-medium mt-0.5">{data.message}</div>
-          </div>
-          {data.settings.length > 0 && (
-            <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {data.settings.map(item => (
-                <div key={item.name} className="rounded-lg bg-[var(--bg-secondary)] p-3">
-                  <dt className="text-[var(--text-secondary)]">{item.name}</dt>
-                  <dd className="font-semibold mt-0.5">{item.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+      <form
+        className="hd-card p-5 space-y-3"
+        onSubmit={e => {
+          e.preventDefault();
+          saveCompanyMutation.mutate();
+        }}
+      >
+        <div>
+          <h2 className="text-sm font-semibold">Company &amp; Branding</h2>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            Organization identity, GSTIN/CIN, and branding color used across HelpDesk Pro.
+          </p>
         </div>
-      )}
-
-      <button type="button" onClick={handleRefreshMaster} className="hd-btn hd-btn-primary text-xs">
-        Refresh Master Data Cache
-      </button>
+        <div className="grid gap-3 sm:grid-cols-2 text-xs">
+          <Field label="Company Name" required>
+            <input className="hd-input" value={companyForm.companyName} onChange={e => setCompanyForm(p => ({ ...p, companyName: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+          <Field label="App Name" required>
+            <input className="hd-input" value={companyForm.appName} onChange={e => setCompanyForm(p => ({ ...p, appName: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+          <Field label="Short Name">
+            <input className="hd-input" value={companyForm.shortName} onChange={e => setCompanyForm(p => ({ ...p, shortName: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+          <Field label="Primary Theme Color" required>
+            <input className="hd-input mono" value={companyForm.primaryColor} onChange={e => setCompanyForm(p => ({ ...p, primaryColor: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+          <Field label="GSTIN">
+            <input className="hd-input mono" value={companyForm.gstin} onChange={e => setCompanyForm(p => ({ ...p, gstin: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+          <Field label="CIN">
+            <input className="hd-input mono" value={companyForm.cin} onChange={e => setCompanyForm(p => ({ ...p, cin: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+          <Field label="Email">
+            <input className="hd-input" value={companyForm.email} onChange={e => setCompanyForm(p => ({ ...p, email: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+          <Field label="Phone">
+            <input className="hd-input" value={companyForm.phone} onChange={e => setCompanyForm(p => ({ ...p, phone: e.target.value }))} disabled={!can('admin:users')} />
+          </Field>
+        </div>
+        <Field label="Address">
+          <input className="hd-input text-xs" value={companyForm.address} onChange={e => setCompanyForm(p => ({ ...p, address: e.target.value }))} disabled={!can('admin:users')} />
+        </Field>
+        {can('admin:users') && (
+          <button type="submit" className="hd-btn hd-btn-primary text-xs" disabled={saveCompanyMutation.isPending}>
+            {saveCompanyMutation.isPending ? 'Saving...' : 'Save Company & Branding'}
+          </button>
+        )}
+      </form>
     </div>
   );
 }

@@ -39,6 +39,7 @@ export function TodayDashboardView() {
 
   return (
     <div className="space-y-4">
+      <CommandCentrePanel />
       {can('reports:read') && <Performance />}
       <div className="hd-card flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
@@ -273,4 +274,86 @@ function Performance() {
         </tr>)}</tbody>
       </table></div>}
   </details>;
+}
+
+function CommandCentrePanel() {
+  const { branchId, reqCtx } = useAuth();
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [priority, setPriority] = useState('');
+
+  const cmdQ = useQuery({
+    queryKey: [branchId, 'command-centre', from, to, priority],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      if (priority) qs.set('priority', priority);
+      return apiFetch<{
+        range: { from: string; to: string; today: string };
+        cards: Record<string, number>;
+        engineers: { available: number; onSite: number; travelling: number; onLeave: number; assignedToday: number; completedToday: number };
+      }>(reqCtx, `/api/dashboard/command?${qs.toString()}`);
+    },
+    enabled: Boolean(branchId),
+  });
+
+  const c = cmdQ.data?.cards;
+  const eng = cmdQ.data?.engineers;
+
+  return (
+    <div className="hd-card p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold">Home Command Centre</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {cmdQ.data ? `Window ${cmdQ.data.range.from} to ${cmdQ.data.range.to}` : 'Loading operational metrics...'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <input type="date" aria-label="Command From" className="hd-input w-36" value={from} onChange={e => setFrom(e.target.value)} />
+          <input type="date" aria-label="Command To" className="hd-input w-36" value={to} onChange={e => setTo(e.target.value)} />
+          <select aria-label="Command Priority" className="hd-select w-28" value={priority} onChange={e => setPriority(e.target.value)}>
+            <option value="">All P1-P4</option>
+            {['P1', 'P2', 'P3', 'P4'].map(p => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {c && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 text-xs">
+          {[
+            ['Total Logged', c.total],
+            ['New', c.new],
+            ['Open', c.open],
+            ['Overdue', c.overdue],
+            ['SLA Breached', c.slaBreached],
+            ['Chargeable', c.chargeable],
+            ['Scheduled Calls', c.scheduled],
+            ['In Progress', c.inProgress],
+            ['Completed Today', c.completedToday],
+            ['Overdue Visits', c.overdueVisits],
+            ['Pending Approval', c.pendingApproval],
+            ['Pending Charges', c.pendingCharges],
+          ].map(([label, val]) => (
+            <div key={String(label)} className="rounded-lg bg-[var(--bg-secondary)] p-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-secondary)]">{label}</div>
+              <div className="mt-0.5 text-base font-semibold text-[var(--accent)]">{val ?? 0}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {eng && (
+        <div className="flex flex-wrap gap-3 border-t border-[var(--border)] pt-2 text-xs text-[var(--text-secondary)]">
+          <span>Engineers Available: <strong className="text-[var(--text-primary)]">{eng.available}</strong></span>
+          <span>On Site: <strong className="text-[var(--text-primary)]">{eng.onSite}</strong></span>
+          <span>Travelling: <strong className="text-[var(--text-primary)]">{eng.travelling}</strong></span>
+          <span>On Leave: <strong className="text-[var(--text-primary)]">{eng.onLeave}</strong></span>
+          <span>Assigned Today: <strong className="text-[var(--text-primary)]">{eng.assignedToday}</strong></span>
+          <span>Completed Today: <strong className="text-[var(--text-primary)]">{eng.completedToday}</strong></span>
+        </div>
+      )}
+    </div>
+  );
 }

@@ -4,6 +4,20 @@ import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { getAuthorizedBranch, recordAuditEvent, requireBranchAccess } from '../authorize.ts';
 import { BadRequestError, NotFoundError } from '../errors.ts';
 import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
+import { getCommandCentre } from '../services/commandCentreService.ts';
+import {
+  getCompanyLogoImage,
+  getCompanySettings,
+  getPublicBranding,
+  saveCompanyLogo,
+  saveCompanySettings,
+} from '../services/companyBrandingService.ts';
+
+function sanitizeCsvCell(raw: unknown): string {
+  const s = String(raw ?? '').replace(/\r?\n/g, ' ');
+  const guarded = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${guarded.replace(/"/g, '""')}"`;
+}
 
 const RECORD_KEYS = ['ticket', 'call', 'customer', 'site', 'asset', 'amc', 'engineer'] as const;
 type RecordKey = (typeof RECORD_KEYS)[number];
@@ -430,6 +444,197 @@ export function createUpstreamParityRouter(deps: {
         ),
       );
       res.json(serializeJson({ ratings: saved }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 5. Public & Admin Company Branding (e1b0a79) ─────────────────────────
+  router.get('/api/public/branding', async (_req, res, next) => {
+    try {
+      res.json(await getPublicBranding(prisma));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/public/branding/logo/:kind', async (req, res, next) => {
+    try {
+      const img = await getCompanyLogoImage(prisma, req.params.kind);
+      if (!img) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Content-Type', img.type);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(img.bytes);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/settings/company', authenticate, requireBranchAccess('tickets:read'), async (_req, res, next) => {
+    try {
+      res.json(await getCompanySettings(prisma));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/settings/company', authenticate, requireBranchAccess('admin:users'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      res.json(await saveCompanySettings(prisma, req.body, actor.actorRef, branchId));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.put('/api/settings/company/logo/:kind', authenticate, requireBranchAccess('admin:users'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      res.json(await saveCompanyLogo(prisma, req.params.kind, req.body, actor.actorRef, branchId));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 6. Home Command Centre (4b92954) ──────────────────────────────────────
+  router.get('/api/dashboard/command', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      res.json(await getCommandCentre(prisma, branchId, req.query as Record<string, unknown>));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 7. Tickets Bulk Assign & CSV Export (c944338) ─────────────────────────
+  router.post('/api/tickets/bulk-assign', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const actor = getActor(req);
+      const body = z.object({
+        ticketIds: z.array(z.coerce.bigint()).min(1).max(100),
+        agentUserId: z.coerce.bigint().nullable(),
+      }).parse(req.body);
+
+      let agentName: string | null = null;
+      if (body.agentUserId !== null) {
+        const grant = await prisma.branchGrant.findFirst({
+          where: { branchId, userId: body.agentUserId },
+          include: { user: { select: { id: true, fullName: true, login: true, isActive: true, disabled: true } } },
+        });
+        if (!grant || !grant.user.isActive || grant.user.disabled) {
+          throw new BadRequestError('Selected agent is not active in this branch.');
+        }
+        agentName = grant.user.fullName || grant.user.login;
+      }
+
+      const result = await prisma.$transaction(async tx => {
+        const targets = await tx.ticket.findMany({
+          where: { branchId, id: { in: body.ticketIds }, isDeleted: false },
+          select: { id: true, isClosed: true, localStatus: true, ticketNumber: true, localId: true },
+        });
+        const eligibleIds = targets
+          .filter(t => t.isClosed !== 1n && t.localStatus !== 'Closed' && t.localStatus !== 'Cancelled')
+          .map(t => t.id);
+
+        if (eligibleIds.length > 0) {
+          await tx.ticket.updateMany({
+            where: { branchId, id: { in: eligibleIds } },
+            data: { assignedAgentId: body.agentUserId, updatedBy: actor.userId },
+          });
+          await tx.recordActivity.createMany({
+            data: eligibleIds.map(id => ({
+              branchId,
+              recordKey: 'ticket',
+              recordId: id,
+              userId: actor.userId,
+              action: 'Assigned',
+              message: agentName ? `Bulk-assigned to ${agentName}` : 'Bulk-unassigned agent',
+            })),
+          });
+          await recordAuditEvent(tx as unknown as PrismaClient, {
+            branchId,
+            actorRef: actor.actorRef,
+            action: 'tickets.bulk_assign',
+            subjectRef: `tickets:${eligibleIds.length}`,
+            outcome: 'succeeded',
+            metadata: { count: eligibleIds.length, skippedClosed: targets.length - eligibleIds.length, agentName },
+          });
+        }
+
+        return { updated: eligibleIds.length, skippedClosed: targets.length - eligibleIds.length };
+      });
+
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/tickets/export.csv', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const status = typeof req.query.status === 'string' && req.query.status.trim() ? req.query.status.trim() : undefined;
+      const priority = typeof req.query.priority === 'string' && req.query.priority.trim() ? req.query.priority.trim() : undefined;
+      const q = typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim() : undefined;
+
+      const items = await prisma.ticket.findMany({
+        where: {
+          branchId,
+          isDeleted: false,
+          ...(status ? { localStatus: status } : {}),
+          ...(priority ? { priority } : {}),
+          ...(q ? {
+            OR: [
+              { ticketNumber: { contains: q, mode: 'insensitive' } },
+              { localId: { contains: q, mode: 'insensitive' } },
+              { summary: { contains: q, mode: 'insensitive' } },
+              { companyName: { contains: q, mode: 'insensitive' } },
+            ],
+          } : {}),
+        },
+        include: {
+          serviceSite: { select: { siteName: true, city: true } },
+        },
+        orderBy: { id: 'desc' },
+        take: 1000,
+      });
+
+      const custIds = [...new Set(items.map(t => t.customerId).filter((x): x is bigint => x !== null))];
+      const agentIds = [...new Set(items.map(t => t.assignedAgentId).filter((x): x is bigint => x !== null))];
+      const [custs, agents] = await Promise.all([
+        custIds.length ? prisma.customer.findMany({ where: { id: { in: custIds } }, select: { id: true, name: true } }) : [],
+        agentIds.length ? prisma.user.findMany({ where: { id: { in: agentIds } }, select: { id: true, fullName: true, login: true } }) : [],
+      ]);
+      const custMap = new Map(custs.map(c => [c.id.toString(), c.name]));
+      const agentMap = new Map(agents.map(u => [u.id.toString(), u.fullName || u.login]));
+
+      const header = ['Ticket No', 'Created (IST)', 'Customer', 'Site', 'City', 'Summary', 'Priority', 'Coverage', 'Status', 'SLA', 'Agent'];
+      const lines = [
+        header.map(sanitizeCsvCell).join(','),
+        ...items.map(t => [
+          t.ticketNumber ?? t.localId,
+          t.createdAtUtc ? t.createdAtUtc.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '',
+          (t.customerId ? custMap.get(t.customerId.toString()) : null) ?? t.companyName ?? '',
+          t.serviceSite?.siteName ?? '',
+          t.serviceSite?.city ?? '',
+          t.summary ?? '',
+          t.priority ?? '',
+          t.coverageType ?? '',
+          t.localStatus ?? 'New',
+          t.slaStatus ?? '',
+          t.assignedAgentId ? (agentMap.get(t.assignedAgentId.toString()) ?? '') : '',
+        ].map(sanitizeCsvCell).join(',')),
+      ];
+
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="helpdesk-tickets.csv"');
+      res.send(`\uFEFF${lines.join('\r\n')}`);
     } catch (err) {
       next(err);
     }

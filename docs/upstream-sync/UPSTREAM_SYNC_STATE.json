@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "bd82e08",
-  "lastReviewedCommit": "bd82e08",
+  "lastFetchedCommit": "c944338",
+  "lastReviewedCommit": "c944338",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -42,9 +42,12 @@
     "98f9eb2",
     "01cf3eb",
     "bbbb1d6",
-    "bd82e08"
+    "bd82e08",
+    "e1b0a79",
+    "4b92954",
+    "c944338"
   ],
   "targetCheckpoint": "pending-local-checkpoint",
   "lastSyncDate": "2026-12-17",
-  "verificationSummary": "2026-12-17: 28/28 automated suites (46/46 tests) passed, 0 failed, 0 skipped (7m6s); typecheck, prisma validate/generate (16 migrations, 82 tables), vite build (2289 modules), npm audit (0 vulns) passed. Implemented ERPNext Address DocType sync (erpnext_addresses, 542 addresses synced idempotently for 514/851 customers, 357 customers / 382 sites linked via resolveServiceZoneName without fabricating GPS), CustomerAddress table, Create Call customer-context auto-population (Billing/Service/Zone/Place of Supply), Pending Selection coverage state, and CustomersView address display."
+  "verificationSummary": "2026-12-17: 28/28 automated suites (47/47 tests) passed, 0 failed, 0 skipped (7m49s); typecheck, prisma validate (16 migrations, 82 tables), vite build (2289 modules), npm audit (0 vulns) passed. Adopted e1b0a79..c944338 (Company & Branding Settings + SVG XSS guard, Home Command Centre /api/dashboard/command, Tickets Bulk Assign & CSV Export), rejected Work Orders rename conflict, and verified Create Call customer switching, Graphic Era auto-population, Billing/GPS Site badges, and 32-module browser crawl."
 }

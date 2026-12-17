@@ -546,6 +546,33 @@ test(
       update: { isActive: true },
     });
 
+    const cust2 = await prisma.customer.create({
+      data: {
+        branchId: branch.id,
+        erpnextId: `NOADDR-CUST-${suffix}`,
+        name: `NoAddress Switch Co ${suffix}`,
+        status: 'Active',
+        createdBy: null,
+        updatedBy: null,
+      },
+    });
+    await prisma.site.create({
+      data: {
+        branchId: branch.id,
+        customerId: cust.id,
+        siteCode: `SITE-CTX-${suffix.slice(-4)}`,
+        siteName: 'Billing - Dehradun',
+        address: 'Bell Road, Clement Town',
+        city: 'Dehradun',
+        state: 'Uttarakhand',
+        zipCode: '248002',
+        zone: 'Dehradun',
+        addressType: 'Billing',
+        erpnextAddressId: `CTX-CUST-${suffix}-Billing`,
+        status: 'Active',
+      },
+    });
+
     const attachDir = mkdtempSync(join(tmpdir(), 'hd-ctx-'));
     const env = loadEnv({
       ...process.env,
@@ -562,6 +589,7 @@ test(
       attachmentsDir: attachDir,
       distDir: resolve('dist/client'),
     });
+    let server: import('node:http').Server | null = null;
     try {
       const loginRes = await request(app).post('/api/auth/login').send({
         login: `ctx.admin.${suffix}@example.com`,
@@ -580,9 +608,77 @@ test(
       assert.equal(ctxRes.body.serviceAddressSource, 'primary_fallback');
       assert.equal(ctxRes.body.recommendedZone, 'Dehradun');
       assert.equal(ctxRes.body.recommendedPlaceOfSupply, 'Uttarakhand');
+
+      const chromePath = [
+        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+        'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      ].find(p => existsSync(p));
+      if (chromePath) {
+        server = await new Promise<import('node:http').Server>(res => {
+          const s = app.listen(0, '127.0.0.1', () => res(s));
+        });
+        const port = (server.address() as { port: number }).port;
+        const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+        try {
+          const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+          const pageErrors: string[] = [];
+          const serverErrors: string[] = [];
+          page.on('pageerror', err => pageErrors.push(err.message));
+          page.on('response', r => { if (r.status() >= 500) serverErrors.push(`${r.status()} ${r.url()}`); });
+
+          await page.addInitScript(([t, b]) => {
+            localStorage.setItem('helpdesk_auth_token', t);
+            localStorage.setItem('helpdesk_active_branch', b);
+          }, [token, String(branch.id)]);
+
+          await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
+          await page.click('[data-nav="new-call"]');
+          await page.waitForSelector('text=Pending Selection');
+
+          const refreshRes = page.waitForResponse(r => r.url().includes('/fsm-data.json?refresh=1'));
+          await page.getByRole('button', { name: 'Refresh Master Data', exact: true }).first().click();
+          assert.equal((await refreshRes).status(), 200);
+
+          // Select Graphic Era Test -> auto-populates addresses, Dehradun zone, Uttarakhand
+          await page.click('#cc-company');
+          await page.fill('#cc-company', `Graphic Era Test ${suffix}`);
+          await page.click(`[role="option"]:has-text("Graphic Era Test ${suffix}")`);
+          await page.waitForSelector('text=Billing - Dehradun');
+          const svcVal = await page.locator('textarea').first().inputValue();
+          assert.ok(svcVal.includes('Bell Road'), `Expected Bell Road in service address, got: ${svcVal}`);
+
+          // Switch to customer with no addresses -> previous address cleared + missing-address banner shown
+          await page.click('#cc-company');
+          await page.fill('#cc-company', `NoAddress Switch Co ${suffix}`);
+          await page.click(`[role="option"]:has-text("NoAddress Switch Co ${suffix}")`);
+          await page.waitForSelector('text=No address configured in ERPNext for this customer');
+          const clearedVal = await page.locator('textarea').first().inputValue();
+          assert.equal(clearedVal, '', 'Previous customer address must be cleared on customer switch');
+
+          // Verify Sites Billing Address + Location not configured badges
+          await page.click('[data-nav="sites"]');
+          await page.waitForSelector('text=Billing Address');
+          await page.waitForSelector('text=Location not configured');
+
+          // Verify Home Command Centre & Company Branding
+          await page.click('[data-nav="today"]');
+          await page.waitForSelector('text=Home Command Centre');
+          await page.click('[data-nav="settings"]');
+          await page.waitForSelector('text=Company & Branding');
+
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+          assert.equal(overflow, false, 'Expected no horizontal overflow');
+          assert.deepEqual(pageErrors, []);
+          assert.deepEqual(serverErrors, []);
+        } finally {
+          await browser.close();
+        }
+      }
     } finally {
+      if (server) await new Promise<void>(res => server!.close(() => res()));
+      await prisma.site.deleteMany({ where: { branchId: branch.id, customerId: cust.id } });
       await prisma.customerAddress.deleteMany({ where: { branchId: branch.id, customerId: cust.id } });
-      await prisma.customer.delete({ where: { id: cust.id } });
+      await prisma.customer.deleteMany({ where: { id: { in: [cust.id, cust2.id] } } });
       await prisma.branchGrant.deleteMany({ where: { userId: adminUser.id } });
       await prisma.user.delete({ where: { id: adminUser.id } });
       rmSync(attachDir, { recursive: true, force: true });

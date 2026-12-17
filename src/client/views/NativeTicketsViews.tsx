@@ -1,7 +1,7 @@
 import { ErrorState, Field, FormLabel, formatInr, Skeleton } from '../components/ui/Primitives.tsx';
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, ApiError } from '../lib/api.ts';
+import { apiDownloadBlob, apiFetch, ApiError } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { detectDiagnosticIssue } from '../lib/diagnostics.ts';
 
@@ -507,10 +507,12 @@ export function NativeTicketsWorkspaceView(props: {
   onSelectId: (id: string | null) => void;
   onCreateRepeatTicket: (parentTicketId: string) => void;
 }) {
-  const { branchId, reqCtx, notify } = useAuth();
+  const { branchId, reqCtx, notify, can } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkAgentId, setBulkAgentId] = useState('');
   const [noteText, setNoteText] = useState('');
   const [noteType, setNoteType] = useState<'Note' | 'Call' | 'WhatsApp' | 'Email'>('Note');
   const [resType, setResType] = useState('Fixed on Site');
@@ -525,6 +527,41 @@ export function NativeTicketsWorkspaceView(props: {
         `/api/native/tickets?q=${encodeURIComponent(search)}&status=${encodeURIComponent(statusFilter)}`,
       ),
   });
+
+  const usersQ = useQuery({
+    queryKey: [branchId, 'bulk-assign-users'],
+    queryFn: () => apiFetch<{ items: Array<{ id: string; fullName: string | null; login: string }> }>(reqCtx, '/api/admin/users'),
+    enabled: Boolean(branchId) && can('tickets:write'),
+  });
+
+  const bulkAssignMut = useMutation({
+    mutationFn: () =>
+      apiFetch<{ updated: number; skippedClosed: number }>(reqCtx, '/api/tickets/bulk-assign', {
+        method: 'POST',
+        body: JSON.stringify({ ticketIds: selectedIds, agentUserId: bulkAgentId || null }),
+      }),
+    onSuccess: res => {
+      notify(
+        `Bulk-assigned ${res.updated} ticket(s)${res.skippedClosed ? ` (${res.skippedClosed} closed skipped)` : ''}`,
+        'ok',
+      );
+      setSelectedIds([]);
+      qc.invalidateQueries({ queryKey: [branchId, 'native-tickets'] });
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const handleExportCsv = async () => {
+    try {
+      await apiDownloadBlob(
+        reqCtx,
+        `/api/tickets/export.csv?q=${encodeURIComponent(search)}&status=${encodeURIComponent(statusFilter)}`,
+        'helpdesk-tickets.csv',
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Export failed', 'err');
+    }
+  };
 
   const detailQ = useQuery({
     queryKey: [branchId, 'native-ticket-detail', props.selectedId],
@@ -608,20 +645,48 @@ export function NativeTicketsWorkspaceView(props: {
   return (
     <div className="space-y-4">
       <div className="hd-card p-4">
-        <div className="flex flex-wrap gap-2 mb-3">
-          <input className="hd-input max-w-xs" placeholder="Search ticket #, subject, customer…" value={search} onChange={e => setSearch(e.target.value)} />
-          <select className="hd-select max-w-[190px]" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
-            <option value="">All 9 Statuses</option>
-            {['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'].map(s => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex flex-wrap gap-2">
+            <input className="hd-input max-w-xs" placeholder="Search ticket #, subject, customer…" value={search} onChange={e => setSearch(e.target.value)} />
+            <select className="hd-select max-w-[190px]" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              <option value="">All 9 Statuses</option>
+              {['New', 'Acknowledged', 'In Progress', 'Visit Required', 'On Hold: Customer', 'On Hold: Material', 'Resolved', 'Closed', 'Cancelled'].map(s => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {can('tickets:write') && selectedIds.length > 0 && (
+              <>
+                <select aria-label="Bulk Assign Agent" className="hd-select w-44 text-xs" value={bulkAgentId} onChange={e => setBulkAgentId(e.target.value)}>
+                  <option value="">Unassign Agent</option>
+                  {(usersQ.data?.items ?? []).map(u => (
+                    <option key={u.id} value={u.id}>{u.fullName || u.login}</option>
+                  ))}
+                </select>
+                <button type="button" className="hd-btn hd-btn-primary text-xs" disabled={bulkAssignMut.isPending} onClick={() => bulkAssignMut.mutate()}>
+                  Assign ({selectedIds.length})
+                </button>
+              </>
+            )}
+            <button type="button" className="hd-btn text-xs" onClick={() => void handleExportCsv()}>
+              Export CSV
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                <th className="py-2 pr-2 w-7">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all tickets"
+                    checked={(listQ.data?.items?.length ?? 0) > 0 && selectedIds.length === (listQ.data?.items?.length ?? 0)}
+                    onChange={e => setSelectedIds(e.target.checked ? (listQ.data?.items ?? []).map(r => r.id) : [])}
+                  />
+                </th>
                 <th className="py-2 pr-3">Ticket #</th>
                 <th className="py-2 pr-3">Subject / Customer</th>
                 <th className="py-2 pr-3">Status</th>
@@ -633,6 +698,16 @@ export function NativeTicketsWorkspaceView(props: {
             <tbody>
               {(listQ.data?.items ?? []).map(row => (
                 <tr key={row.id} className="border-b border-[var(--border)] last:border-0">
+                  <td className="py-2 pr-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${row.ticketNumber ?? row.localId}`}
+                      checked={selectedIds.includes(row.id)}
+                      onChange={e =>
+                        setSelectedIds(prev => (e.target.checked ? [...new Set([...prev, row.id])] : prev.filter(x => x !== row.id)))
+                      }
+                    />
+                  </td>
                   <td className="py-2 pr-3 mono font-medium">{row.ticketNumber ?? row.localId}</td>
                   <td className="py-2 pr-3 font-medium">{row.subject ?? '—'}<div className="text-[11px] text-[var(--text-secondary)]">{row.customer?.name}</div></td>
                   <td className="py-2 pr-3">{row.localStatus}</td>

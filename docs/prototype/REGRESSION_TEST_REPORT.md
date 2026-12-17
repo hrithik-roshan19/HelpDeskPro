@@ -80,3 +80,14 @@ Full final verification on branch `prototype/independent-fsm-postgresql`:
   - `npm audit --omit=dev` & `npm audit`: **`0` vulnerabilities** each
 - **Live Read-Only ERPNext Address Sync (`helpdesk_pro_pern`, `GET`-only)**:
   - `542` ERPNext `Address` records fetched and upserted idempotently across 3 pages (`0` failed, `0` skipped, `0` duplicates on re-sync), linking `514 / 851` customers (`542` `CustomerAddress` rows), `357` customers / `382` `Site` rows (with `latitude: null, longitude: null`), and resolving `"Graphic Era Hill University"` (`Dehradun`, `Uttarakhand`, `248002`, zone `Dehradun`).
+
+## Final regression | 17 December 2026 (Upstream `e1b0a79..c944338` + Pending Browser Checks)
+
+- **28 / 28 automated suites (`47 / 47` tests) passed** in sequential execution (`0` failed, `0` cancelled, `0` skipped, `0` todo; duration `7m49s`) using `helpdesk_pro_pern_test` with `ERPNEXT_MODE=simulated` and `LYSTLOC_MODE=simulated`:
+  - Added `Upstream e1b0a79..c944338: Company Branding, Home Command Centre, Bulk Assign & CSV Export` (`test:upstreamLatest` `2/2`).
+  - Added Chromium browser verification in `test:createCall` (`2/2`) confirming `Pending Selection`, Graphic Era auto-population, customer combobox switching clearing prior addresses, missing-address notice, `Sites` `Billing Address` + `Location not configured` badges, `Home Command Centre`, and `Company & Branding`.
+- **Build, Schema & Security Audits (Final Tree)**:
+  - `npm run typecheck`: **PASS**
+  - `npx prisma validate`: **PASS** (`16` migrations found, `82` PostgreSQL tables)
+  - `npm run build` (`vite build`): **PASS** (`2289` modules)
+  - `npm audit --omit=dev` & `npm audit`: **`0` vulnerabilities** each

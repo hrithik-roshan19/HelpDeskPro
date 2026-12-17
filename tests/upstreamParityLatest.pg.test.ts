@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
@@ -8,6 +9,9 @@ import { connect as createPrismaClient } from '../src/migration/mysql.ts';
 import { createApp } from '../src/server/app.ts';
 import { hashPassword, signSessionToken } from '../src/server/auth.ts';
 import { loadEnv, loadLocalEnvFile, resolveTestDatabaseUrl } from '../src/server/env.ts';
+import { StructuredLogger } from '../src/server/logger.ts';
+
+loadLocalEnvFile();
 
 function findChrome(): string | undefined {
   const candidates = [
@@ -37,7 +41,7 @@ test(
       const adminRole = await tx.role.create({ data: { code: 'administrator' } });
       const wild = await tx.permission.create({ data: { code: '*' } });
       await tx.rolePermission.create({ data: { roleId: adminRole.id, permissionId: wild.id } });
-    });
+    }, { timeout: 25_000, maxWait: 10_000 });
 
     const attachDir = resolve('runtime/test-attachments-upstream-latest');
     mkdirSync(attachDir, { recursive: true });
@@ -240,6 +244,130 @@ test(
         server.close();
         server.closeAllConnections?.();
       }
+      await prisma.$disconnect();
+      rmSync(attachDir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'Upstream e1b0a79..c944338: Company Branding, Home Command Centre, Bulk Assign & CSV Export',
+  { skip: process.env.HELPDESK_APPROVED_TEST_DB !== 'helpdesk_pro_pern_test' || !resolveTestDatabaseUrl(process.env) },
+  async () => {
+    loadLocalEnvFile();
+    const testDbUrl = resolveTestDatabaseUrl(process.env)!;
+    const prisma = createPrismaClient(testDbUrl, 'helpdesk_pro_pern_test');
+    const attachDir = mkdtempSync(join(tmpdir(), 'hd-brand-'));
+    try {
+      const branch = await prisma.branch.findFirstOrThrow({ orderBy: { id: 'asc' } });
+      const role = await prisma.role.findFirstOrThrow({ where: { code: 'administrator' } });
+      const suffix = Date.now().toString(36);
+      const user = await prisma.user.create({
+        data: {
+          login: `brand.admin.${suffix}@example.com`,
+          fullName: 'Branding Admin',
+          passwordHash: hashPassword('Pass#Brand123'),
+          disabled: false,
+          isActive: true,
+        },
+      });
+      await prisma.branchGrant.create({ data: { userId: user.id, branchId: branch.id, roleId: role.id } });
+
+      const env = loadEnv({
+        ...process.env,
+        NODE_ENV: 'test',
+        DATABASE_URL: testDbUrl!,
+        HELPDESK_SESSION_SECRET: process.env.HELPDESK_SESSION_SECRET || 'b'.repeat(64),
+        ERPNEXT_MODE: 'simulated',
+        LYSTLOC_MODE: 'simulated',
+      });
+      const app = createApp({
+        env,
+        prisma,
+        logger: new StructuredLogger('error', (line: string) => console.error(line)),
+        attachmentsDir: attachDir,
+        distDir: resolve('dist/client'),
+      });
+
+      const login = await request(app).post('/api/auth/login').send({
+        login: `brand.admin.${suffix}@example.com`,
+        password: 'Pass#Brand123',
+      });
+      assert.equal(login.status, 200);
+      const hdr = { Authorization: `Bearer ${login.body.token}`, 'x-branch-id': String(branch.id) };
+
+      // 1. Company & Branding + SVG XSS protection
+      const saveComp = await request(app).put('/api/settings/company').set(hdr).send({
+        companyName: 'Dreamzcraft Test Pvt. Ltd.',
+        appName: 'HelpDesk Pro',
+        shortName: 'Dreamzcraft',
+        primaryColor: '#0f6e56',
+        gstin: '05AAACD1234E1Z5',
+        email: 'ops@example.com',
+      });
+      assert.equal(saveComp.status, 200);
+      assert.equal(saveComp.body.companyName, 'Dreamzcraft Test Pvt. Ltd.');
+
+      const badSvg = `data:image/svg+xml;base64,${Buffer.from('<svg><script>alert(1)</script></svg>').toString('base64')}`;
+      const badLogo = await request(app).put('/api/settings/company/logo/light').set(hdr).send({ dataUrl: badSvg });
+      assert.equal(badLogo.status, 400);
+
+      const cleanPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const okLogo = await request(app).put('/api/settings/company/logo/light').set(hdr).send({ dataUrl: cleanPng });
+      assert.equal(okLogo.status, 200);
+      assert.ok(okLogo.body.logo?.includes('/api/public/branding/logo/light'));
+
+      const pubBrand = await request(app).get('/api/public/branding');
+      assert.equal(pubBrand.status, 200);
+      assert.equal(pubBrand.body.primaryColor, '#0f6e56');
+      const logoRes = await request(app).get('/api/public/branding/logo/light');
+      assert.equal(logoRes.status, 200);
+
+      // 2. Home Command Centre
+      const cmdRes = await request(app).get('/api/dashboard/command').set(hdr);
+      assert.equal(cmdRes.status, 200);
+      assert.equal(typeof cmdRes.body.cards?.total, 'number');
+      assert.equal(cmdRes.body.series?.daily?.length, 14);
+      assert.equal(typeof cmdRes.body.engineers?.available, 'number');
+
+      // 3. Bulk Assign (respects Q12 closed ticket skip) & CSV Export
+      const cust = await prisma.customer.create({
+        data: { branchId: branch.id, erpnextId: `BULK-${suffix}`, name: `Bulk Co ${suffix}`, status: 'Active' },
+      });
+      const openT = await prisma.ticket.create({
+        data: {
+          branchId: branch.id, localId: `LOC-OPEN-${suffix}`, ticketNumber: `TKT-OPEN-${suffix}`,
+          localStatus: 'New', isClosed: 0n, customerId: cust.id, companyName: cust.name, summary: '=1+1 Open Ticket',
+          createdAtUtc: new Date(),
+        },
+      });
+      const closedT = await prisma.ticket.create({
+        data: {
+          branchId: branch.id, localId: `LOC-CL-${suffix}`, ticketNumber: `TKT-CL-${suffix}`,
+          localStatus: 'Closed', isClosed: 1n, customerId: cust.id, companyName: cust.name, summary: 'Closed Ticket',
+          createdAtUtc: new Date(),
+        },
+      });
+
+      const bulkRes = await request(app).post('/api/tickets/bulk-assign').set(hdr).send({
+        ticketIds: [String(openT.id), String(closedT.id)],
+        agentUserId: String(user.id),
+      });
+      assert.equal(bulkRes.status, 200);
+      assert.equal(bulkRes.body.updated, 1);
+      assert.equal(bulkRes.body.skippedClosed, 1);
+
+      const csvRes = await request(app).get(`/api/tickets/export.csv?q=${encodeURIComponent(suffix)}`).set(hdr);
+      assert.equal(csvRes.status, 200);
+      assert.ok(csvRes.text.includes('Ticket No'));
+      assert.ok(csvRes.text.includes("'=1+1 Open Ticket"));
+
+      await prisma.recordActivity.deleteMany({ where: { branchId: branch.id, recordKey: 'ticket', recordId: openT.id } });
+      await prisma.ticket.deleteMany({ where: { id: { in: [openT.id, closedT.id] } } });
+      await prisma.customer.delete({ where: { id: cust.id } });
+      await prisma.branchGrant.deleteMany({ where: { userId: user.id } });
+      await prisma.user.delete({ where: { id: user.id } });
+    } finally {
       await prisma.$disconnect();
       rmSync(attachDir, { recursive: true, force: true });
     }

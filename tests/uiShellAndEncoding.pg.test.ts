@@ -66,7 +66,7 @@ test(
             { branchId: 1n, userId: engUser.id, roleId: engRole.id },
           ],
         });
-      });
+      }, { timeout: 20_000, maxWait: 10_000 });
 
       // Add a customer with 0 sites, 0 assets, 0 AMCs to match the reported case verbatim
       await prisma.customer.create({
