@@ -54,3 +54,17 @@
   - Customers with Billing / Primary / Shipping addresses: **513** billing, **98** primary, **91** shipping/service, **23** multi-address, **334** without any address in ERPNext
   - Customers with synced `Site`: **357** (**382** total `Site` rows, up from 1, all with `latitude: null, longitude: null`)
   - **Graphic Era Hill University** (`id: 833`): `defaultBillingAddressId: "Graphic Era Hill University-Billing"`, `hasDefaultText: true`, address `Dehradun, Uttarakhand 248002`, site `"Billing - Dehradun"` (`zone: "Dehradun"`, `state: "Uttarakhand"`).
+
+---
+
+## 4. Remaining 337 Customers & 382 Sites Completeness Audit (2026-12-17)
+
+- **337 Customers Without `CustomerAddress` Rows** (out of `851` active local customers):
+  - **334** ERPNext customers genuinely have **no** `Address` DocType record and **no** `primary_address` / `customer_primary_address` configured in ERPNext (`missingHasPrimaryRefInErp: 0`, `missingDisabledInErp: 0`).
+  - **3** local customers do not exist in ERPNext (`missingNotInErp: 3`) and already retain local `defaultAddressText`.
+  - Unfiltered ERPNext `Address` query returned `868` rows (`865` unique Address names): `542` linked to `Customer` (**100% synced** into `CustomerAddress`), `326` linked to `Supplier` (`292`), `Lead` (`12`), `Company` (`3`), `Prospect` (`1`), or unlinked (`18`). Zero pagination, filtering, or permission defects were found.
+- **382 `Site` Records Audit**:
+  - `1` native site with GPS + `381` ERPNext-synced sites (`378` `Billing`, `3` `Shipping`), all `381` with `latitude: null, longitude: null` (zero fabricated GPS).
+  - Zone distribution: `Dehradun` (`284`), `Rishikesh-Haridwar` (`84`), `Delhi NCR` (`10`), `Mumbai` (`3`), `Gujarat` (`1`).
+  - `SitesView` (`MastersViews.tsx`) updated to badge `Billing Address` vs `Shipping`/`Site` and display `Location not configured` when GPS is `null`; `NewCallView.tsx` displays a clear notice when a customer has no configured address/site, and `ConfigAndWorkforceViews.tsx` / `NewCallView.tsx` invalidate customer, site, and customer-context queries after sync/refresh.
+- **Verification**: `npm run typecheck`, `npx prisma validate`, `npm run build` (`2289` modules), `npm audit --omit=dev` (`0` vulns), `npm audit` (`0` vulns), and **28/28 automated suites (`46/46` tests)** passed sequentially against `helpdesk_pro_pern_test` (`0` failed, `0` skipped, `4m23s`). Live browser screenshot `reports/ui-repair/screenshots/address-sync/01-initial-pending.png` confirmed `Pending Selection` coverage and `-- Select Place of Supply --` on `http://localhost:5173/`.

@@ -444,7 +444,7 @@ export function SitesView() {
   });
   const sitesQuery = useQuery({
     queryKey: [branchId, 'stageb-sites'],
-    queryFn: () => apiFetch<{ items: Array<{ id: string; siteCode: string; siteName: string; city: string; zipCode: string; zone: string; latitude: string | null; longitude: string | null; geofenceM: number; status: string; customer: { name: string } }> }>(reqCtx, '/api/sites'),
+    queryFn: () => apiFetch<{ items: Array<{ id: string; siteCode: string; siteName: string; city: string; zipCode: string; zone: string; addressType?: string | null; latitude: string | null; longitude: string | null; geofenceM: number; status: string; customer: { name: string } }> }>(reqCtx, '/api/sites'),
   });
 
   useEffect(() => {
@@ -497,10 +497,33 @@ export function SitesView() {
             {(sitesQuery.data?.items ?? []).map(s => (
               <tr key={s.id} className="border-b border-[var(--border)] last:border-0">
                 <td className="py-2 pr-3 mono font-medium">{s.siteCode}</td>
-                <td className="py-2 pr-3">{s.siteName}<div className="text-[11px] text-[var(--text-secondary)]">{s.city}</div></td>
+                <td className="py-2 pr-3">
+                  <div>{s.siteName}</div>
+                  <div className="flex flex-wrap items-center gap-1 text-[11px] text-[var(--text-secondary)]">
+                    <span>{s.city}</span>
+                    {s.addressType === 'Billing' && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                        Billing Address
+                      </span>
+                    )}
+                    {(s.addressType === 'Shipping' || s.addressType === 'Site') && (
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                        {s.addressType}
+                      </span>
+                    )}
+                  </div>
+                </td>
                 <td className="py-2 pr-3">{s.customer?.name}</td>
                 <td className="py-2 pr-3">{s.zone} | <span className="mono">{s.zipCode}</span></td>
-                <td className="py-2 mono">{s.geofenceM}m ({s.latitude ?? '-'}, {s.longitude ?? '-'})</td>
+                <td className="py-2 text-xs">
+                  {s.latitude != null && s.longitude != null ? (
+                    <span className="mono">{s.geofenceM}m ({s.latitude}, {s.longitude})</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">
+                      Location not configured ({s.geofenceM}m geofence)
+                    </span>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

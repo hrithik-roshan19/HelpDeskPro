@@ -498,6 +498,9 @@ export function NewCallView(props: {
     try {
       const freshFsm = await apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json?refresh=1');
       await catalogQuery.refetch({ throwOnError: true });
+      if (customerId) {
+        await qc.invalidateQueries({ queryKey: [branchId, 'create-call-customer-context', customerId] });
+      }
       qc.setQueryData([branchId, 'fsm-data'], freshFsm);
       notify(`Master data refreshed (${freshFsm.companies.length} companies, ${freshFsm.services.length} services)`, 'ok');
     } catch (err) {
@@ -1228,6 +1231,12 @@ export function NewCallView(props: {
               <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => void handleSaveQuickSite()}>
                 Save Quick Site
               </button>
+            </div>
+          )}
+
+          {customerId && customerCtxQuery.isSuccess && (custCtx?.addresses?.length ?? 0) === 0 && (custCtx?.sites?.length ?? 0) === 0 && !custCtx?.customer?.defaultAddressText && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              No address configured in ERPNext for this customer. Enter Service/Billing addresses manually below or click <strong>+ Quick Site</strong> to register a service location.
             </div>
           )}
 

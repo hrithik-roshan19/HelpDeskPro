@@ -515,6 +515,10 @@ export function IntegrationsStatusView() {
       }
       qc.invalidateQueries({ queryKey: [branchId, 'stageb-integrations'] });
       qc.invalidateQueries({ queryKey: [branchId, 'erpnext-sync-logs'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-customers'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-sites'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'create-call-customer-context'] });
     },
     onError: (e: Error) => notify(e.message, 'err'),
   });
@@ -531,6 +535,10 @@ export function IntegrationsStatusView() {
       );
       qc.invalidateQueries({ queryKey: [branchId, 'stageb-integrations'] });
       qc.invalidateQueries({ queryKey: [branchId, 'erpnext-sync-logs'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-customers'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'stageb-sites'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'create-call-customer-context'] });
     },
     onError: (e: Error) => notify(e.message, 'err'),
   });
