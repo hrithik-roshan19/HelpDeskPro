@@ -9,6 +9,8 @@ import {
   captureReportAcknowledgement,
   createOrGetServiceReport,
   getReportEvidenceFile,
+  getServiceReportCounts,
+  listEligibleCallsForServiceReports,
   performEngineerJobAction,
   reviewServiceReport,
   submitServiceReport,
@@ -105,32 +107,60 @@ export function createFieldServiceReportRouter(
       const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? new Date(`${req.query.from}T00:00:00.000Z`) : undefined;
       const to = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? new Date(`${req.query.to}T00:00:00.000Z`) : undefined;
 
-      const items = await prisma.serviceReport.findMany({
-        where: {
+      const [items, counts] = await Promise.all([
+        prisma.serviceReport.findMany({
+          where: {
+            branchId,
+            isDeleted: false,
+            ...(status ? { status } : {}),
+            ...(customerId ? { customerId } : {}),
+            ...(engineerId ? { primaryEngineerId: engineerId } : {}),
+            ...((from || to) ? { visitDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+            ...(q ? {
+              OR: [
+                { reportNo: { contains: q, mode: 'insensitive' } },
+                { actualIssue: { contains: q, mode: 'insensitive' } },
+                { workPerformed: { contains: q, mode: 'insensitive' } },
+              ],
+            } : {}),
+            ...await reportScope(req, branchId),
+          },
+          include: {
+            acknowledgements: { select: { outcome: true, capturedAt: true, repName: true }, where: { isInvalidated: false }, orderBy: { capturedAt: 'desc' }, take: 1 },
+            _count: { select: { evidences: true, tasks: true, parts: true } },
+          },
+          orderBy: [{ visitDate: 'desc' }, { id: 'desc' }],
+          take: 200,
+        }),
+        getServiceReportCounts(prisma, {
           branchId,
-          isDeleted: false,
-          ...(status ? { status } : {}),
-          ...(customerId ? { customerId } : {}),
-          ...(engineerId ? { primaryEngineerId: engineerId } : {}),
-          ...((from || to) ? { visitDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
-          ...(q ? {
-            OR: [
-              { reportNo: { contains: q, mode: 'insensitive' } },
-              { actualIssue: { contains: q, mode: 'insensitive' } },
-              { workPerformed: { contains: q, mode: 'insensitive' } },
-            ],
-          } : {}),
-          ...await reportScope(req, branchId),
-        },
-        include: {
-          acknowledgements: { select: { outcome: true, capturedAt: true, repName: true }, where: { isInvalidated: false }, orderBy: { capturedAt: 'desc' }, take: 1 },
-          _count: { select: { evidences: true, tasks: true, parts: true } },
-        },
-        orderBy: [{ visitDate: 'desc' }, { id: 'desc' }],
-        take: 200,
-      });
+          actorUserId: getActor(req).userId,
+          roleCode: getAuthorizedBranch(req)?.roleCode ?? '',
+          permissions: getAuthorizedBranch(req)?.permissions ?? [],
+        }),
+      ]);
 
-      res.json(serializeJson({ items }));
+      res.json(serializeJson({ items, counts }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── 3b. List Eligible Assigned Calls for Create Service Report ──
+  router.get('/api/service-reports/eligible-calls', authenticate, requireBranchAccess('tickets:read'), fieldAccess, async (req, res, next) => {
+    try {
+      const grant = getAuthorizedBranch(req)!;
+      const branchId = BigInt(grant.branchId);
+      const actor = getActor(req);
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const result = await listEligibleCallsForServiceReports(prisma, {
+        branchId,
+        actorUserId: actor.userId,
+        roleCode: grant.roleCode,
+        permissions: grant.permissions,
+        q,
+      });
+      res.json(serializeJson(result));
     } catch (err) {
       next(err);
     }

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { escapeMapHtml, OsmMapView } from '../components/maps/OsmMap.tsx';
 import { RecordSidebar } from '../components/RecordSidebar.tsx';
-import { ApiError, apiFetch, todayIstDate } from '../lib/api.ts';
+import { ApiError, apiDownloadBlob, apiFetch, todayIstDate } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 import { Field, FormLabel, Badge, formatInr, MetricCard, PageHeader, type BadgeTone } from '../components/ui/Primitives.tsx';
 import { SearchableCombobox } from '../components/SearchableCombobox.tsx';
@@ -33,6 +33,11 @@ type ServiceCallRow = {
   actualCharge: string | null;
   invoiceStatus: string;
   invoiceRef: string | null;
+  customer?: { id: string; name: string } | null;
+  site?: { id: string; siteCode: string; siteName: string; address: string; city: string; state: string; latitude: string | number | null; longitude: string | number | null } | null;
+  ticket?: { id: string; ticketNumber: string | null; localId: string; summary: string; localStatus: string } | null;
+  visitDays?: Array<{ id: string; visitDate: string; engineerNames?: string }>;
+  serviceReports?: Array<{ id: string; reportNo: string; status: string; resolutionStatus: string; visitDayId: string | null; visitDate: string }>;
   paymentStatus: string;
   workDone: string | null;
   cancelReason: string | null;
@@ -158,6 +163,8 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
   const [activeFsrId, setActiveFsrId] = useState<string | null>(null);
+  const [arrivalModalJobId, setArrivalModalJobId] = useState<string | null>(null);
+  const [arrivalReason, setArrivalReason] = useState('Arrived at customer premises');
   const [detailTab, setDetailTab] = useState<'overview' | 'assign' | 'reschedule' | 'charges' | 'billing' | 'activity'>('overview');
 
   // New Service Call modal
@@ -294,7 +301,7 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
 
   const myJobsQuery = useQuery({
     queryKey: [branchId, 'phase2-my-jobs'],
-    queryFn: () => apiFetch<{ items: ServiceCallRow[] }>(reqCtx, '/api/my-jobs'),
+    queryFn: () => apiFetch<{ items: ServiceCallRow[]; currentEngineerId?: string | null }>(reqCtx, '/api/my-jobs'),
     enabled: Boolean(branchId) && tab === 'my-jobs',
   });
 
@@ -1194,66 +1201,178 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
             <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
               My Assigned Jobs
             </h3>
-            {(myJobsQuery.data?.items ?? []).map(job => (
-              <div key={job.id} className="rounded border border-[var(--border)] p-2.5 text-xs space-y-2 hover:border-[#0f6e56]">
-                <button
-                  type="button"
-                  onClick={() => openCallDetail(job)}
-                  className="w-full text-left"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="mono font-semibold text-[#0f6e56]">{job.callNo}</span>
-                    <Badge tone={statusTone(job.status)}>{job.status}</Badge>
+            {(myJobsQuery.data?.items ?? []).map(job => {
+              const myAssignment = (job.engineers as Array<{
+                engineerId: string;
+                acceptedAt?: string | null;
+                onTheWayAt?: string | null;
+                reachedAt?: string | null;
+                workStartedAt?: string | null;
+                leftSiteAt?: string | null;
+              }>).find(e => !myJobsQuery.data?.currentEngineerId || e.engineerId === myJobsQuery.data.currentEngineerId) ?? job.engineers[0];
+              const assignment = myAssignment as {
+                acceptedAt?: string | null;
+                onTheWayAt?: string | null;
+                reachedAt?: string | null;
+                workStartedAt?: string | null;
+              } | undefined;
+              const isCancelledOrClosed = job.status === 'Cancelled' || job.status === 'Completed';
+              const accepted = Boolean(assignment?.acceptedAt);
+              const onTheWay = Boolean(assignment?.onTheWayAt);
+              const reached = Boolean(assignment?.reachedAt);
+              const started = Boolean(assignment?.workStartedAt);
+              const latestReport = job.serviceReports?.[0] ?? null;
+              const reportActionLabel = !latestReport
+                ? 'Create Service Report'
+                : latestReport.status === 'Draft'
+                  ? 'Continue Draft Report'
+                  : latestReport.status === 'Correction Requested'
+                    ? 'Edit Correction Report'
+                    : latestReport.status === 'Approved'
+                      ? 'View Approved Report'
+                      : 'View Submitted Report';
+              const siteText = job.site
+                ? [job.site.siteName, job.site.city, job.site.state].filter(Boolean).join(', ')
+                : 'Site not specified';
+
+              return (
+                <div key={job.id} className="rounded border border-[var(--border)] p-2.5 text-xs space-y-2 hover:border-[#0f6e56]">
+                  <button
+                    type="button"
+                    onClick={() => openCallDetail(job)}
+                    className="w-full text-left"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="mono font-semibold text-[#0f6e56]">
+                        {job.callNo} {job.ticket?.ticketNumber ? `(${job.ticket.ticketNumber})` : ''}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {latestReport && (
+                          <Badge tone={latestReport.status === 'Approved' ? 'success' : latestReport.status === 'Draft' || latestReport.status === 'Correction Requested' ? 'warning' : 'info'}>
+                            {latestReport.reportNo}: {latestReport.status}
+                          </Badge>
+                        )}
+                        <Badge tone={statusTone(job.status)}>{job.status}</Badge>
+                      </div>
+                    </div>
+                    <div className="mt-1 font-medium">{job.customer?.name ?? 'Customer'} — {job.subject}</div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                      {siteText} {job.site && job.site.latitude == null ? '(No Site GPS)' : ''} | {job.scheduledDate ? job.scheduledDate.slice(0, 10) : 'Unscheduled'} {job.slotStart ?? ''}
+                    </div>
+                  </button>
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--border)]">
+                    <button
+                      type="button"
+                      className="hd-btn text-[11px]"
+                      disabled={isCancelledOrClosed || accepted}
+                      title={isCancelledOrClosed ? 'Call is closed or cancelled' : accepted ? 'Already accepted' : 'Accept assigned job'}
+                      onClick={() => void apiFetch(reqCtx, `/api/calls/${job.id}/job-action`, { method: 'POST', body: JSON.stringify({ action: 'accept' }) }).then(() => { notify('Job accepted', 'ok'); qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }); }).catch((e: Error) => notify(e.message, 'err'))}
+                    >
+                      {accepted ? 'Accepted' : 'Accept Job'}
+                    </button>
+                    <button
+                      type="button"
+                      className="hd-btn text-[11px]"
+                      disabled={isCancelledOrClosed || !accepted || onTheWay || reached}
+                      title={!accepted ? 'Accept the job first' : onTheWay || reached ? 'Already marked on the way' : 'Mark travel started'}
+                      onClick={() => void apiFetch(reqCtx, `/api/calls/${job.id}/job-action`, { method: 'POST', body: JSON.stringify({ action: 'on_the_way' }) }).then(() => { notify('Marked On the Way', 'ok'); qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }); }).catch((e: Error) => notify(e.message, 'err'))}
+                    >
+                      {onTheWay ? 'On the Way ✓' : 'On the Way'}
+                    </button>
+                    <button
+                      type="button"
+                      className="hd-btn text-[11px]"
+                      disabled={isCancelledOrClosed || !accepted || reached}
+                      title={!accepted ? 'Accept the job first' : reached ? 'Arrival already recorded' : 'Confirm arrival at customer site'}
+                      onClick={() => {
+                        setArrivalReason('Arrived at customer premises');
+                        setArrivalModalJobId(job.id);
+                      }}
+                    >
+                      {reached ? 'Reached Site ✓' : 'Reached Site'}
+                    </button>
+                    <button
+                      type="button"
+                      className="hd-btn text-[11px]"
+                      disabled={isCancelledOrClosed || !reached || started}
+                      title={!reached ? 'Record site arrival first' : started ? 'Work already started' : 'Start on-site work'}
+                      onClick={() => void apiFetch(reqCtx, `/api/calls/${job.id}/job-action`, { method: 'POST', body: JSON.stringify({ action: 'start_work' }) }).then(() => { notify('Work started', 'ok'); qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }); }).catch((e: Error) => notify(e.message, 'err'))}
+                    >
+                      {started ? 'Work Started ✓' : 'Start Work'}
+                    </button>
+                    <button
+                      type="button"
+                      className="hd-btn hd-btn-primary text-[11px]"
+                      disabled={job.status === 'Cancelled'}
+                      title={job.status === 'Cancelled' ? 'Cannot create report for cancelled call' : reportActionLabel}
+                      onClick={() => {
+                        if (latestReport) {
+                          setActiveFsrId(latestReport.id);
+                          return;
+                        }
+                        void apiFetch<{ report: { id: string } }>(reqCtx, `/api/service-reports/from-call/${job.id}`, { method: 'POST', body: JSON.stringify({}) })
+                          .then(res => {
+                            qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] });
+                            qc.invalidateQueries({ queryKey: [branchId, 'fsr-list'] });
+                            setActiveFsrId(res.report.id);
+                          })
+                          .catch((e: Error) => notify(e.message, 'err'));
+                      }}
+                    >
+                      {reportActionLabel}
+                    </button>
+                    {latestReport?.status === 'Approved' && (
+                      <button
+                        type="button"
+                        className="hd-btn text-[11px]"
+                        onClick={() => void apiDownloadBlob(reqCtx, `/api/service-reports/${latestReport.id}/pdf?download=1`, `${latestReport.reportNo}.pdf`).catch((e: Error) => notify(e.message, 'err'))}
+                      >
+                        Download Approved Report
+                      </button>
+                    )}
                   </div>
-                  <div className="mt-1 font-medium">{job.subject}</div>
-                  <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                    {job.scheduledDate ? job.scheduledDate.slice(0, 10) : 'Unscheduled'} {job.slotStart ?? ''}
+                </div>
+              );
+            })}
+            {arrivalModalJobId && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div className="hd-card w-full max-w-md p-4 space-y-3 text-xs">
+                  <h3 className="text-sm font-bold text-[#0f6e56]">Confirm Site Arrival</h3>
+                  <p className="text-[var(--text-secondary)]">
+                    Provide a manual arrival confirmation reason if site GPS coordinates are unavailable or outside geofence.
+                  </p>
+                  <input
+                    className="hd-input"
+                    value={arrivalReason}
+                    onChange={e => setArrivalReason(e.target.value)}
+                    placeholder="Manual arrival reason"
+                    aria-label="Manual arrival reason"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" className="hd-btn text-xs" onClick={() => setArrivalModalJobId(null)}>Cancel</button>
+                    <button
+                      type="button"
+                      className="hd-btn hd-btn-primary text-xs"
+                      onClick={() => {
+                        const targetId = arrivalModalJobId;
+                        void apiFetch(reqCtx, `/api/calls/${targetId}/job-action`, {
+                          method: 'POST',
+                          body: JSON.stringify({ action: 'reached', manualReason: arrivalReason.trim() || 'Arrived at customer premises' }),
+                        })
+                          .then(() => {
+                            setArrivalModalJobId(null);
+                            notify('Arrival recorded', 'ok');
+                            qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] });
+                          })
+                          .catch((e: Error) => notify(e.message, 'err'));
+                      }}
+                    >
+                      Confirm Arrival
+                    </button>
                   </div>
-                </button>
-                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--border)]">
-                  <button
-                    type="button"
-                    className="hd-btn text-[11px]"
-                    onClick={() => void apiFetch(reqCtx, `/api/calls/${job.id}/job-action`, { method: 'POST', body: JSON.stringify({ action: 'accept' }) }).then(() => { notify('Job accepted', 'ok'); qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }); }).catch((e: Error) => notify(e.message, 'err'))}
-                  >
-                    Accept Job
-                  </button>
-                  <button
-                    type="button"
-                    className="hd-btn text-[11px]"
-                    onClick={() => void apiFetch(reqCtx, `/api/calls/${job.id}/job-action`, { method: 'POST', body: JSON.stringify({ action: 'on_the_way' }) }).then(() => { notify('Marked On the Way', 'ok'); qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }); }).catch((e: Error) => notify(e.message, 'err'))}
-                  >
-                    On the Way
-                  </button>
-                  <button
-                    type="button"
-                    className="hd-btn text-[11px]"
-                    onClick={() => {
-                      const manualReason = window.prompt('Manual arrival reason (leave blank if site GPS is active):', 'Arrived at customer premises') ?? '';
-                      void apiFetch(reqCtx, `/api/calls/${job.id}/job-action`, { method: 'POST', body: JSON.stringify({ action: 'reached', manualReason }) })
-                        .then(() => { notify('Arrival recorded', 'ok'); qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }); })
-                        .catch((e: Error) => notify(e.message, 'err'));
-                    }}
-                  >
-                    Reached Site
-                  </button>
-                  <button
-                    type="button"
-                    className="hd-btn text-[11px]"
-                    onClick={() => void apiFetch(reqCtx, `/api/calls/${job.id}/job-action`, { method: 'POST', body: JSON.stringify({ action: 'start_work' }) }).then(() => { notify('Work started', 'ok'); qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] }); }).catch((e: Error) => notify(e.message, 'err'))}
-                  >
-                    Start Work
-                  </button>
-                  <button
-                    type="button"
-                    className="hd-btn hd-btn-primary text-[11px]"
-                    onClick={() => void apiFetch<{ report: { id: string } }>(reqCtx, `/api/service-reports/from-call/${job.id}`, { method: 'POST', body: JSON.stringify({}) }).then(res => setActiveFsrId(res.report.id)).catch((e: Error) => notify(e.message, 'err'))}
-                  >
-                    Service Report
-                  </button>
                 </div>
               </div>
-            ))}
+            )}
             {activeFsrId && <ServiceReportModal reportId={activeFsrId} onClose={() => setActiveFsrId(null)} />}
             {(myJobsQuery.data?.items.length ?? 0) === 0 && (
               <div className="py-6 text-center text-xs text-[var(--text-secondary)]">No jobs assigned to your account.</div>

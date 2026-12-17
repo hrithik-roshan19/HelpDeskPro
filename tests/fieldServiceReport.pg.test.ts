@@ -1,6 +1,6 @@
 import { PNG } from 'pngjs';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -43,12 +43,11 @@ test(
     const step = (msg: string) => console.log(`[FSR-STEP] ${new Date().toISOString()} ${msg}`);
 
     try {
-      step('1. Truncate & seed fixtures');
-      await prisma.$transaction(async tx => {
-        await tx.$executeRawUnsafe(
-          'TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ServiceCall", "Ticket", "service_reports", "number_sequences" RESTART IDENTITY CASCADE',
-        );
-      }, { timeout: 25_000, maxWait: 10_000 });
+      step('1a. Truncate');
+      await prisma.$executeRawUnsafe(
+        'TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ServiceCall", "Ticket", "service_reports", "number_sequences" RESTART IDENTITY CASCADE',
+      );
+      step('1b. Create tenant/branch/users');
 
       const tenant = await prisma.tenant.create({ data: { code: 't-fsr' } });
       const b1 = await prisma.branch.create({ data: { tenantId: tenant.id, code: 'DHN' } });
@@ -83,7 +82,9 @@ test(
         ],
       });
 
+      step('1c. seedStageBPrototypeDefaults');
       await seedStageBPrototypeDefaults(prisma, { branchId: b1.id });
+      step('1d. Create customer/site/asset/ticket/call');
       const cust = await prisma.customer.create({
         data: { branchId: b1.id, erpnextId: 'FSR-CUST-1', name: 'Graphic Era FSR Test', status: 'Active' },
       });
@@ -127,6 +128,32 @@ test(
       });
       await prisma.callEngineer.create({ data: { callId: call.id, engineerId: eng1.id, isLead: true } });
 
+      const call2 = await prisma.serviceCall.create({
+        data: {
+          branchId: b1.id, callNo: 'CALL-FSR-0002', ticketId: ticket.id, callType: 'Breakdown',
+          customerId: cust.id, siteId: site.id, categoryId: cat.id,
+          subject: 'Browser E2E multi-day visit check', priority: 'P2', coverage: 'Warranty',
+          status: 'Scheduled', scheduledDate: new Date('2026-12-17T00:00:00Z'), chargeType: 'Visit charge',
+        },
+      });
+      await prisma.callEngineer.create({ data: { callId: call2.id, engineerId: eng1.id, isLead: true } });
+      const vd1 = await prisma.callVisitDay.create({
+        data: { branchId: b1.id, callId: call2.id, engineerNames: 'Rohan Engineer', visitDate: new Date('2026-12-17T00:00:00Z'), note: 'Day 1 inspection' },
+      });
+      const vd2 = await prisma.callVisitDay.create({
+        data: { branchId: b1.id, callId: call2.id, engineerNames: 'Rohan Engineer', visitDate: new Date('2026-12-18T00:00:00Z'), note: 'Day 2 follow-up' },
+      });
+
+      const cancelledCall = await prisma.serviceCall.create({
+        data: {
+          branchId: b1.id, callNo: 'CALL-FSR-CANCEL', ticketId: ticket.id, callType: 'Breakdown',
+          customerId: cust.id, siteId: site.id, categoryId: cat.id,
+          subject: 'Cancelled call check', priority: 'P3', coverage: 'Warranty',
+          status: 'Cancelled', scheduledDate: new Date('2026-12-17T00:00:00Z'), chargeType: 'Visit charge',
+        },
+      });
+      await prisma.callEngineer.create({ data: { callId: cancelledCall.id, engineerId: eng1.id, isLead: true } });
+
       const env = loadEnv({
         ...process.env,
         NODE_ENV: 'test',
@@ -164,15 +191,35 @@ test(
       assert.equal(startRes.status, 200);
       assert.equal(startRes.body.call.status, 'In Progress');
 
-      // 2. Unauthorized engineer & cross-branch isolation
-      step('3. Create/get FSR');
+      // 2. Eligible calls, unauthorized engineer, duplicate prevention & cross-branch isolation
+      step('3. Eligible calls & Create/get FSR');
+      const eligEng1 = await request(app).get('/api/service-reports/eligible-calls').set(hdrEng1);
+      assert.equal(eligEng1.status, 200);
+      assert.equal(eligEng1.body.hasEngineerProfile, true);
+      assert.equal(eligEng1.body.items.length, 2); // excludes cancelledCall
+      assert.equal((await request(app).get('/api/service-reports/eligible-calls').set(hdrEng2)).body.items.length, 0);
+      assert.equal((await request(app).post(`/api/service-reports/from-call/${cancelledCall.id}`).set(hdrEng1).send({})).status, 400);
+
       assert.equal((await request(app).post(`/api/service-reports/from-call/${call.id}`).set(hdrEng2).send({})).status, 403);
       const createRep = await request(app).post(`/api/service-reports/from-call/${call.id}`).set(hdrEng1).send({});
       assert.equal(createRep.status, 200);
       const reportId = createRep.body.report.id as string;
       assert.match(createRep.body.report.reportNo, /^FSR-\d{4}-\d{5}$/);
+      // Duplicate call returns exact same draft ID
+      const dupRep = await request(app).post(`/api/service-reports/from-call/${call.id}`).set(hdrEng1).send({});
+      assert.equal(dupRep.status, 200);
+      assert.equal(dupRep.body.report.id, reportId);
       assert.equal((await request(app).get(`/api/service-reports/${reportId}`).set(hdrEng2)).status, 403);
       assert.equal((await request(app).get(`/api/service-reports/${reportId}`).set(hdrBranch2)).status, 404);
+
+      // Multi-day visit day 1 report check (day 2 remains separate for browser E2E)
+      const vd1Rep = await request(app).post(`/api/service-reports/from-call/${call2.id}`).set(hdrEng1).send({
+        visitDayId: String(vd1.id),
+        visitDate: '2026-12-17',
+      });
+      assert.equal(vd1Rep.status, 200);
+      assert.notEqual(vd1Rep.body.report.id, reportId);
+      assert.ok(vd2.id > vd1.id);
 
       // 3. Invalid evidence upload rejected (bad magic bytes), valid PNG accepted
       step('4. Evidence upload');
@@ -230,9 +277,24 @@ test(
       assert.equal(subRes.body.report.status, 'Submitted');
       assert.equal((await request(app).post(`/api/service-reports/${reportId}/submit`).set(hdrEng1).send({})).status, 409);
 
-      // 6. Coordinator review & approval + PDF generation + Customer/Asset History
-      step('7. Coordinator review & PDF');
+      // 6. Coordinator Correction Requested -> Engineer Resubmit -> Approval + PDF generation + Customer/Asset History
+      step('7. Coordinator review, correction & PDF');
       assert.equal((await request(app).post(`/api/service-reports/${reportId}/review`).set(hdrEng1).send({ decision: 'Approved' })).status, 403);
+      const corrRes = await request(app).post(`/api/service-reports/${reportId}/review`).set(hdrCoord).send({
+        decision: 'Correction Requested', correctionReason: 'Add testing notes before final approval',
+      });
+      assert.equal(corrRes.status, 200);
+      assert.equal(corrRes.body.report.status, 'Correction Requested');
+
+      // Engineer updates correction, re-signs, and resubmits
+      assert.equal((await request(app).put(`/api/service-reports/${reportId}`).set(hdrEng1).send({
+        testingPerformed: 'Printed 25 test pages with zero jams',
+      })).status, 200);
+      assert.equal((await request(app).post(`/api/service-reports/${reportId}/acknowledgement`).set(hdrEng1).send({
+        outcome: 'signed', repName: 'Dr. Sharma', repDesignation: 'IT Head', acknowledgedCheckbox: true, signatureDataUrl: SIG_PNG_DATA_URL,
+      })).status, 201);
+      assert.equal((await request(app).post(`/api/service-reports/${reportId}/submit`).set(hdrEng1).send({ engineerAckName: 'Rohan Engineer' })).status, 200);
+
       const appRes = await request(app).post(`/api/service-reports/${reportId}/review`).set(hdrCoord).send({
         decision: 'Approved', reviewNotes: 'Verified with before photo & customer signature',
       });
@@ -245,16 +307,17 @@ test(
       assert.equal(pdfRes.status, 200);
       assert.equal(pdfRes.headers['content-type'], 'application/pdf');
       assert.ok(Buffer.from(pdfRes.body).subarray(0, 4).toString('ascii') === '%PDF');
+      writeFileSync(resolve('reports/fsr/sample-fsr.pdf'), Buffer.from(pdfRes.body));
 
       const custHist = await request(app).get(`/api/service-history/customer/${cust.id}`).set(hdrCoord);
       assert.equal(custHist.status, 200);
-      assert.equal(custHist.body.items.length, 1);
+      assert.equal(custHist.body.items.length, 2);
       const assetHist = await request(app).get(`/api/service-history/asset/${asset.id}`).set(hdrCoord);
       assert.equal(assetHist.status, 200);
-      assert.equal(assetHist.body.items.length, 1);
+      assert.equal(assetHist.body.items.length, 2);
 
-      // 7. Cross-browser Playwright UI verification (Chromium, Firefox, WebKit at mobile/tablet/desktop)
-      step('8. Playwright cross-browser UI');
+      // 7. End-to-End Browser Workflow (Engineer My Jobs + Service Reports + Create Report Modal + Photo + Signature + Coordinator Approval)
+      step('8. Playwright E2E Engineer & Coordinator Workflow');
       server = await new Promise<import('node:http').Server>(res => {
         const s = app.listen(0, '127.0.0.1', () => res(s));
       });
@@ -262,6 +325,117 @@ test(
       const baseUrl = `http://127.0.0.1:${port}`;
       const chromePath = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(p => existsSync(p));
 
+      // 7a. Full Engineer -> Coordinator workflow in Chromium Desktop
+      const e2eBrowser = await chromium.launch({ ...(chromePath ? { executablePath: chromePath } : {}), headless: true });
+      let createdE2eReportNo = '';
+      try {
+        const engCtx = await e2eBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+        const page = await engCtx.newPage();
+        page.setDefaultTimeout(10000);
+        await page.addInitScript(([t, br]) => {
+          localStorage.setItem('helpdesk_auth_token', t);
+          localStorage.setItem('helpdesk_active_branch', br);
+        }, [loginEng1.body.token, String(b1.id)]);
+        await page.goto(baseUrl, { waitUntil: 'networkidle' });
+
+        // Engineer lands on My Jobs; perform lifecycle actions for CALL-FSR-0002
+        await page.waitForSelector('text=CALL-FSR-0002');
+        const call2Card = page.locator('div.rounded', { hasText: 'CALL-FSR-0002' }).first();
+        await call2Card.locator('button:has-text("Accept Job")').click();
+        await call2Card.locator('button:has-text("Accepted")').waitFor();
+        await call2Card.locator('button:has-text("On the Way")').click();
+        await call2Card.locator('button:has-text("On the Way ✓")').waitFor();
+        await call2Card.locator('button:has-text("Reached Site")').click();
+        await page.waitForSelector('text=Confirm Site Arrival');
+        await page.click('button:has-text("Confirm Arrival")');
+        await call2Card.locator('button:has-text("Reached Site ✓")').waitFor();
+        await call2Card.locator('button:has-text("Start Work")').click();
+        await call2Card.locator('button:has-text("Work Started ✓")').waitFor();
+        await page.screenshot({ path: join(shotDir, '01-engineer-my-jobs.png') });
+
+        // Open Service Reports page and verify "+ Create Report" button
+        await page.click('[data-nav="service-reports"]');
+        await page.waitForSelector('text=Digital Field Service Reports');
+        await page.waitForSelector('button:has-text("+ Create Report")');
+        await page.screenshot({ path: join(shotDir, '02-engineer-service-reports-create-btn.png') });
+
+        // Open Create Report modal, select Day 2 visit for CALL-FSR-0002, and create report
+        await page.click('button:has-text("+ Create Report")');
+        await page.waitForSelector('text=Create Field Service Report');
+        const modalCard = page.locator('div.rounded-lg', { hasText: 'CALL-FSR-0002' }).first();
+        await modalCard.waitFor();
+        await page.screenshot({ path: join(shotDir, '03-create-report-modal.png') });
+        await modalCard.locator('button:has-text("Create Service Report")').click();
+
+        // Verify auto-populated customer/site/asset details inside ServiceReportModal
+        await page.waitForSelector('text=Technical Inspection & Work Performed');
+        await page.waitForSelector('text=Graphic Era FSR Test');
+        await page.waitForSelector('text=AST-FSR-1');
+        const headingText = await page.locator('h2:has-text("Field Service Report:")').innerText();
+        createdE2eReportNo = headingText.replace('Field Service Report:', '').trim();
+
+        // Document work, complete mandatory task, save draft, upload PNG, sign, reload browser, reopen draft, submit
+        await page.locator('textarea').nth(0).fill('Fuser thermistor drift detected on Day 2');
+        await page.locator('textarea').nth(3).fill('Calibrated thermistor and ran 15-page burn-in test.');
+        await page.locator('select:has(option[value="Completed"])').first().selectOption('Completed');
+        await page.click('button:has-text("Save Draft")');
+        await page.waitForSelector('text=All changes saved');
+
+        // Upload valid PNG photograph via file input
+        const tmpPngPath = join(attachDir, 'e2e-photo.png');
+        writeFileSync(tmpPngPath, Buffer.from(TINY_PNG_B64, 'base64'));
+        await page.setInputFiles('input[type="file"][accept*="image/png"]', tmpPngPath);
+        await page.waitForSelector('text=e2e-photo.png');
+
+        // Capture customer digital signature on canvas
+        await page.fill('input[placeholder*="Customer Rep Name"]', 'Dr. Sharma');
+        await page.locator('input[type="checkbox"]').check();
+        const canvas = page.locator('canvas').first();
+        const box = await canvas.boundingBox();
+        assert.ok(box, 'Signature canvas bounding box missing');
+        await page.mouse.move(box.x + 20, box.y + 30);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 120, box.y + 50);
+        await page.mouse.up();
+        await page.click('button:has-text("Confirm Signature")');
+        await page.waitForSelector('img[alt="Customer Signature"]');
+        await page.screenshot({ path: join(shotDir, '04-fsr-form-photo-sig.png') });
+
+        // Reload page to verify persistence before submitting
+        await page.reload({ waitUntil: 'networkidle' });
+        await page.click('[data-nav="service-reports"]');
+        await page.waitForSelector(`text=${createdE2eReportNo}`);
+        const row = page.locator('tr', { hasText: createdE2eReportNo });
+        await row.locator('button:has-text("Continue Draft")').click();
+        await page.waitForSelector('text=e2e-photo.png');
+        await page.click('button:has-text("Submit Service Report")');
+        await page.waitForSelector('text=Status: Submitted');
+        await engCtx.close();
+
+        // 7b. Coordinator logs in, reviews and approves the submitted report
+        const coordCtx = await e2eBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+        const cPage = await coordCtx.newPage();
+        cPage.setDefaultTimeout(10000);
+        await cPage.addInitScript(([t, br]) => {
+          localStorage.setItem('helpdesk_auth_token', t);
+          localStorage.setItem('helpdesk_active_branch', br);
+        }, [loginCoord.body.token, String(b1.id)]);
+        await cPage.goto(baseUrl, { waitUntil: 'networkidle' });
+        await cPage.click('[data-nav="service-reports"]');
+        await cPage.waitForSelector(`text=${createdE2eReportNo}`);
+        const cRow = cPage.locator('tr', { hasText: createdE2eReportNo });
+        await cRow.locator('button:has-text("Review Report")').click();
+        await cPage.waitForSelector('text=Coordinator / Manager Review');
+        await cPage.fill('input[placeholder="Review notes..."]', 'Approved after reviewing photo & signature');
+        await cPage.click('button:has-text("Approve Report & Finalize PDF")');
+        await cPage.waitForSelector('text=Status: Approved');
+        await cPage.screenshot({ path: join(shotDir, '05-coordinator-review.png') });
+        await coordCtx.close();
+      } finally {
+        await e2eBrowser.close();
+      }
+
+      // 7c. Cross-browser responsive check (Chromium, Firefox, WebKit at mobile/tablet/desktop)
       for (const b of [
         { name: 'chromium', type: chromium, opts: chromePath ? { executablePath: chromePath } : {} },
         { name: 'firefox', type: firefox, opts: {} },
@@ -275,24 +449,18 @@ test(
             await page.addInitScript(([t, br]) => {
               localStorage.setItem('helpdesk_auth_token', t);
               localStorage.setItem('helpdesk_active_branch', br);
-            }, [loginCoord.body.token, String(b1.id)]);
+            }, [loginEng1.body.token, String(b1.id)]);
             await page.goto(baseUrl, { waitUntil: 'networkidle' });
             page.setDefaultTimeout(8000);
             const menu = page.getByLabel('Open navigation');
             if (await menu.isVisible()) await menu.click();
             await page.click('[data-nav="service-reports"]');
             await page.waitForSelector('text=Digital Field Service Reports');
-            await page.waitForSelector(`text=${createRep.body.report.reportNo}`);
+            await page.waitForSelector('button:has-text("+ Create Report")');
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
             assert.equal(overflow, false, `${b.name} ${vp.tag} overflow`);
-            if (b.name === 'chromium' && vp.tag === 'desktop') {
-              await page.screenshot({ path: join(shotDir, '01-service-reports-desktop.png') });
-              await page.click('button:has-text("View / Review")');
-              await page.waitForSelector('text=Technical Inspection & Work Performed');
-              await page.screenshot({ path: join(shotDir, '02-service-report-modal.png') });
-            }
             if (b.name === 'chromium' && vp.tag === 'mobile') {
-              await page.screenshot({ path: join(shotDir, '03-service-reports-mobile.png') });
+              await page.screenshot({ path: join(shotDir, '06-mobile-service-reports.png') });
             }
             await ctx.close();
           }

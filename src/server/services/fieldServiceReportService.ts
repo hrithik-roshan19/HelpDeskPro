@@ -258,6 +258,12 @@ export async function createOrGetServiceReport(
     include: { engineers: true, chargeLines: { orderBy: { sortOrder: 'asc' } } },
   });
   if (!call) throw new NotFoundError('Service call not found');
+  if (call.status === 'Cancelled') {
+    throw new BadRequestError('Cannot create a service report for a cancelled service call.');
+  }
+  if (call.engineers.length === 0) {
+    throw new BadRequestError('Assign an engineer to this service call before creating a service report.');
+  }
 
   const visit = input.visitDayId == null ? null : await prisma.callVisitDay.findFirst({
     where: { branchId, callId, id: input.visitDayId },
@@ -1009,4 +1015,199 @@ export async function reviewServiceReport(
 
     return updated;
   });
+}
+
+export async function getServiceReportCounts(
+  prisma: PrismaClient,
+  input: {
+    branchId: bigint;
+    actorUserId: bigint | null;
+    roleCode: string;
+    permissions: string[];
+  },
+) {
+  const isCoordinator =
+    input.permissions.includes('*')
+    || input.permissions.includes('tickets:close')
+    || input.permissions.includes('calls:approve')
+    || input.permissions.includes('reports:approve');
+
+  let engineerId: bigint | null = null;
+  let assignedCallIds: bigint[] | null = null;
+  if (!isCoordinator) {
+    if (!input.actorUserId || input.roleCode.toLowerCase() !== 'engineer') {
+      return { assignedJobs: 0, draft: 0, submitted: 0, approved: 0, hasEngineerProfile: false };
+    }
+    const eng = await prisma.engineer.findFirst({
+      where: { branchId: input.branchId, userId: input.actorUserId, isDeleted: false },
+      select: { id: true },
+    });
+    if (!eng) {
+      return { assignedJobs: 0, draft: 0, submitted: 0, approved: 0, hasEngineerProfile: false };
+    }
+    engineerId = eng.id;
+    const ces = await prisma.callEngineer.findMany({ where: { engineerId: eng.id }, select: { callId: true } });
+    assignedCallIds = ces.map(c => c.callId);
+  }
+
+  const callWhere = {
+    branchId: input.branchId,
+    isDeleted: false,
+    status: { not: 'Cancelled' },
+    ...(engineerId ? { engineers: { some: { engineerId } } } : { engineers: { some: {} } }),
+  };
+
+  const reportBaseWhere = {
+    branchId: input.branchId,
+    isDeleted: false,
+    isConsolidated: false,
+    ...(assignedCallIds ? { callId: { in: assignedCallIds } } : {}),
+  };
+
+  const [assignedJobs, grouped] = await Promise.all([
+    prisma.serviceCall.count({ where: callWhere }),
+    prisma.serviceReport.groupBy({
+      by: ['status'],
+      where: reportBaseWhere,
+      _count: { _all: true },
+    }),
+  ]);
+
+  let draft = 0;
+  let submitted = 0;
+  let approved = 0;
+  for (const g of grouped) {
+    if (g.status === 'Draft' || g.status === 'Correction Requested') draft += g._count._all;
+    else if (g.status === 'Submitted' || g.status === 'Under Review') submitted += g._count._all;
+    else if (g.status === 'Approved') approved += g._count._all;
+  }
+
+  return {
+    assignedJobs,
+    draft,
+    submitted,
+    approved,
+    hasEngineerProfile: isCoordinator || engineerId !== null,
+  };
+}
+
+export async function listEligibleCallsForServiceReports(
+  prisma: PrismaClient,
+  input: {
+    branchId: bigint;
+    actorUserId: bigint | null;
+    roleCode: string;
+    permissions: string[];
+    q?: string;
+  },
+) {
+  const isCoordinator =
+    input.permissions.includes('*')
+    || input.permissions.includes('tickets:close')
+    || input.permissions.includes('calls:approve')
+    || input.permissions.includes('reports:approve');
+
+  let engineerId: bigint | null = null;
+  if (!isCoordinator) {
+    if (!input.actorUserId || input.roleCode.toLowerCase() !== 'engineer') {
+      throw new ForbiddenError('Field service access required.');
+    }
+    const eng = await prisma.engineer.findFirst({
+      where: { branchId: input.branchId, userId: input.actorUserId, isDeleted: false },
+      select: { id: true },
+    });
+    if (!eng) {
+      return { items: [], hasEngineerProfile: false };
+    }
+    engineerId = eng.id;
+  }
+
+  const q = input.q?.trim().toLowerCase();
+  const rawCalls = await prisma.serviceCall.findMany({
+    where: {
+      branchId: input.branchId,
+      isDeleted: false,
+      status: { not: 'Cancelled' },
+      ...(engineerId ? { engineers: { some: { engineerId } } } : { engineers: { some: {} } }),
+    },
+    include: {
+      engineers: true,
+      visitDays: {
+        orderBy: [{ visitDate: 'asc' }, { id: 'asc' }],
+      },
+    },
+    orderBy: [{ scheduledDate: 'desc' }, { id: 'desc' }],
+    take: 150,
+  });
+
+  const callIds = rawCalls.map(c => c.id);
+  const customerIds = [...new Set(rawCalls.map(c => c.customerId))];
+  const siteIds = [...new Set(rawCalls.map(c => c.siteId))];
+  const ticketIds = [...new Set(rawCalls.map(c => c.ticketId).filter((id): id is bigint => id !== null))];
+  const engIds = [...new Set(rawCalls.flatMap(c => c.engineers.map(e => e.engineerId)))];
+
+  const [customers, sites, tickets, engineers, reports] = await Promise.all([
+    customerIds.length
+      ? prisma.customer.findMany({ where: { branchId: input.branchId, id: { in: customerIds } }, select: { id: true, name: true } })
+      : [],
+    siteIds.length
+      ? prisma.site.findMany({
+          where: { branchId: input.branchId, id: { in: siteIds } },
+          select: { id: true, siteCode: true, siteName: true, address: true, city: true, state: true, latitude: true, longitude: true },
+        })
+      : [],
+    ticketIds.length
+      ? prisma.ticket.findMany({
+          where: { branchId: input.branchId, id: { in: ticketIds } },
+          select: { id: true, ticketNumber: true, localId: true, summary: true, localStatus: true, coverageType: true },
+        })
+      : [],
+    engIds.length
+      ? prisma.engineer.findMany({ where: { branchId: input.branchId, id: { in: engIds } }, select: { id: true, displayName: true } })
+      : [],
+    callIds.length
+      ? prisma.serviceReport.findMany({
+          where: { branchId: input.branchId, callId: { in: callIds }, isDeleted: false, isConsolidated: false },
+          select: { id: true, callId: true, reportNo: true, visitDayId: true, visitDate: true, status: true, resolutionStatus: true, updatedAt: true },
+          orderBy: [{ visitDate: 'desc' }, { id: 'desc' }],
+        })
+      : [],
+  ]);
+
+  const customerMap = new Map(customers.map(c => [c.id.toString(), c]));
+  const siteMap = new Map(sites.map(s => [s.id.toString(), s]));
+  const ticketMap = new Map(tickets.map(t => [t.id.toString(), t]));
+  const engMap = new Map(engineers.map(e => [e.id.toString(), e]));
+  const reportMap = new Map<string, typeof reports>();
+  for (const r of reports) {
+    const k = r.callId.toString();
+    const arr = reportMap.get(k) ?? [];
+    arr.push(r);
+    reportMap.set(k, arr);
+  }
+
+  let items = rawCalls.map(c => ({
+    ...c,
+    customer: customerMap.get(c.customerId.toString()) ?? null,
+    site: siteMap.get(c.siteId.toString()) ?? null,
+    ticket: c.ticketId ? (ticketMap.get(c.ticketId.toString()) ?? null) : null,
+    serviceReports: reportMap.get(c.id.toString()) ?? [],
+    engineers: c.engineers.map(e => ({
+      ...e,
+      engineer: engMap.get(e.engineerId.toString()) ?? null,
+    })),
+  }));
+
+  if (q) {
+    items = items.filter(c =>
+      c.callNo.toLowerCase().includes(q)
+      || c.subject.toLowerCase().includes(q)
+      || (c.customer?.name ?? '').toLowerCase().includes(q)
+      || (c.site?.siteName ?? '').toLowerCase().includes(q)
+      || (c.site?.address ?? '').toLowerCase().includes(q)
+      || (c.ticket?.ticketNumber ?? '').toLowerCase().includes(q),
+    );
+  }
+
+  return { items: items.slice(0, 100), hasEngineerProfile: true };
 }

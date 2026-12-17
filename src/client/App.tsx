@@ -259,7 +259,7 @@ function AuthenticatedHelpDesk() {
         )}
         {activeView === 'rate-card' && <Phase2CallsViews initialTab="rate-card" />}
         {activeView === 'my-jobs' && <Phase2CallsViews initialTab="my-jobs" />}
-        {activeView === 'service-reports' && <ServiceReportsView />}
+        {activeView === 'service-reports' && <ServiceReportsView onNavigateMyJobs={() => setActiveView('my-jobs')} />}
         {activeView === 'blockers' && <VisitsBlockersView onSelectTicket={id => setSelectedTicketId(id)} />}
         {activeView === 'amc' && <AmcView />}
         {activeView === 'feedback' && <FeedbackView onSelectTicket={id => setSelectedTicketId(id)} />}

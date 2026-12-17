@@ -490,14 +490,60 @@ export function createPhase2CallsRouter(deps: {
       const eng = actor.userId
         ? await prisma.engineer.findFirst({ where: { branchId, userId: actor.userId, isDeleted: false } })
         : null;
-      const items = eng
+      const rawItems = eng
         ? await prisma.serviceCall.findMany({
             where: { branchId, isDeleted: false, engineers: { some: { engineerId: eng.id } } },
-            include: { engineers: true },
+            include: {
+              engineers: true,
+              visitDays: { orderBy: [{ visitDate: 'asc' }, { id: 'asc' }] },
+            },
             orderBy: [{ scheduledDate: 'asc' }, { id: 'desc' }],
           })
         : [];
-      res.json(serializeJson({ items }));
+      const callIds = rawItems.map(c => c.id);
+      const customerIds = [...new Set(rawItems.map(c => c.customerId))];
+      const siteIds = [...new Set(rawItems.map(c => c.siteId))];
+      const ticketIds = [...new Set(rawItems.map(c => c.ticketId).filter((id): id is bigint => id !== null))];
+      const [customers, sites, tickets, reports] = await Promise.all([
+        customerIds.length ? prisma.customer.findMany({ where: { branchId, id: { in: customerIds } }, select: { id: true, name: true } }) : [],
+        siteIds.length
+          ? prisma.site.findMany({
+              where: { branchId, id: { in: siteIds } },
+              select: { id: true, siteCode: true, siteName: true, address: true, city: true, state: true, latitude: true, longitude: true },
+            })
+          : [],
+        ticketIds.length
+          ? prisma.ticket.findMany({
+              where: { branchId, id: { in: ticketIds } },
+              select: { id: true, ticketNumber: true, localId: true, summary: true, localStatus: true },
+            })
+          : [],
+        callIds.length
+          ? prisma.serviceReport.findMany({
+              where: { branchId, callId: { in: callIds }, isDeleted: false, isConsolidated: false },
+              select: { id: true, callId: true, reportNo: true, status: true, resolutionStatus: true, visitDayId: true, visitDate: true },
+              orderBy: [{ visitDate: 'desc' }, { id: 'desc' }],
+            })
+          : [],
+      ]);
+      const customerMap = new Map(customers.map(c => [c.id.toString(), c]));
+      const siteMap = new Map(sites.map(s => [s.id.toString(), s]));
+      const ticketMap = new Map(tickets.map(t => [t.id.toString(), t]));
+      const reportMap = new Map<string, typeof reports>();
+      for (const r of reports) {
+        const k = r.callId.toString();
+        const arr = reportMap.get(k) ?? [];
+        arr.push(r);
+        reportMap.set(k, arr);
+      }
+      const items = rawItems.map(c => ({
+        ...c,
+        customer: customerMap.get(c.customerId.toString()) ?? null,
+        site: siteMap.get(c.siteId.toString()) ?? null,
+        ticket: c.ticketId ? (ticketMap.get(c.ticketId.toString()) ?? null) : null,
+        serviceReports: reportMap.get(c.id.toString()) ?? [],
+      }));
+      res.json(serializeJson({ items, currentEngineerId: eng?.id ?? null }));
     } catch (err) {
       next(err);
     }

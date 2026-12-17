@@ -84,6 +84,19 @@ export async function apiDownloadBlob(ctx: RequestContext, path: string, filenam
   URL.revokeObjectURL(url);
 }
 
+export async function apiPreviewBlob(ctx: RequestContext, path: string): Promise<void> {
+  const headers = new Headers();
+  if (ctx.token) headers.set('Authorization', `Bearer ${ctx.token}`);
+  if (ctx.branchId) headers.set('X-Branch-Id', ctx.branchId);
+  const res = await fetch(path, { headers });
+  if (res.status === 401 && ctx.onUnauthorized) ctx.onUnauthorized();
+  if (!res.ok) throw new ApiError(res.status, `Preview failed (HTTP ${res.status})`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank', 'noopener,noreferrer');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export function todayIstDate(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',

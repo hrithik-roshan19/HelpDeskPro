@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Field } from '../components/ui/Primitives.tsx';
+import { Badge, Field } from '../components/ui/Primitives.tsx';
 import { SignaturePad } from '../components/SignaturePad.tsx';
-import { apiDownloadBlob, apiFetch } from '../lib/api.ts';
+import { apiDownloadBlob, apiFetch, apiPreviewBlob } from '../lib/api.ts';
 import { useAuth } from '../lib/authContext.tsx';
 
 export type FsrTask = {
@@ -268,6 +268,7 @@ export function ServiceReportModal(props: {
       setDirty(false);
       qc.invalidateQueries({ queryKey: [branchId, 'fsr-detail', props.reportId] });
       qc.invalidateQueries({ queryKey: [branchId, 'fsr-list'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'fsr-eligible-calls'] });
       qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] });
       notify('Field Service Report submitted for review', 'ok');
     },
@@ -283,7 +284,9 @@ export function ServiceReportModal(props: {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: [branchId, 'fsr-detail', props.reportId] });
       qc.invalidateQueries({ queryKey: [branchId, 'fsr-list'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'fsr-eligible-calls'] });
       qc.invalidateQueries({ queryKey: [branchId, 'phase2-calls'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] });
       notify('Report review updated', 'ok');
     },
     onError: (e: Error) => notify(e.message, 'err'),
@@ -316,13 +319,22 @@ export function ServiceReportModal(props: {
           </div>
           <div className="flex items-center gap-2">
             {r && (
-              <button
-                type="button"
-                className="hd-btn text-xs"
-                onClick={() => void apiDownloadBlob(reqCtx, `/api/service-reports/${r.id}/pdf?download=1`, `${r.reportNo}.pdf`)}
-              >
-                Download PDF
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="hd-btn text-xs"
+                  onClick={() => void apiPreviewBlob(reqCtx, `/api/service-reports/${r.id}/pdf`)}
+                >
+                  Preview PDF
+                </button>
+                <button
+                  type="button"
+                  className="hd-btn text-xs"
+                  onClick={() => void apiDownloadBlob(reqCtx, `/api/service-reports/${r.id}/pdf?download=1`, `${r.reportNo}.pdf`)}
+                >
+                  Download PDF
+                </button>
+              </>
             )}
             <button type="button" className="hd-btn text-xs" onClick={handleClose}>
               Close
@@ -336,8 +348,22 @@ export function ServiceReportModal(props: {
               <div className="rounded-lg bg-[var(--bg-secondary)] p-3 grid gap-2 sm:grid-cols-2">
                 <div><strong>Customer:</strong> {String(custSnap.name ?? '-')}</div>
                 <div><strong>Ticket / Call:</strong> {String(custSnap.ticketNumber ?? '-')} / {String(custSnap.callNo ?? '-')}</div>
-                <div><strong>Site:</strong> {[siteSnap.siteCode, siteSnap.siteName, siteSnap.city].filter(Boolean).join(', ') || '-'}</div>
+                <div><strong>Contact:</strong> {[custSnap.contactName, custSnap.contactPhone, custSnap.contactEmail].filter(Boolean).join(' | ') || '-'}</div>
+                <div><strong>Coverage:</strong> {String(custSnap.coverage ?? '-')}</div>
+                <div><strong>Site &amp; Address:</strong> {[siteSnap.siteCode, siteSnap.siteName, siteSnap.address, siteSnap.city, siteSnap.state].filter(Boolean).join(', ') || '-'}</div>
                 <div><strong>Durations:</strong> Travel {r.travelDurationMin ?? '-'}m | Service {r.serviceDurationMin ?? '-'}m</div>
+                <div className="sm:col-span-2">
+                  <strong>Assigned Engineers:</strong>{' '}
+                  {Array.isArray(custSnap.engineers) && custSnap.engineers.length > 0
+                    ? custSnap.engineers.map((e: Record<string, unknown>) => String(e.name ?? '')).filter(Boolean).join(', ')
+                    : '-'}
+                </div>
+                {Array.isArray(r.assetSnapshots) && r.assetSnapshots.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <strong>Assets:</strong>{' '}
+                    {r.assetSnapshots.map(a => [a.assetCode, a.label, a.serialNumber ? `S/N: ${a.serialNumber}` : ''].filter(Boolean).join(' - ')).join(' | ')}
+                  </div>
+                )}
               </div>
 
               <details open className="hd-card p-3 space-y-2">
@@ -532,7 +558,7 @@ export function ServiceReportModal(props: {
                       <img src={activeAck.signatureDataUrl} alt="Customer Signature" className="h-20 rounded border bg-white p-1" />
                     )}
                   </div>
-                ) : (
+                ) : !locked ? (
                   <div className="space-y-2 pt-2">
                     <div className="flex flex-wrap gap-2">
                       <select className="hd-select w-52 text-xs" value={ackOutcome} onChange={e => setAckOutcome(e.target.value as typeof ackOutcome)}>
@@ -565,6 +591,8 @@ export function ServiceReportModal(props: {
                       </div>
                     )}
                   </div>
+                ) : (
+                  <div className="text-[11px] text-[var(--text-secondary)] pt-1">No active customer signature on this revision.</div>
                 )}
               </details>
 
@@ -608,13 +636,263 @@ export function ServiceReportModal(props: {
   );
 }
 
-export function ServiceReportsView() {
-  const { branchId, reqCtx } = useAuth();
+type EligibleCallItem = {
+  id: string;
+  callNo: string;
+  subject: string;
+  status: string;
+  scheduledDate: string | null;
+  slotStart: string | null;
+  customer: { id: string; name: string } | null;
+  site: {
+    id: string;
+    siteCode: string;
+    siteName: string;
+    address: string;
+    city: string;
+    state: string;
+    latitude: string | number | null;
+    longitude: string | number | null;
+  } | null;
+  ticket: {
+    id: string;
+    ticketNumber: string | null;
+    localId: string;
+    summary: string;
+    localStatus: string;
+  } | null;
+  visitDays: Array<{ id: string; visitDate: string; engineerNames?: string }>;
+  serviceReports: Array<{
+    id: string;
+    reportNo: string;
+    visitDayId: string | null;
+    visitDate: string;
+    status: string;
+    resolutionStatus: string;
+  }>;
+};
+
+function CreateServiceReportModal(props: {
+  onClose: () => void;
+  onReportOpened: (reportId: string) => void;
+  onNavigateMyJobs?: () => void;
+}) {
+  const { branchId, reqCtx, notify } = useAuth();
+  const qc = useQueryClient();
+  const [q, setQ] = useState('');
+  const [selectedVisitByCall, setSelectedVisitByCall] = useState<Record<string, string>>({});
+
+  const eligibleQ = useQuery({
+    queryKey: [branchId, 'fsr-eligible-calls', q],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (q.trim()) qs.set('q', q.trim());
+      return apiFetch<{ items: EligibleCallItem[]; hasEngineerProfile: boolean }>(
+        reqCtx,
+        `/api/service-reports/eligible-calls?${qs.toString()}`,
+      );
+    },
+    enabled: Boolean(branchId),
+  });
+
+  const createMut = useMutation({
+    mutationFn: async (input: { callId: string; visitDayId?: string | null; visitDate?: string | null }) =>
+      apiFetch<{ report: { id: string } }>(reqCtx, `/api/service-reports/from-call/${input.callId}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          visitDayId: input.visitDayId || null,
+          visitDate: input.visitDate || null,
+        }),
+      }),
+    onSuccess: res => {
+      qc.invalidateQueries({ queryKey: [branchId, 'fsr-list'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'fsr-eligible-calls'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] });
+      props.onReportOpened(res.report.id);
+    },
+    onError: (e: Error) => notify(e.message, 'err'),
+  });
+
+  const items = eligibleQ.data?.items ?? [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl bg-[var(--bg-primary)] shadow-2xl border border-[var(--border)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+          <div>
+            <h2 className="text-sm font-bold text-[#0f6e56]">Create Field Service Report</h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Select an assigned service call or visit day. Existing drafts open automatically without duplicates.
+            </p>
+          </div>
+          <button type="button" className="hd-btn text-xs" onClick={props.onClose}>Close</button>
+        </div>
+
+        <div className="border-b border-[var(--border)] px-4 py-2.5 flex flex-wrap items-center gap-2">
+          <input
+            className="hd-input flex-1 min-w-[200px] text-xs"
+            placeholder="Search by Call #, Ticket #, customer, site, or issue..."
+            value={q}
+            onChange={e => setQ(e.target.value)}
+            aria-label="Search eligible service calls"
+          />
+          {props.onNavigateMyJobs && (
+            <button
+              type="button"
+              className="hd-btn text-xs"
+              onClick={() => {
+                props.onClose();
+                props.onNavigateMyJobs?.();
+              }}
+            >
+              View My Jobs
+            </button>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+          {eligibleQ.isLoading && (
+            <div className="py-6 text-center text-[var(--text-secondary)]">Loading assigned service calls...</div>
+          )}
+          {eligibleQ.isError && (
+            <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-red-700">
+              Unable to load eligible service calls.
+            </div>
+          )}
+          {!eligibleQ.isLoading && !eligibleQ.isError && items.length === 0 && (
+            <div className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-secondary)] p-6 text-center space-y-2">
+              <div className="font-semibold text-[var(--text-primary)]">No eligible assigned service calls found</div>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                {eligibleQ.data?.hasEngineerProfile === false
+                  ? 'Your user account is not linked to an active engineer profile in this branch.'
+                  : 'You currently have no active service calls assigned. Check My Jobs or contact your coordinator.'}
+              </p>
+              {props.onNavigateMyJobs && (
+                <button
+                  type="button"
+                  className="hd-btn hd-btn-primary text-xs"
+                  onClick={() => {
+                    props.onClose();
+                    props.onNavigateMyJobs?.();
+                  }}
+                >
+                  View My Jobs
+                </button>
+              )}
+            </div>
+          )}
+
+          {items.map(call => {
+            const visitDays = call.visitDays ?? [];
+            const selectedVisitId = selectedVisitByCall[call.id] ?? (visitDays[visitDays.length - 1]?.id ?? '');
+            const selectedVisit = visitDays.find(v => v.id === selectedVisitId) ?? null;
+            const matchingReport = selectedVisit
+              ? call.serviceReports.find(r => r.visitDayId === selectedVisit.id)
+              : call.serviceReports[0];
+            const isDraft = matchingReport?.status === 'Draft' || matchingReport?.status === 'Correction Requested';
+            const siteAddr = call.site
+              ? [call.site.siteName, call.site.address, call.site.city, call.site.state].filter(Boolean).join(', ')
+              : 'Site not specified';
+
+            return (
+              <div key={call.id} className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="mono font-bold text-[#0f6e56]">{call.callNo}</span>
+                      <span className="mono text-[11px] text-[var(--text-secondary)]">
+                        Ticket: {call.ticket?.ticketNumber ?? call.ticket?.localId ?? '-'}
+                      </span>
+                      <Badge tone={call.status === 'In Progress' ? 'info' : call.status === 'Completed' ? 'success' : 'neutral'}>
+                        {call.status}
+                      </Badge>
+                    </div>
+                    <div className="mt-1 font-semibold text-[var(--text-primary)]">{call.customer?.name ?? 'Unknown Customer'}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">{siteAddr}</div>
+                  </div>
+                  <div className="text-right space-y-1">
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      Scheduled: <span className="mono">{call.scheduledDate ? call.scheduledDate.slice(0, 10) : 'Unscheduled'}</span>
+                    </div>
+                    <div>
+                      {matchingReport ? (
+                        <Badge tone={matchingReport.status === 'Approved' ? 'success' : isDraft ? 'warning' : 'info'}>
+                          {matchingReport.reportNo} ({matchingReport.status})
+                        </Badge>
+                      ) : (
+                        <Badge tone="neutral">No Report Yet</Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-[var(--text-primary)]">
+                  <strong>Issue:</strong> {call.subject || call.ticket?.summary || '-'}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border)]">
+                  {visitDays.length > 0 ? (
+                    <label className="flex items-center gap-2 text-[11px]">
+                      <span>Visit Day:</span>
+                      <select
+                        className="hd-select text-[11px] w-auto"
+                        value={selectedVisitId}
+                        onChange={e => setSelectedVisitByCall(prev => ({ ...prev, [call.id]: e.target.value }))}
+                      >
+                        {visitDays.map((v, idx) => (
+                          <option key={v.id} value={v.id}>
+                            Day {idx + 1} ({v.visitDate.slice(0, 10)}){v.engineerNames ? ` - ${v.engineerNames}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-secondary)]">Single visit / primary call date</span>
+                  )}
+
+                  <button
+                    type="button"
+                    className="hd-btn hd-btn-primary text-xs"
+                    disabled={createMut.isPending}
+                    onClick={() => {
+                      if (matchingReport) {
+                        props.onReportOpened(matchingReport.id);
+                        return;
+                      }
+                      createMut.mutate({
+                        callId: call.id,
+                        visitDayId: selectedVisit?.id ?? null,
+                        visitDate: selectedVisit ? selectedVisit.visitDate.slice(0, 10) : null,
+                      });
+                    }}
+                  >
+                    {matchingReport
+                      ? isDraft
+                        ? 'Continue Draft'
+                        : 'Open Report'
+                      : createMut.isPending
+                        ? 'Opening...'
+                        : 'Create Service Report'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ServiceReportsView(props?: { onNavigateMyJobs?: () => void }) {
+  const { branchId, reqCtx, can, notify } = useAuth();
+  const isCoordinator = can('tickets:close');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [openReportId, setOpenReportId] = useState<string | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
 
   const listQ = useQuery({
     queryKey: [branchId, 'fsr-list', search, status, from, to],
@@ -635,20 +913,65 @@ export function ServiceReportsView() {
           customerSnapshot: { name?: string; ticketNumber?: string; callNo?: string } | null;
           acknowledgements: Array<{ outcome: string; repName: string }>;
         }>;
+        counts?: { assignedJobs: number; draft: number; submitted: number; approved: number };
       }>(reqCtx, `/api/service-reports?${qs.toString()}`);
     },
     enabled: Boolean(branchId),
   });
 
+  const counts = listQ.data?.counts ?? { assignedJobs: 0, draft: 0, submitted: 0, approved: 0 };
+  const items = listQ.data?.items ?? [];
+
+  const rowActionLabel = (itemStatus: string) => {
+    if (itemStatus === 'Draft') return 'Continue Draft';
+    if (itemStatus === 'Correction Requested') return 'Edit Correction';
+    if (isCoordinator && (itemStatus === 'Submitted' || itemStatus === 'Under Review')) return 'Review Report';
+    return 'View Report';
+  };
+
   return (
     <div className="space-y-4">
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        <div className="hd-card p-3">
+          <div className="text-[11px] font-medium text-[var(--text-secondary)]">Assigned Jobs</div>
+          <div className="mt-1 text-xl font-bold text-[#0f6e56]">{counts.assignedJobs}</div>
+        </div>
+        <div className="hd-card p-3">
+          <div className="text-[11px] font-medium text-[var(--text-secondary)]">Draft / Correction</div>
+          <div className="mt-1 text-xl font-bold text-amber-700">{counts.draft}</div>
+        </div>
+        <div className="hd-card p-3">
+          <div className="text-[11px] font-medium text-[var(--text-secondary)]">Submitted / Review</div>
+          <div className="mt-1 text-xl font-bold text-blue-700">{counts.submitted}</div>
+        </div>
+        <div className="hd-card p-3">
+          <div className="text-[11px] font-medium text-[var(--text-secondary)]">Approved Reports</div>
+          <div className="mt-1 text-xl font-bold text-emerald-700">{counts.approved}</div>
+        </div>
+      </div>
+
       <div className="hd-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold">Digital Field Service Reports</h2>
             <p className="text-xs text-[var(--text-secondary)]">Visit documentation, photographic evidence, customer signatures, and PDF reports</p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {props?.onNavigateMyJobs && (
+              <button type="button" className="hd-btn text-xs" onClick={props.onNavigateMyJobs}>
+                View My Jobs
+              </button>
+            )}
+            <button
+              type="button"
+              className="hd-btn hd-btn-primary text-xs"
+              onClick={() => setCreateModalOpen(true)}
+            >
+              + Create Report
+            </button>
+          </div>
         </div>
+
         <div className="flex flex-wrap gap-2 text-xs">
           <input className="hd-input max-w-xs" placeholder="Search FSR #, issue, work..." value={search} onChange={e => setSearch(e.target.value)} />
           <select className="hd-select w-44" value={status} onChange={e => setStatus(e.target.value)}>
@@ -660,52 +983,86 @@ export function ServiceReportsView() {
           <input type="date" aria-label="FSR From" className="hd-input w-36" value={from} onChange={e => setFrom(e.target.value)} />
           <input type="date" aria-label="FSR To" className="hd-input w-36" value={to} onChange={e => setTo(e.target.value)} />
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
-                <th className="py-2 pr-3">Report #</th>
-                <th className="py-2 pr-3">Ticket / Call</th>
-                <th className="py-2 pr-3">Customer</th>
-                <th className="py-2 pr-3">Visit Date</th>
-                <th className="py-2 pr-3">Resolution</th>
-                <th className="py-2 pr-3">Signature</th>
-                <th className="py-2 pr-3">Review Status</th>
-                <th className="py-2">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(listQ.data?.items ?? []).map(item => (
-                <tr key={item.id} className="border-b border-[var(--border)] last:border-0">
-                  <td className="py-2 pr-3 mono font-semibold text-[#0f6e56]">{item.reportNo}</td>
-                  <td className="py-2 pr-3 mono">{item.customerSnapshot?.ticketNumber ?? '-'} / {item.customerSnapshot?.callNo ?? item.callId}</td>
-                  <td className="py-2 pr-3">{item.customerSnapshot?.name ?? '-'}</td>
-                  <td className="py-2 pr-3 mono">{item.visitDate.slice(0, 10)}</td>
-                  <td className="py-2 pr-3">{item.resolutionStatus}</td>
-                  <td className="py-2 pr-3">{item.acknowledgements[0]?.outcome ?? 'Pending'}</td>
-                  <td className="py-2 pr-3 font-medium">{item.status}</td>
-                  <td className="py-2 flex flex-wrap gap-1.5">
-                    <button type="button" className="hd-btn text-xs" onClick={() => setOpenReportId(item.id)}>View / Review</button>
-                    <button
-                      type="button"
-                      className="hd-btn text-xs"
-                      onClick={() => void apiDownloadBlob(reqCtx, `/api/service-reports/${item.id}/pdf?download=1`, `${item.reportNo}.pdf`)}
-                    >
-                      PDF
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {!(listQ.data?.items?.length) && (
-                <tr>
-                  <td colSpan={8} className="py-4 text-center text-[var(--text-secondary)]">No Field Service Reports found.</td>
-                </tr>
+
+        {items.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-secondary)] p-8 text-center space-y-3">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">No Field Service Reports found</div>
+            <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
+              Start a new service report from one of your assigned service calls, or review your job queue in My Jobs.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => setCreateModalOpen(true)}>
+                + Create Report
+              </button>
+              {props?.onNavigateMyJobs && (
+                <button type="button" className="hd-btn text-xs" onClick={props.onNavigateMyJobs}>
+                  View My Jobs
+                </button>
               )}
-            </tbody>
-          </table>
-        </div>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[var(--text-secondary)]">
+                  <th className="py-2 pr-3">Report #</th>
+                  <th className="py-2 pr-3">Ticket / Call</th>
+                  <th className="py-2 pr-3">Customer</th>
+                  <th className="py-2 pr-3">Visit Date</th>
+                  <th className="py-2 pr-3">Resolution</th>
+                  <th className="py-2 pr-3">Signature</th>
+                  <th className="py-2 pr-3">Review Status</th>
+                  <th className="py-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map(item => (
+                  <tr key={item.id} className="border-b border-[var(--border)] last:border-0">
+                    <td className="py-2 pr-3 mono font-semibold text-[#0f6e56]">{item.reportNo}</td>
+                    <td className="py-2 pr-3 mono">{item.customerSnapshot?.ticketNumber ?? '-'} / {item.customerSnapshot?.callNo ?? item.callId}</td>
+                    <td className="py-2 pr-3">{item.customerSnapshot?.name ?? '-'}</td>
+                    <td className="py-2 pr-3 mono">{item.visitDate.slice(0, 10)}</td>
+                    <td className="py-2 pr-3">{item.resolutionStatus}</td>
+                    <td className="py-2 pr-3">{item.acknowledgements[0]?.outcome ?? 'Pending'}</td>
+                    <td className="py-2 pr-3 font-medium">{item.status}</td>
+                    <td className="py-2 flex flex-wrap gap-1.5">
+                      <button type="button" className="hd-btn text-xs" onClick={() => setOpenReportId(item.id)}>
+                        {rowActionLabel(item.status)}
+                      </button>
+                      <button
+                        type="button"
+                        className="hd-btn text-xs"
+                        onClick={() => void apiPreviewBlob(reqCtx, `/api/service-reports/${item.id}/pdf`).catch((e: Error) => notify(e.message, 'err'))}
+                      >
+                        Preview PDF
+                      </button>
+                      <button
+                        type="button"
+                        className="hd-btn text-xs"
+                        onClick={() => void apiDownloadBlob(reqCtx, `/api/service-reports/${item.id}/pdf?download=1`, `${item.reportNo}.pdf`).catch((e: Error) => notify(e.message, 'err'))}
+                      >
+                        Download PDF
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
+      {createModalOpen && (
+        <CreateServiceReportModal
+          onClose={() => setCreateModalOpen(false)}
+          onReportOpened={reportId => {
+            setCreateModalOpen(false);
+            setOpenReportId(reportId);
+          }}
+          onNavigateMyJobs={props?.onNavigateMyJobs}
+        />
+      )}
       {openReportId && <ServiceReportModal reportId={openReportId} onClose={() => setOpenReportId(null)} />}
     </div>
   );
