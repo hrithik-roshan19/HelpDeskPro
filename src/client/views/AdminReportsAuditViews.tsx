@@ -16,6 +16,7 @@ export function AdminUsersRolesView() {
   const [createMode, setCreateMode] = useState<'invite' | 'temp_password'>('invite');
   const [additionalBranches, setAdditionalBranches] = useState<string[]>([]);
   const [engineerId, setEngineerId] = useState('');
+  const [createEngineerProfile, setCreateEngineerProfile] = useState(true);
   const [erpId, setErpId] = useState('');
   const [employeeCode, setEmployeeCode] = useState('');
   const [designation, setDesignation] = useState('');
@@ -55,8 +56,10 @@ export function AdminUsersRolesView() {
           createdAt: string;
           hasPendingInvite: boolean;
           isActive: boolean;
+          linkedEngineer?: { id: string; displayName: string; status: string; erpnextEmployeeId: string | null } | null;
           grants: Array<{ role: { code: string } }>;
         }>;
+        unlinkedEngineers?: Array<{ id: string; displayName: string; erpnextEmployeeId: string | null; phone: string }>;
       }>(reqCtx, `/api/admin/users?${qs.toString()}`);
     },
   });
@@ -126,7 +129,9 @@ export function AdminUsersRolesView() {
           ...(createMode === 'temp_password' ? { password, mustChangePassword: true } : {}),
           roleCode,
           mobile: mobile || null,
-          engineerId: engineerId || null, erpnextEmployeeId: erpId || null,
+          engineerId: engineerId || null,
+          createEngineerProfile: roleCode === 'Engineer' && !engineerId ? createEngineerProfile : false,
+          erpnextEmployeeId: erpId || null,
           employeeCode: employeeCode || null,
           designation: designation || null,
           department: department || null,
@@ -330,6 +335,7 @@ export function AdminUsersRolesView() {
                 <th className="py-2 pr-3">Employee / Email</th>
                 <th className="py-2 pr-3">Emp ID</th>
                 <th className="py-2 pr-3">Role</th>
+                <th className="py-2 pr-3">Engineer Mapping</th>
                 <th className="py-2 pr-3">Status</th>
                 <th className="py-2 pr-3">Last Login</th>
                 <th className="py-2">Actions</th>
@@ -350,6 +356,34 @@ export function AdminUsersRolesView() {
                         .then(() => qc.invalidateQueries({queryKey:[branchId,'admin-users']})).catch((e: Error) => notify(e.message,'err'))}>
                       {['Admin','Service Coordinator','Support Agent','Engineer','Manager','Director'].map(r => <option key={r}>{r}</option>)}
                     </select>}</td>
+                  <td className="py-2 pr-3 text-[11px]">
+                    {u.linkedEngineer ? (
+                      <Badge tone="success">Mapped: {u.linkedEngineer.displayName} (#{u.linkedEngineer.id})</Badge>
+                    ) : u.grants.some(g => g.role.code.toLowerCase() === 'engineer') ? (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge tone="warning">Unlinked Engineer</Badge>
+                        <button
+                          type="button"
+                          className="hd-btn text-[10px]"
+                          onClick={() =>
+                            void apiFetch(reqCtx, `/api/admin/users/${u.id}`, {
+                              method: 'PUT',
+                              body: JSON.stringify({ createEngineerProfile: true }),
+                            })
+                              .then(() => {
+                                notify('Native Engineer profile created & linked', 'ok');
+                                return qc.invalidateQueries({ queryKey: [branchId, 'admin-users'] });
+                              })
+                              .catch((e: Error) => notify(e.message, 'err'))
+                          }
+                        >
+                          Create &amp; Link Profile
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[var(--text-secondary)]">-</span>
+                    )}
+                  </td>
                   <td className="py-2 pr-3">
                     <Badge tone={u.isActive ? 'success' : u.accountStatus === 'Invited' ? 'warning' : 'danger'}>
                       {u.accountStatus || (u.isActive ? 'Active' : 'Deactivated')}
@@ -424,13 +458,54 @@ export function AdminUsersRolesView() {
               onChange={e => setAdditionalBranches(e.target.checked ? [...additionalBranches,g.branchId] : additionalBranches.filter(id => id !== g.branchId))}/>
               Also grant access to {g.branchName ?? g.branchCode}
             </label>)}
-          <input className="hd-input" aria-label="Native engineer ID" placeholder="Native engineer ID" inputMode="numeric" value={engineerId} onChange={e => setEngineerId(e.target.value)} />
-          <input className="hd-input" aria-label="ERPNext employee ID" placeholder="ERPNext employee ID" value={erpId} onChange={e => setErpId(e.target.value)} />
           <Field label="Role" required>
             <select className="hd-select" value={roleCode} onChange={e => setRoleCode(e.target.value)} aria-label="User Role">
               {['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director'].map(r => <option key={r} value={r}>{r}</option>)}
             </select>
           </Field>
+          {roleCode === 'Engineer' && (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5 space-y-2 text-xs">
+              <div className="font-semibold text-[#0f6e56]">Engineer Profile Mapping</div>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  checked={createEngineerProfile && !engineerId}
+                  onChange={() => { setEngineerId(''); setCreateEngineerProfile(true); }}
+                />
+                <span>Create new native Engineer profile automatically</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  checked={!createEngineerProfile || Boolean(engineerId)}
+                  onChange={() => setCreateEngineerProfile(false)}
+                />
+                <span>Link an existing unlinked Engineer record</span>
+              </label>
+              {(!createEngineerProfile || Boolean(engineerId)) && (
+                <select
+                  className="hd-select text-xs"
+                  aria-label="Select existing unlinked engineer"
+                  value={engineerId}
+                  onChange={e => setEngineerId(e.target.value)}
+                >
+                  <option value="">Select unlinked Engineer in branch…</option>
+                  {(usersQ.data?.unlinkedEngineers ?? []).map(eng => (
+                    <option key={eng.id} value={eng.id}>
+                      {eng.displayName} (#{eng.id}){eng.erpnextEmployeeId ? ` - ${eng.erpnextEmployeeId}` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <input className="hd-input text-xs" aria-label="ERPNext employee ID" placeholder="Optional ERPNext employee ID" value={erpId} onChange={e => setErpId(e.target.value)} />
+            </div>
+          )}
+          {roleCode !== 'Engineer' && (
+            <div className="grid grid-cols-2 gap-2">
+              <input className="hd-input text-xs" aria-label="Native engineer ID" placeholder="Native engineer ID" inputMode="numeric" value={engineerId} onChange={e => setEngineerId(e.target.value)} />
+              <input className="hd-input text-xs" aria-label="ERPNext employee ID" placeholder="ERPNext employee ID" value={erpId} onChange={e => setErpId(e.target.value)} />
+            </div>
+          )}
           <button type="submit" className="hd-btn hd-btn-primary w-full" disabled={createMut.isPending}>
             {createMut.isPending ? 'Creating…' : createMode === 'invite' ? 'Create & Generate Invite' : 'Create User'}
           </button>

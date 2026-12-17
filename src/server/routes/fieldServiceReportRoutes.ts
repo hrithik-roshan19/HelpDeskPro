@@ -39,7 +39,13 @@ export function createFieldServiceReportRouter(
   const router = express.Router();
   const fieldAccess: RequestHandler = (req, _res, next) => {
     const grant = getAuthorizedBranch(req)!;
-    if (grant.permissions.includes('*') || grant.permissions.includes('tickets:close') || grant.roleCode.toLowerCase() === 'engineer') return next();
+    if (
+      grant.permissions.includes('*')
+      || grant.permissions.includes('tickets:close')
+      || grant.permissions.includes('calls:approve')
+      || grant.permissions.includes('reports:approve')
+      || grant.roleCode.toLowerCase() === 'engineer'
+    ) return next();
     next(new ForbiddenError('Field service access required.'));
   };
 

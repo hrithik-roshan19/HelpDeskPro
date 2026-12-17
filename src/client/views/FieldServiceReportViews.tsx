@@ -99,6 +99,49 @@ export type ServiceReportDetail = {
   acknowledgements: FsrAck[];
 };
 
+function EvidenceThumbnail(props: { reportId: string; evidence: FsrEvidence }) {
+  const { reqCtx } = useAuth();
+  const [src, setSrc] = useState<string | null>(null);
+  const isImg = props.evidence.mimeType.startsWith('image/');
+
+  useEffect(() => {
+    if (!isImg) return;
+    let revoked = false;
+    let objUrl: string | null = null;
+    const headers = new Headers();
+    if (reqCtx.token) headers.set('Authorization', `Bearer ${reqCtx.token}`);
+    if (reqCtx.branchId) headers.set('X-Branch-Id', reqCtx.branchId);
+    fetch(`/api/service-reports/${props.reportId}/evidence/${props.evidence.id}`, { headers })
+      .then(res => (res.ok ? res.blob() : null))
+      .then(blob => {
+        if (!blob || revoked) return;
+        objUrl = URL.createObjectURL(blob);
+        setSrc(objUrl);
+      })
+      .catch(() => {});
+    return () => {
+      revoked = true;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [isImg, props.reportId, props.evidence.id, reqCtx.token, reqCtx.branchId]);
+
+  if (!isImg) return null;
+  if (!src) {
+    return (
+      <div className="flex h-28 w-full items-center justify-center rounded border border-dashed border-[var(--border)] bg-[var(--bg-secondary)] text-[10px] text-[var(--text-secondary)]">
+        Loading preview...
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={props.evidence.caption || props.evidence.originalName}
+      className="h-28 w-full rounded border border-[var(--border)] object-cover bg-white"
+    />
+  );
+}
+
 const RESOLUTION_OPTIONS = [
   'Resolved',
   'Partially Resolved',
@@ -532,16 +575,29 @@ export function ServiceReportModal(props: {
                 )}
                 <div className="grid gap-2 sm:grid-cols-3 pt-2">
                   {r.evidences.map(ev => (
-                    <div key={ev.id} className="rounded border border-[var(--border)] p-2 space-y-1">
-                      <div className="font-medium uppercase text-[10px] text-[#0f6e56]">{ev.category}</div>
-                      <div className="truncate font-medium">{ev.caption || ev.originalName}</div>
-                      <button
-                        type="button"
-                        className="hd-btn text-[11px]"
-                        onClick={() => void apiDownloadBlob(reqCtx, `/api/service-reports/${r.id}/evidence/${ev.id}`, ev.originalName)}
-                      >
-                        View / Download
-                      </button>
+                    <div key={ev.id} className="rounded border border-[var(--border)] p-2 space-y-1.5 bg-[var(--bg-primary)]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold uppercase text-[10px] text-[#0f6e56]">{ev.category}</span>
+                        <span className="text-[10px] text-[var(--text-secondary)]">{ev.uploadedAt ? ev.uploadedAt.slice(0, 10) : ''}</span>
+                      </div>
+                      <EvidenceThumbnail reportId={r.id} evidence={ev} />
+                      <div className="truncate font-medium" title={ev.caption || ev.originalName}>{ev.caption || ev.originalName}</div>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          className="hd-btn text-[11px]"
+                          onClick={() => void apiPreviewBlob(reqCtx, `/api/service-reports/${r.id}/evidence/${ev.id}`)}
+                        >
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          className="hd-btn text-[11px]"
+                          onClick={() => void apiDownloadBlob(reqCtx, `/api/service-reports/${r.id}/evidence/${ev.id}`, ev.originalName)}
+                        >
+                          Download
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -755,17 +811,43 @@ function CreateServiceReportModal(props: {
             <div className="py-6 text-center text-[var(--text-secondary)]">Loading assigned service calls...</div>
           )}
           {eligibleQ.isError && (
-            <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-red-700">
-              Unable to load eligible service calls.
+            <div className="rounded-lg border border-red-300 bg-red-50 p-4 space-y-2 text-red-800">
+              <div className="font-semibold">Unable to load eligible service calls.</div>
+              <div className="text-[11px]">
+                {(eligibleQ.error as { status?: number })?.status
+                  ? `Diagnostic reference: HTTP ${(eligibleQ.error as { status?: number }).status}`
+                  : 'Please check your connection or retry.'}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => void eligibleQ.refetch()}>
+                  Retry
+                </button>
+                {props.onNavigateMyJobs && (
+                  <button
+                    type="button"
+                    className="hd-btn text-xs"
+                    onClick={() => {
+                      props.onClose();
+                      props.onNavigateMyJobs?.();
+                    }}
+                  >
+                    View My Jobs
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {!eligibleQ.isLoading && !eligibleQ.isError && items.length === 0 && (
             <div className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-secondary)] p-6 text-center space-y-2">
-              <div className="font-semibold text-[var(--text-primary)]">No eligible assigned service calls found</div>
+              <div className="font-semibold text-[var(--text-primary)]">
+                {eligibleQ.data?.hasEngineerProfile === false
+                  ? 'Engineer Profile Not Linked'
+                  : 'No Eligible Service Calls'}
+              </div>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 {eligibleQ.data?.hasEngineerProfile === false
-                  ? 'Your user account is not linked to an active engineer profile in this branch.'
-                  : 'You currently have no active service calls assigned. Check My Jobs or contact your coordinator.'}
+                  ? 'Your account is not linked to an Engineer profile. Please contact your administrator.'
+                  : 'No eligible service calls are currently assigned to you. Please contact your coordinator or check My Jobs.'}
               </p>
               {props.onNavigateMyJobs && (
                 <button

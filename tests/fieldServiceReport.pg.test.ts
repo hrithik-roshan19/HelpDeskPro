@@ -230,10 +230,15 @@ test(
       assert.equal(badEv.status, 400);
 
       const goodEv = await request(app).post(`/api/service-reports/${reportId}/evidence`).set(hdrEng1).send({
-        originalName: 'before-printer.png', mimeType: 'image/png', category: 'before', caption: 'Fuser roller before service',
+        originalName: 'before-printer.png', mimeType: 'image/png', category: 'before', caption: 'Fuser roller before service (फ्यूज़र रोलर)',
         base64Data: TINY_PNG_B64,
       });
       assert.equal(goodEv.status, 201);
+      const afterEv = await request(app).post(`/api/service-reports/${reportId}/evidence`).set(hdrEng1).send({
+        originalName: 'after-printer.png', mimeType: 'image/png', category: 'after', caption: 'Cleaned & calibrated printer (₹48,000.00 AMC)',
+        base64Data: TINY_PNG_B64,
+      });
+      assert.equal(afterEv.status, 201);
       assert.equal((await request(app).get('/api/service-reports/' + reportId + '/evidence/' + goodEv.body.evidence.id).set(hdrEng2)).status, 403);
       assert.equal((await request(app).post('/api/service-reports/' + reportId + '/review').set(hdrEng1).send({decision:'Approved'})).status,403);
 
@@ -242,10 +247,13 @@ test(
       const taskId = createRep.body.report.tasks[0].id as string;
       const saveDraft = await request(app).put(`/api/service-reports/${reportId}`).set(hdrEng1).send({
         actualIssue: 'फ्यूज़र रोलर घिस गया था (Fuser roller worn out)',
+        inspectionFindings: 'Thermal fuse and pickup roller inspected; ₹48,000.00 AMC coverage verified.',
+        rootCause: 'High print volume wear on fuser sleeve (अत्यधिक प्रिंटिंग के कारण खराबी)',
         workPerformed: 'Replaced fuser roller and tested 20 pages; प्रिंटिंग अब बिल्कुल साफ है।',
+        recommendations: 'Schedule preventive maintenance every 90 days (नियमित जांच कराएं).',
         resolutionStatus: 'Resolved',
         tasks: [{ id: taskId, title: 'Inspect fuser assembly', status: 'Completed', remarks: 'Replaced worn roller', isMandatory: true }],
-        parts: [{ itemCode: 'PRT-001', itemName: 'Fuser Roller Kit', qty: 1, unit: 'Nos', coverageType: 'Warranty', isEstimated: false }],
+        parts: [{ itemCode: 'PRT-001', itemName: 'Fuser Roller Kit', qty: 1, unit: 'Nos', coverageType: 'Warranty', isEstimated: false, unitRate: 4500 }],
       });
       assert.equal(saveDraft.status, 200);
 
@@ -431,6 +439,70 @@ test(
         await cPage.waitForSelector('text=Status: Approved');
         await cPage.screenshot({ path: join(shotDir, '05-coordinator-review.png') });
         await coordCtx.close();
+
+        // 7b-2. Admin creates a brand-new Engineer via /api/admin/users (auto-creates Engineer profile), activates, checks 0-jobs state in Create Report modal
+        const newEngCreate = await request(app).post('/api/admin/users').set(hdrCoord).send({
+          login: 'hrithik.test@example.com',
+          fullName: 'Hrithik Test Engineer',
+          roleCode: 'Engineer',
+          mode: 'invite',
+          createEngineerProfile: true,
+          mobile: '9876543210',
+        });
+        assert.equal(newEngCreate.status, 201);
+        assert.ok(newEngCreate.body.inviteUrl);
+        const invToken = new URLSearchParams(newEngCreate.body.inviteUrl.split('?')[1]).get('token');
+        const actRes = await request(app).post('/api/auth/activate').send({ token: invToken, password: 'Pass#NewEng123', confirmPassword: 'Pass#NewEng123' });
+        assert.equal(actRes.status, 200);
+        const loginNewEng = await request(app).post('/api/auth/login').send({ login: 'hrithik.test@example.com', password: 'Pass#NewEng123' });
+        assert.equal(loginNewEng.status, 200);
+
+        const zeroCtx = await e2eBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+        const zPage = await zeroCtx.newPage();
+        zPage.setDefaultTimeout(10000);
+        await zPage.addInitScript(([t, br]) => {
+          localStorage.setItem('helpdesk_auth_token', t);
+          localStorage.setItem('helpdesk_active_branch', br);
+        }, [loginNewEng.body.token, String(b1.id)]);
+        await zPage.goto(baseUrl, { waitUntil: 'networkidle' });
+        await zPage.click('[data-nav="service-reports"]');
+        await zPage.click('button:has-text("+ Create Report")');
+        await zPage.waitForSelector('text=No eligible service calls are currently assigned to you.');
+        await zPage.screenshot({ path: join(shotDir, '07-new-engineer-zero-jobs.png') });
+        await zeroCtx.close();
+
+        // Admin Users page shows Engineer Mapping badges and allows linking an unlinked Engineer
+        const unlinkedUser = await request(app).post('/api/admin/users').set(hdrCoord).send({
+          login: 'unlinked.eng@example.com',
+          fullName: 'Unlinked Engineer',
+          roleCode: 'Engineer',
+          mode: 'temp_password',
+          password: 'Pass#Unlinked1',
+          createEngineerProfile: false,
+        });
+        assert.equal(unlinkedUser.status, 201);
+        const adminCtx = await e2eBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+        const aPage = await adminCtx.newPage();
+        aPage.setDefaultTimeout(10000);
+        await aPage.addInitScript(([t, br]) => {
+          localStorage.setItem('helpdesk_auth_token', t);
+          localStorage.setItem('helpdesk_active_branch', br);
+        }, [loginCoord.body.token, String(b1.id)]);
+        await aPage.goto(baseUrl, { waitUntil: 'networkidle' });
+        await aPage.click('[data-nav="admin-users"]');
+        await aPage.waitForSelector('text=Mapped: Hrithik Test Engineer');
+        await aPage.waitForSelector('text=Unlinked Engineer');
+        await aPage.screenshot({ path: join(shotDir, '08-admin-engineer-mapping.png') });
+        await adminCtx.close();
+
+        // Render sample-fsr.pdf in headless Chrome to verify visual layout
+        const pdfCtx = await e2eBrowser.newContext({ viewport: { width: 1200, height: 1600 } });
+        const pdfPage = await pdfCtx.newPage();
+        const pdfFileUrl = `file:///${resolve('reports/fsr/sample-fsr.pdf').replace(/\\/g, '/')}`;
+        await pdfPage.goto(pdfFileUrl, { waitUntil: 'networkidle' }).catch(() => {});
+        await pdfPage.waitForTimeout(1000);
+        await pdfPage.screenshot({ path: join(shotDir, 'pdf-rendered.png') });
+        await pdfCtx.close();
       } finally {
         await e2eBrowser.close();
       }

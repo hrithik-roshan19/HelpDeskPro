@@ -402,24 +402,37 @@ export function createStageDAdminAndReportsRouter(deps: {
         orderBy: { id: 'asc' },
       });
 
-      const pendingInvites = await prisma.userAuthToken.findMany({
-        where: {
-          branchId,
-          kind: 'invite',
-          usedAt: null,
-          revokedAt: null,
-          expiresAt: { gt: new Date() },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
+      const [pendingInvites, branchEngineers] = await Promise.all([
+        prisma.userAuthToken.findMany({
+          where: {
+            branchId,
+            kind: 'invite',
+            usedAt: null,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        prisma.engineer.findMany({
+          where: { branchId, isDeleted: false, status: 'Active' },
+          select: { id: true, userId: true, displayName: true, erpnextEmployeeId: true, phone: true, status: true },
+          orderBy: { displayName: 'asc' },
+        }),
+      ]);
       const inviteMap = new Map(pendingInvites.map(inv => [inv.userId.toString(), inv.expiresAt]));
+      const engByUserMap = new Map(
+        branchEngineers.filter(e => e.userId !== null).map(e => [e.userId!.toString(), e]),
+      );
+      const unlinkedEngineers = branchEngineers.filter(e => e.userId === null);
 
       res.json(serializeJson({
         users: users.map(u => ({
           ...u,
           hasPendingInvite: inviteMap.has(u.id.toString()),
           inviteExpiresAt: inviteMap.get(u.id.toString()) ?? null,
+          linkedEngineer: engByUserMap.get(u.id.toString()) ?? null,
         })),
+        unlinkedEngineers,
       }));
     } catch (err) {
       next(err);
@@ -441,6 +454,8 @@ export function createStageDAdminAndReportsRouter(deps: {
     department: z.string().trim().max(128).nullable().optional(),
     telegramChatId: z.string().trim().max(64).nullable().optional(),
     engineerId: z.coerce.bigint().nullable().optional(),
+    createEngineerProfile: z.boolean().optional(),
+    engineerDisplayName: z.string().trim().max(160).nullable().optional(),
     roleProfileId: z.coerce.bigint().nullable().optional(),
     isActive: z.boolean().default(true),
   });
@@ -512,6 +527,19 @@ export function createStageDAdminAndReportsRouter(deps: {
           const bound = await tx.engineer.updateMany({ where: { id: engineer.id, userId: null }, data: { userId: user.id } });
           if (!bound.count) throw new ConflictError('Engineer already linked.');
           await tx.user.update({ where: { id: user.id }, data: { engineerId: engineer.id, erpnextEmployeeId: engineer.erpnextEmployeeId } });
+        } else if (body.roleCode === 'Engineer' && body.createEngineerProfile !== false) {
+          const createdEng = await tx.engineer.create({
+            data: {
+              branchId,
+              userId: user.id,
+              displayName: (body.engineerDisplayName || body.fullName).trim(),
+              phone: body.mobile ?? '',
+              status: 'Active',
+              canLead: true,
+              createdBy: actor.userId,
+            },
+          });
+          await tx.user.update({ where: { id: user.id }, data: { engineerId: createdEng.id } });
         }
         if (invitePair && inviteExpiresAt) {
           await tx.userAuthToken.create({
@@ -558,6 +586,7 @@ export function createStageDAdminAndReportsRouter(deps: {
         designation: z.string().trim().max(128).nullable().optional(),
         department: z.string().trim().max(128).nullable().optional(),
         engineerId: z.coerce.bigint().nullable().optional(),
+        createEngineerProfile: z.boolean().optional(),
         telegramChatId: z.string().trim().max(64).nullable().optional(),
         isActive: z.boolean().optional(),
         roleCode: z.enum(['Admin', 'Service Coordinator', 'Support Agent', 'Engineer', 'Manager', 'Director']).optional(),
@@ -571,7 +600,7 @@ export function createStageDAdminAndReportsRouter(deps: {
 
       if (patch.roleCode && id === actor.userId) throw new ForbiddenError('Cannot change your own role.');
       if (patch.isActive && target.accountStatus === 'Invited') throw new ConflictError('Complete invitation first.');
-      const revokeSessions = patch.isActive === false || Boolean(patch.roleCode) || patch.engineerId !== undefined || patch.erpnextEmployeeId !== undefined;
+      const revokeSessions = patch.isActive === false || Boolean(patch.roleCode) || patch.engineerId !== undefined || patch.erpnextEmployeeId !== undefined || patch.createEngineerProfile === true;
       const updated = await prisma.$transaction(async tx => {
         const adminCodes = ['Admin', 'administrator'];
         const grants = await tx.branchGrant.findMany({ where: { userId: id }, include: { role: true } });
@@ -587,7 +616,25 @@ export function createStageDAdminAndReportsRouter(deps: {
           }
         }
         if (revokeSessions) await tx.userAuthToken.updateMany({ where: { userId: id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
-        if (patch.engineerId !== undefined || patch.erpnextEmployeeId !== undefined) {
+        if (patch.createEngineerProfile === true) {
+          const existingEng = await tx.engineer.findFirst({ where: { branchId, userId: id, isDeleted: false } });
+          if (existingEng) {
+            patch.engineerId = existingEng.id;
+          } else {
+            const createdEng = await tx.engineer.create({
+              data: {
+                branchId,
+                userId: id,
+                displayName: (patch.fullName ?? target.fullName ?? target.login).trim(),
+                phone: patch.mobile ?? target.mobile ?? '',
+                status: 'Active',
+                canLead: true,
+                createdBy: actor.userId,
+              },
+            });
+            patch.engineerId = createdEng.id;
+          }
+        } else if (patch.engineerId !== undefined || patch.erpnextEmployeeId !== undefined) {
           await tx.engineer.updateMany({ where: { branchId, userId: id }, data: { userId: null } });
           if (patch.engineerId != null || patch.erpnextEmployeeId != null) {
             const eng = await tx.engineer.findFirst({ where: { branchId, isDeleted: false, status: 'Active', userId: null,
