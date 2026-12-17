@@ -375,3 +375,190 @@ test(
     }
   },
 );
+
+test('LiveErpNextHttpTransport: Address Dynamic Link fetch & single-doc fallback', async () => {
+  const mockFetch = async (url: string): Promise<Response> => {
+    if (url.includes('/api/resource/Address?')) {
+      return Response.json({
+        data: [
+          {
+            name: 'GEHU-Billing',
+            address_title: 'Graphic Era Hill University',
+            address_type: 'Billing',
+            address_line1: 'Bell Road, Clement Town',
+            city: 'Dehradun',
+            state: 'Uttarakhand',
+            pincode: '248002',
+            country: 'India',
+            is_primary_address: 0,
+            is_shipping_address: 0,
+            disabled: 0,
+            link_name: 'Graphic Era Hill University',
+            modified: '2026-12-16T10:00:00Z',
+          },
+          {
+            name: 'GEHU-Shipping',
+            address_title: 'Graphic Era Hill University Campus 2',
+            address_type: 'Shipping',
+            address_line1: 'Subhash Nagar',
+            city: 'Dehradun',
+            state: 'Uttarakhand',
+            pincode: '248002',
+            country: 'India',
+            is_primary_address: 0,
+            is_shipping_address: 1,
+            disabled: 0,
+            modified: '2026-12-16T10:05:00Z',
+          },
+        ],
+      });
+    }
+    if (url.includes('/api/resource/Address/GEHU-Shipping')) {
+      return Response.json({
+        data: {
+          name: 'GEHU-Shipping',
+          links: [{ link_doctype: 'Customer', link_name: 'Graphic Era Hill University' }],
+        },
+      });
+    }
+    return Response.json({ data: [] });
+  };
+
+  const client = new ErpNextClient({
+    transport: new LiveErpNextHttpTransport({
+      baseUrl: 'https://erp.example.com',
+      apiKey: 'k',
+      apiSecret: 's',
+      fetchFn: mockFetch,
+    }),
+  });
+  const res = await client.fetchAll<{ name: string; customer_id?: string | null; address_type?: string | null }>('Address');
+  assert.equal(res.records.length, 2);
+  assert.equal(res.records[0]?.customer_id, 'Graphic Era Hill University');
+  assert.equal(res.records[1]?.customer_id, 'Graphic Era Hill University');
+});
+
+test(
+  'ERPNext Address sync: multi-address, billing/shipping/primary classification, disabled handling, Site creation, and idempotency',
+  { skip: !canRunDb },
+  async () => {
+    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
+    const { syncErpNextStream } = await import('../src/server/services/erpnextSyncService.ts');
+    const branch = await prisma.branch.findFirstOrThrow({ orderBy: { id: 'asc' } });
+    const suffix = Date.now().toString(36);
+    const custErpId = `CUST-ADDR-${suffix}`;
+
+    const cust = await prisma.customer.create({
+      data: {
+        branchId: branch.id,
+        erpnextId: custErpId,
+        name: `Addr Sync Test Co ${suffix}`,
+        status: 'Active',
+        createdBy: null,
+        updatedBy: null,
+      },
+    });
+    await prisma.serviceZone.upsert({
+      where: { branchId_zoneName: { branchId: branch.id, zoneName: 'Dehradun' } },
+      create: { branchId: branch.id, zoneName: 'Dehradun', state: null, cities: [], isActive: true },
+      update: { isActive: true },
+    });
+
+    const client = new ErpNextClient({
+      transport: new SimulatedErpNextTransport({
+        dataset: {
+          ...DEFAULT_SIMULATED_ERPNEXT_DATA,
+          addresses: [
+            {
+              name: `${custErpId}-Billing`,
+              address_title: `${custErpId} HQ`,
+              address_type: 'Billing',
+              address_line1: '10 Rajpur Road',
+              city: 'Dehradun',
+              state: 'Uttarakhand',
+              pincode: '248001',
+              country: 'India',
+              is_primary_address: 1,
+              is_shipping_address: 0,
+              disabled: 0,
+              customer_id: custErpId,
+              modified: '2026-12-17T00:00:00Z',
+            },
+            {
+              name: `${custErpId}-Site`,
+              address_title: `${custErpId} Plant`,
+              address_type: 'Shipping',
+              address_line1: '22 Clement Town',
+              city: 'Dehradun',
+              state: 'Uttarakhand',
+              pincode: '248002',
+              country: 'India',
+              is_primary_address: 0,
+              is_shipping_address: 1,
+              disabled: 0,
+              customer_id: custErpId,
+              modified: '2026-12-17T00:00:00Z',
+            },
+            {
+              name: `${custErpId}-Old`,
+              address_title: `${custErpId} Old`,
+              address_type: 'Other',
+              address_line1: '99 Closed Road',
+              city: 'Dehradun',
+              state: 'Uttarakhand',
+              pincode: '248001',
+              country: 'India',
+              is_primary_address: 0,
+              is_shipping_address: 0,
+              disabled: 1,
+              customer_id: custErpId,
+              modified: '2026-12-17T00:00:00Z',
+            },
+          ],
+        },
+      }),
+    });
+
+    try {
+      const r1 = await syncErpNextStream(prisma, {
+        branchId: branch.id,
+        client,
+        stream: 'erpnext_addresses',
+        incremental: false,
+        trigger: 'manual',
+        actorRef: 'test:addr-sync',
+        actorId: null,
+      });
+      assert.equal(r1.status, 'succeeded');
+      assert.equal(r1.createdCount, 3);
+
+      const r2 = await syncErpNextStream(prisma, {
+        branchId: branch.id,
+        client,
+        stream: 'erpnext_addresses',
+        incremental: false,
+        trigger: 'manual',
+        actorRef: 'test:addr-sync',
+        actorId: null,
+      });
+      assert.equal(r2.createdCount, 0);
+      assert.equal(r2.updatedCount, 3);
+
+      const savedCust = await prisma.customer.findUniqueOrThrow({
+        where: { id: cust.id },
+        include: { addresses: true, sites: true },
+      });
+      assert.equal(savedCust.addresses.length, 3);
+      assert.equal(savedCust.defaultBillingAddressId, `${custErpId}-Billing`);
+      assert.equal(savedCust.defaultServiceAddressId, `${custErpId}-Site`);
+      assert.ok(savedCust.defaultAddressText?.includes('10 Rajpur Road'));
+      assert.equal(savedCust.sites.length, 2);
+      assert.ok(savedCust.sites.every(s => s.zone === 'Dehradun' && s.latitude === null && s.longitude === null));
+    } finally {
+      await prisma.site.deleteMany({ where: { branchId: branch.id, customerId: cust.id } });
+      await prisma.customerAddress.deleteMany({ where: { branchId: branch.id, customerId: cust.id } });
+      await prisma.customer.delete({ where: { id: cust.id } });
+      await prisma.$disconnect();
+    }
+  },
+);

@@ -1,4 +1,21 @@
-export type ErpNextDocType = 'Customer' | 'Contact' | 'Item' | 'Employee' | 'Holiday List';
+export type ErpNextDocType = 'Customer' | 'Contact' | 'Address' | 'Item' | 'Employee' | 'Holiday List';
+
+export type ErpNextAddressRecord = {
+  name: string; // erpnext_address_id
+  address_title?: string;
+  address_type?: string;
+  address_line1?: string;
+  address_line2?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  country?: string;
+  is_primary_address?: 0 | 1;
+  is_shipping_address?: 0 | 1;
+  disabled?: 0 | 1;
+  customer_id: string;
+  modified: string;
+};
 
 export type ErpNextCustomerRecord = {
   name: string; // erpnext_id
@@ -122,6 +139,7 @@ export const DEFAULT_SIMULATED_ERPNEXT_DATA: {
   items: ErpNextItemRecord[];
   employees: ErpNextEmployeeRecord[];
   holidays: ErpNextHolidayRecord[];
+  addresses?: ErpNextAddressRecord[];
 } = {
   customers: [
     {
@@ -240,6 +258,55 @@ export const DEFAULT_SIMULATED_ERPNEXT_DATA: {
       modified: '2026-12-01T09:05:00Z',
     },
   ],
+  addresses: [
+    {
+      name: 'ERP-CUST-1-Billing',
+      address_title: 'Doon Precision HQ',
+      address_type: 'Billing',
+      address_line1: '14 Rajpur Road',
+      address_line2: 'Clock Tower',
+      city: 'Dehradun',
+      state: 'Uttarakhand',
+      pincode: '248001',
+      country: 'India',
+      is_primary_address: 1,
+      is_shipping_address: 0,
+      disabled: 0,
+      customer_id: 'ERP-CUST-1',
+      modified: '2026-12-01T10:00:00Z',
+    },
+    {
+      name: 'ERP-CUST-1-Shipping',
+      address_title: 'Doon Precision Plant 2',
+      address_type: 'Shipping',
+      address_line1: 'Plot 7, Selaqui Industrial Area',
+      address_line2: 'Phase II',
+      city: 'Dehradun',
+      state: 'Uttarakhand',
+      pincode: '248197',
+      country: 'India',
+      is_primary_address: 0,
+      is_shipping_address: 1,
+      disabled: 0,
+      customer_id: 'ERP-CUST-1',
+      modified: '2026-12-01T10:05:00Z',
+    },
+    {
+      name: 'ERP-CUST-2-Billing',
+      address_title: 'Rishikesh Campus',
+      address_type: 'Billing',
+      address_line1: 'Tapovan Road',
+      city: 'Rishikesh',
+      state: 'Uttarakhand',
+      pincode: '249192',
+      country: 'India',
+      is_primary_address: 1,
+      is_shipping_address: 1,
+      disabled: 0,
+      customer_id: 'ERP-CUST-2',
+      modified: '2026-12-02T11:30:00Z',
+    },
+  ],
   holidays: [
     { holiday_list: 'Dreamzcraft-2026', holiday_date: '2026-01-26', description: 'Republic Day' },
     { holiday_list: 'Dreamzcraft-2026', holiday_date: '2026-08-15', description: 'Independence Day' },
@@ -289,6 +356,9 @@ export class SimulatedErpNextTransport implements ErpNextTransport {
       case 'Contact':
         source = this.dataset.contacts;
         break;
+      case 'Address':
+        source = this.dataset.addresses ?? [];
+        break;
       case 'Item':
         source = this.dataset.items;
         break;
@@ -327,6 +397,22 @@ const DOCTYPE_FIELDS: Record<Exclude<ErpNextDocType, 'Holiday List'>, string[]> 
     'designation',
     'is_primary_contact',
     'modified',
+  ],
+  Address: [
+    'name',
+    'address_title',
+    'address_type',
+    'address_line1',
+    'address_line2',
+    'city',
+    'state',
+    'pincode',
+    'country',
+    'is_primary_address',
+    'is_shipping_address',
+    'disabled',
+    'modified',
+    '`tabDynamic Link`.link_name',
   ],
   Item: ['item_code', 'item_name', 'item_group', 'brand', 'disabled', 'modified'],
   Employee: ['name', 'employee_name', 'cell_number', 'company_email', 'designation', 'status', 'modified'],
@@ -462,7 +548,7 @@ export class LiveErpNextHttpTransport implements ErpNextTransport {
 
     const fields = DOCTYPE_FIELDS[req.docType];
     const filters: unknown[] = [];
-    if (req.docType === 'Contact') {
+    if (req.docType === 'Contact' || req.docType === 'Address') {
       filters.push(['Dynamic Link', 'link_doctype', '=', 'Customer']);
     }
     if (req.modifiedSince) {
@@ -481,6 +567,30 @@ export class LiveErpNextHttpTransport implements ErpNextTransport {
     )) as { data?: Array<Record<string, unknown>> };
 
     const rows = Array.isArray(body?.data) ? body.data : [];
+    if (req.docType === 'Address') {
+      const normalized: Array<Record<string, unknown>> = [];
+      for (const r of rows) {
+        let customerId = String(r.link_name ?? r['`tabDynamic Link`.link_name'] ?? r.customer_id ?? '').trim();
+        if (!customerId && r.name) {
+          try {
+            const docBody = (await this.requestJson(
+              `/api/resource/Address/${encodeURIComponent(String(r.name))}`,
+              'Address',
+            )) as { data?: { links?: Array<{ link_doctype?: string; link_name?: string }> } };
+            const custLink = (docBody?.data?.links ?? []).find(l => l.link_doctype === 'Customer' && l.link_name);
+            if (custLink?.link_name) customerId = String(custLink.link_name).trim();
+          } catch {
+            // Skip unresolvable link without aborting batch
+          }
+        }
+        normalized.push({
+          ...r,
+          customer_id: customerId,
+        });
+      }
+      return { data: normalized as unknown as T[], hasMore: rows.length >= req.limitPageLength };
+    }
+
     if (req.docType === 'Contact') {
       const normalized: Array<Record<string, unknown>> = [];
       const batchSize = 20;

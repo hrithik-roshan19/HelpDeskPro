@@ -518,7 +518,7 @@ export function createMastersRouter(deps: {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const actor = getActor(req);
       const bodySchema = z.object({
-        stream: z.enum(['all', 'erpnext_customers', 'erpnext_contacts', 'erpnext_items', 'erpnext_employees', 'erpnext_holidays']).default('all'),
+        stream: z.enum(['all', 'erpnext_customers', 'erpnext_addresses', 'erpnext_contacts', 'erpnext_items', 'erpnext_employees', 'erpnext_holidays']).default('all'),
         incremental: z.boolean().default(false),
       });
       const parsed = bodySchema.parse(req.body ?? {});
@@ -604,6 +604,7 @@ export function createMastersRouter(deps: {
         where: { id, branchId, isDeleted: false },
         include: {
           contacts: { where: { isDeleted: false }, orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }] },
+          addresses: { where: { disabled: false }, orderBy: [{ isPrimary: 'desc' }, { isShipping: 'desc' }, { id: 'asc' }] },
           sites: { where: { isDeleted: false }, orderBy: { id: 'asc' } },
           assets: { where: { isDeleted: false }, orderBy: { id: 'asc' } },
           contracts: { where: { isDeleted: false }, orderBy: { endDate: 'desc' } },

@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "bbbb1d6",
-  "lastReviewedCommit": "bbbb1d6",
+  "lastFetchedCommit": "bd82e08",
+  "lastReviewedCommit": "bd82e08",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -41,9 +41,10 @@
     "da19089",
     "98f9eb2",
     "01cf3eb",
-    "bbbb1d6"
+    "bbbb1d6",
+    "bd82e08"
   ],
   "targetCheckpoint": "pending-local-checkpoint",
-  "lastSyncDate": "2026-12-16",
-  "verificationSummary": "2026-12-16: 28/28 automated suites (43/43 tests) passed, 0 failed, 0 skipped (11m6s); typecheck, prisma validate/generate (15 migrations, 81 tables), vite build (2289 modules), npm audit (0 vulns) passed. Adopted 98f9eb2 & bbbb1d6 (P/HD/A attendance codes, separate live/customer API key env support), gated live GPS polling behind LYSTLOC_LIVE_GPS_ENABLED=false ('Live GPS API access pending from Lystloc.'), added dynamic Engineer Performance Settings (/api/reports/performance/settings + TodayDashboardView) and Local Price Book CRUD (/api/price-books + Rate Card UI)."
+  "lastSyncDate": "2026-12-17",
+  "verificationSummary": "2026-12-17: 28/28 automated suites (46/46 tests) passed, 0 failed, 0 skipped (7m6s); typecheck, prisma validate/generate (16 migrations, 82 tables), vite build (2289 modules), npm audit (0 vulns) passed. Implemented ERPNext Address DocType sync (erpnext_addresses, 542 addresses synced idempotently for 514/851 customers, 357 customers / 382 sites linked via resolveServiceZoneName without fabricating GPS), CustomerAddress table, Create Call customer-context auto-population (Billing/Service/Zone/Place of Supply), Pending Selection coverage state, and CustomersView address display."
 }

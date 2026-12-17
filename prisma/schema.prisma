@@ -475,6 +475,7 @@ model Customer {
   contracts               Contract[]
   tickets                 Ticket[]
   mappings                ExternalMapping[]
+  addresses               CustomerAddress[]
 
   @@unique([branchId, id])
   @@unique([branchId, erpnextId])
@@ -539,6 +540,9 @@ model Site {
   locationSetAt    DateTime?         @map("location_set_at") @db.Timestamptz(3)
   locationAccuracyM Int?             @map("location_accuracy_m")
   status           String            @default("Active") @db.VarChar(32)
+  erpnextAddressId String?           @map("erpnext_address_id") @db.VarChar(255)
+  addressType      String            @default("") @map("address_type") @db.VarChar(40)
+  lastSyncedAt     DateTime?         @map("last_synced_at") @db.Timestamptz(3)
   createdBy        BigInt?           @map("created_by")
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedBy        BigInt?           @map("updated_by")
@@ -553,7 +557,34 @@ model Site {
 
   @@unique([branchId, id])
   @@unique([branchId, siteCode])
+  @@unique([branchId, customerId, erpnextAddressId])
   @@index([branchId, customerId, isDeleted])
+}
+
+model CustomerAddress {
+  id               BigInt    @id @default(autoincrement())
+  branchId         BigInt    @map("branch_id")
+  customerId       BigInt    @map("customer_id")
+  customer         Customer  @relation(fields: [branchId, customerId], references: [branchId, id], onDelete: Restrict, onUpdate: Restrict)
+  erpnextAddressId String    @map("erpnext_address_id") @db.VarChar(255)
+  addressTitle     String    @default("") @map("address_title") @db.VarChar(255)
+  addressType      String    @default("") @map("address_type") @db.VarChar(40)
+  addressLine1     String    @default("") @map("address_line1") @db.Text
+  addressLine2     String    @default("") @map("address_line2") @db.Text
+  city             String    @default("") @db.VarChar(120)
+  state            String    @default("") @db.VarChar(120)
+  pincode          String    @default("") @db.VarChar(24)
+  country          String    @default("") @db.VarChar(80)
+  formattedAddress String    @default("") @map("formatted_address") @db.Text
+  isPrimary        Boolean   @default(false) @map("is_primary")
+  isShipping       Boolean   @default(false) @map("is_shipping")
+  disabled         Boolean   @default(false)
+  lastSyncedAt     DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([branchId, customerId, erpnextAddressId])
+  @@index([branchId, customerId, disabled])
 }
 
 model Asset {

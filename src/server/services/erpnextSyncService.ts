@@ -6,6 +6,7 @@ import {
   createErpNextClientFromEnv,
   ErpNextClient,
   ErpNextHttpError,
+  type ErpNextAddressRecord,
   type ErpNextContactRecord,
   type ErpNextCustomerRecord,
   type ErpNextEmployeeRecord,
@@ -18,6 +19,7 @@ import {
   startSyncLogRun,
   type SyncTrigger,
 } from './erpnextSyncLogService.ts';
+import { resolveServiceZoneName } from './zoneResolver.ts';
 
 const activeSyncLocks = new Set<string>();
 
@@ -39,6 +41,7 @@ export { cleanErpNextAddress };
 
 export type ErpNextStreamName =
   | 'erpnext_customers'
+  | 'erpnext_addresses'
   | 'erpnext_contacts'
   | 'erpnext_items'
   | 'erpnext_employees'
@@ -580,6 +583,251 @@ export async function syncErpNextStream(
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
       }, { timeout: 120_000, maxWait: 10_000 });
+    } else if (stream === 'erpnext_addresses') {
+      const res = await client.fetchAll<ErpNextAddressRecord>('Address', modifiedSince);
+      recordsFetched = res.records.length;
+      pagesFetched = res.pagesFetched;
+
+      await prisma.$transaction(async tx => {
+        const [customers, zones] = await Promise.all([
+          tx.customer.findMany({
+            where: { branchId, isDeleted: false, erpnextId: { not: null } },
+            select: { id: true, name: true, erpnextId: true, defaultAddressText: true, defaultBillingAddressId: true, defaultServiceAddressId: true },
+          }),
+          tx.serviceZone.findMany({
+            where: { branchId, isActive: true },
+            select: { id: true, zoneName: true, state: true, cities: true },
+          }),
+        ]);
+        const custByErp = new Map(customers.map(c => [c.erpnextId!, { ...c }]));
+        const resolveZoneName = (city: string, state: string): string | null =>
+          resolveServiceZoneName(zones, city, state);
+
+        const seenKeys = new Set<string>();
+        for (const rec of res.records) {
+          const erpAddrId = cleanErpNextAddress(rec.name).slice(0, 255);
+          const customerErp = cleanErpNextAddress(rec.customer_id);
+          if (!erpAddrId || !customerErp) {
+            skippedCount += 1;
+            continue;
+          }
+          const dedupKey = `${customerErp}::${erpAddrId}`;
+          if (seenKeys.has(dedupKey)) {
+            skippedCount += 1;
+            continue;
+          }
+          seenKeys.add(dedupKey);
+
+          const customer = custByErp.get(customerErp);
+          if (!customer) {
+            skippedCount += 1;
+            continue;
+          }
+
+          const line1 = cleanErpNextAddress(rec.address_line1);
+          const line2 = cleanErpNextAddress(rec.address_line2);
+          const city = cleanErpNextAddress(rec.city).slice(0, 120);
+          const state = cleanErpNextAddress(rec.state).slice(0, 120);
+          const pincode = cleanErpNextAddress(rec.pincode).replace(/\s+/g, '').slice(0, 24);
+          const country = cleanErpNextAddress(rec.country || 'India').slice(0, 80);
+          const addressType = cleanErpNextAddress(rec.address_type).slice(0, 40);
+          const addressTitle = cleanErpNextAddress(rec.address_title).slice(0, 255);
+          const isPrimary = Boolean(rec.is_primary_address);
+          const isShipping = Boolean(rec.is_shipping_address);
+          const disabled = Boolean(rec.disabled);
+
+          const cityStatePin = [city, state, pincode].filter(Boolean).join(', ');
+          const formattedAddress = [line1, line2, cityStatePin, country].filter(Boolean).join('\n');
+
+          const existingAddr = await tx.customerAddress.findUnique({
+            where: {
+              branchId_customerId_erpnextAddressId: {
+                branchId,
+                customerId: customer.id,
+                erpnextAddressId: erpAddrId,
+              },
+            },
+            select: { id: true },
+          });
+
+          await tx.customerAddress.upsert({
+            where: {
+              branchId_customerId_erpnextAddressId: {
+                branchId,
+                customerId: customer.id,
+                erpnextAddressId: erpAddrId,
+              },
+            },
+            create: {
+              branchId,
+              customerId: customer.id,
+              erpnextAddressId: erpAddrId,
+              addressTitle,
+              addressType,
+              addressLine1: line1,
+              addressLine2: line2,
+              city,
+              state,
+              pincode,
+              country,
+              formattedAddress,
+              isPrimary,
+              isShipping,
+              disabled,
+              lastSyncedAt: now,
+            },
+            update: {
+              addressTitle,
+              addressType,
+              addressLine1: line1,
+              addressLine2: line2,
+              city,
+              state,
+              pincode,
+              country,
+              formattedAddress,
+              isPrimary,
+              isShipping,
+              disabled,
+              lastSyncedAt: now,
+            },
+          });
+          if (existingAddr) updatedCount += 1;
+          else createdCount += 1;
+
+          // Backfill Customer defaults when missing without overwriting existing local overrides
+          if (!disabled && formattedAddress) {
+            const custUpdates: Prisma.CustomerUpdateInput = {};
+            if (!customer.defaultAddressText || isPrimary) {
+              if (!customer.defaultAddressText) {
+                custUpdates.defaultAddressText = formattedAddress;
+                customer.defaultAddressText = formattedAddress;
+              }
+            }
+            if (!customer.defaultBillingAddressId && (addressType.toLowerCase() === 'billing' || isPrimary)) {
+              custUpdates.defaultBillingAddressId = erpAddrId;
+              customer.defaultBillingAddressId = erpAddrId;
+            }
+            if (!customer.defaultServiceAddressId && (isShipping || addressType.toLowerCase() === 'shipping' || addressType.toLowerCase() === 'site')) {
+              custUpdates.defaultServiceAddressId = erpAddrId;
+              customer.defaultServiceAddressId = erpAddrId;
+            }
+            if (Object.keys(custUpdates).length > 0) {
+              await tx.customer.update({ where: { id: customer.id }, data: custUpdates });
+            }
+          }
+
+          // Upstream bd82e08: sync valid Indian-PIN + zoned addresses into Site without fabricating GPS
+          const siteAddressText = [line1, line2].filter(Boolean).join(', ');
+          if (siteAddressText && /^[1-9]\d{5}$/.test(pincode)) {
+            const zoneName = resolveZoneName(city, state);
+            const rawSiteName = addressTitle && addressTitle.toLowerCase() !== customer.name.toLowerCase()
+              ? addressTitle
+              : [addressType || 'Address', city || state].filter(Boolean).join(' - ');
+            const siteName = (rawSiteName || erpAddrId).slice(0, 191);
+            const siteStatus = disabled ? 'Inactive' : 'Active';
+
+            const existingSite = await tx.site.findUnique({
+              where: {
+                branchId_customerId_erpnextAddressId: {
+                  branchId,
+                  customerId: customer.id,
+                  erpnextAddressId: erpAddrId,
+                },
+              },
+              select: { id: true, zone: true },
+            });
+            if (existingSite) {
+              await tx.site.update({
+                where: { id: existingSite.id },
+                data: {
+                  address: siteAddressText,
+                  street1: line1 || null,
+                  street2: line2 || null,
+                  city: city || null,
+                  state: state || null,
+                  zipCode: pincode,
+                  addressType,
+                  status: siteStatus,
+                  ...(existingSite.zone ? {} : zoneName ? { zone: zoneName } : {}),
+                  lastSyncedAt: now,
+                  isDeleted: false,
+                },
+              });
+            } else if (zoneName && !disabled) {
+              const sameNameSite = await tx.site.findFirst({
+                where: {
+                  branchId,
+                  customerId: customer.id,
+                  isDeleted: false,
+                  erpnextAddressId: null,
+                  siteName: { equals: siteName, mode: 'insensitive' },
+                },
+                select: { id: true },
+              });
+              if (sameNameSite) {
+                await tx.site.update({
+                  where: { id: sameNameSite.id },
+                  data: {
+                    erpnextAddressId: erpAddrId,
+                    address: siteAddressText,
+                    street1: line1 || null,
+                    street2: line2 || null,
+                    city: city || null,
+                    state: state || null,
+                    zipCode: pincode,
+                    addressType,
+                    zone: zoneName,
+                    lastSyncedAt: now,
+                  },
+                });
+              } else {
+                const siteCode = `ERP-${customer.id}-${createHash('sha1').update(erpAddrId).digest('hex').slice(0, 8)}`.slice(0, 32);
+                await tx.site.upsert({
+                  where: { branchId_siteCode: { branchId, siteCode } },
+                  create: {
+                    branchId,
+                    customerId: customer.id,
+                    erpnextAddressId: erpAddrId,
+                    siteCode,
+                    siteName,
+                    kind: addressType === 'Billing' ? 'Office' : 'Site',
+                    address: siteAddressText,
+                    street1: line1 || null,
+                    street2: line2 || null,
+                    city: city || null,
+                    state: state || null,
+                    zipCode: pincode,
+                    addressType,
+                    zone: zoneName,
+                    status: siteStatus,
+                    lastSyncedAt: now,
+                    createdBy: actorId,
+                    updatedBy: actorId,
+                  },
+                  update: {
+                    erpnextAddressId: erpAddrId,
+                    siteName,
+                    address: siteAddressText,
+                    street1: line1 || null,
+                    street2: line2 || null,
+                    city: city || null,
+                    state: state || null,
+                    zipCode: pincode,
+                    addressType,
+                    zone: zoneName,
+                    status: siteStatus,
+                    lastSyncedAt: now,
+                    updatedBy: actorId,
+                    isDeleted: false,
+                  },
+                });
+              }
+            }
+          }
+        }
+        await publishStreamSuccess(tx, branchId, stream, res.records, now);
+      }, { timeout: 120_000, maxWait: 10_000 });
     }
 
     const upserted = createdCount + updatedCount;
@@ -668,7 +916,7 @@ export async function syncErpNextStream(
       actorRef,
       subjectRef: stream,
       outcome: 'failed',
-      metadata: { mode: client.transport.mode, error: message },
+      metadata: { mode: client?.transport?.mode ?? 'unknown', error: message },
     });
     return {
       stream,
@@ -702,6 +950,7 @@ export async function syncAllErpNextMasters(
   const client = input.client ?? createErpNextClientFromEnv();
   const order: ErpNextStreamName[] = [
     'erpnext_customers',
+    'erpnext_addresses',
     'erpnext_contacts',
     'erpnext_items',
     'erpnext_employees',

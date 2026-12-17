@@ -3,6 +3,7 @@ import { ConflictError, NotFoundError } from '../errors.ts';
 
 export const ERPNEXT_SYNC_ENTITIES = [
   'erpnext_customers',
+  'erpnext_addresses',
   'erpnext_contacts',
   'erpnext_items',
   'erpnext_employees',
@@ -13,6 +14,7 @@ export type ErpNextSyncEntity = (typeof ERPNEXT_SYNC_ENTITIES)[number];
 
 export const ENTITY_LABELS: Record<ErpNextSyncEntity, string> = {
   erpnext_customers: 'Customers',
+  erpnext_addresses: 'Addresses',
   erpnext_contacts: 'Contacts',
   erpnext_items: 'Items',
   erpnext_employees: 'Employees',

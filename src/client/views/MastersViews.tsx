@@ -19,7 +19,24 @@ type CustomerRow = {
   _count?: { contacts: number; sites: number; assets: number; contracts: number; tickets: number };
 };
 
+type CustomerAddressRow = {
+  id: string;
+  erpnextAddressId: string;
+  addressTitle: string | null;
+  addressType: string;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  country: string | null;
+  formattedAddress: string | null;
+  isPrimary: boolean;
+  isShipping: boolean;
+};
+
 type CustomerDetail = CustomerRow & {
+  addresses?: CustomerAddressRow[];
   contacts: Array<{ id: string; name: string; phone: string; whatsapp: string | null; designation: string | null; isPrimary: boolean; isErpnextSynced: boolean }>;
   sites: Array<{ id: string; siteCode: string; siteName: string; city: string; zone: string; status: string }>;
   assets: Array<{ id: string; assetCode: string; label: string; category: string; serialNumber: string | null; warrantyStatus: string | null }>;
@@ -202,6 +219,24 @@ export function CustomersView() {
               {detail.sites.map(s => (
                 <div key={s.id} className="py-0.5"><span className="mono">{s.siteCode}</span> {s.siteName} ({s.zone})</div>
               ))}
+              {detail.addresses && detail.addresses.length > 0 && (
+                <div className="mt-2 border-t border-[var(--border)] pt-2">
+                  <div className="font-semibold mb-1">ERPNext Addresses ({detail.addresses.length})</div>
+                  {detail.addresses.map(a => (
+                    <div key={a.id} className="py-1 border-b border-[var(--border)] last:border-b-0">
+                      <div className="font-medium">
+                        {a.addressTitle ?? a.erpnextAddressId}{' '}
+                        <span className="text-[10px] text-[var(--text-secondary)]">
+                          [{a.addressType}{a.isPrimary ? ' | Primary' : ''}{a.isShipping ? ' | Shipping' : ''}]
+                        </span>
+                      </div>
+                      <div className="text-[var(--text-secondary)]">
+                        {a.formattedAddress || [a.addressLine1, a.addressLine2, a.city, a.state, a.pincode].filter(Boolean).join(', ')}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="rounded-lg bg-[var(--bg-secondary)] p-3">
               <div className="font-semibold mb-1">Assets ({detail.assets.length})</div>

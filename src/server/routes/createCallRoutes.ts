@@ -9,6 +9,7 @@ import { createServiceCallInTransaction } from '../services/serviceCallService.t
 import { previewSlaDeadlines } from '../services/slaEngine.ts';
 import { generateLocalTicketId } from '../services/ticketService.ts';
 import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
+import { resolveServiceZoneName } from '../services/zoneResolver.ts';
 
 const INDIAN_STATES = [
   'Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar',
@@ -360,14 +361,64 @@ export function createCreateCallRouter(deps: {
       });
       if (!customer) throw new NotFoundError('Customer not found');
 
-      const [contacts, sites, assets, contracts] = await Promise.all([
+      const [contacts, sites, assets, contracts, addresses, serviceZones] = await Promise.all([
         prisma.contact.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }] }),
-        prisma.site.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: { siteName: 'asc' } }),
+        prisma.site.findMany({ where: { branchId, customerId, isDeleted: false, status: 'Active' }, orderBy: { siteName: 'asc' } }),
         prisma.asset.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: { assetCode: 'asc' } }),
         prisma.contract.findMany({ where: { branchId, customerId, isDeleted: false }, orderBy: { endDate: 'desc' } }),
+        prisma.customerAddress.findMany({
+          where: { branchId, customerId, disabled: false },
+          orderBy: [{ isPrimary: 'desc' }, { isShipping: 'desc' }, { addressType: 'asc' }, { id: 'asc' }],
+        }),
+        prisma.serviceZone.findMany({ where: { branchId, isActive: true }, orderBy: { zoneName: 'asc' } }),
       ]);
 
-      res.json(serializeJson({ customer, contacts, sites, assets, contracts }));
+      const primaryAddress = addresses.find(a => a.isPrimary) ?? addresses[0] ?? null;
+      const billingAddress =
+        (customer.defaultBillingAddressId ? addresses.find(a => a.erpnextAddressId === customer.defaultBillingAddressId) : undefined)
+        ?? addresses.find(a => a.addressType.toLowerCase() === 'billing')
+        ?? primaryAddress;
+      const designatedServiceAddress =
+        (customer.defaultServiceAddressId ? addresses.find(a => a.erpnextAddressId === customer.defaultServiceAddressId) : undefined)
+        ?? addresses.find(a => a.isShipping || ['shipping', 'site', 'service'].includes(a.addressType.toLowerCase()))
+        ?? null;
+      const serviceAddress = designatedServiceAddress ?? primaryAddress;
+      const serviceAddressSource = designatedServiceAddress
+        ? 'designated'
+        : primaryAddress
+          ? 'primary_fallback'
+          : customer.defaultAddressText
+            ? 'customer_default_text'
+            : 'none';
+
+      const resolveZoneForLocation = (cityRaw?: string | null, stateRaw?: string | null): string | null =>
+        resolveServiceZoneName(serviceZones, cityRaw, stateRaw);
+
+      const defaultSite = sites[0] ?? null;
+      const recommendedZone =
+        defaultSite?.zone
+        || resolveZoneForLocation(defaultSite?.city ?? serviceAddress?.city, defaultSite?.state ?? serviceAddress?.state)
+        || null;
+
+      const candidateState = (defaultSite?.state || serviceAddress?.state || billingAddress?.state || '').trim();
+      const recommendedPlaceOfSupply =
+        INDIAN_STATES.find(st => st.toLowerCase() === candidateState.toLowerCase()) ?? null;
+
+      res.json(serializeJson({
+        customer,
+        contacts,
+        sites,
+        assets,
+        contracts,
+        addresses,
+        serviceZones,
+        primaryAddress,
+        billingAddress,
+        serviceAddress,
+        serviceAddressSource,
+        recommendedZone,
+        recommendedPlaceOfSupply,
+      }));
     } catch (err) {
       next(err);
     }

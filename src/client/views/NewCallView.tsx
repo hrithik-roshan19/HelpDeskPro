@@ -57,12 +57,36 @@ type CatalogResponse = {
   flags: { whatsappEnabled: boolean; whatsappMode: string };
 };
 
+type CustomerAddressItem = {
+  id: string;
+  erpnextAddressId: string;
+  addressTitle: string;
+  addressType: string;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  state: string;
+  pincode: string;
+  country: string;
+  formattedAddress: string;
+  isPrimary: boolean;
+  isShipping: boolean;
+};
+
 type CustomerContextResponse = {
   customer: { id: string; name: string; defaultAddressText: string | null; gstin: string | null };
   contacts: Array<{ id: string; name: string; phone: string; whatsapp: string | null; email?: string | null; designation: string | null; isPrimary: boolean }>;
   sites: Array<{ id: string; siteCode: string; siteName: string; address: string; city: string; state: string; zipCode: string; zone: string }>;
   assets: Array<{ id: string; assetCode: string; label: string; category: string; siteId: string; serialNumber: string | null; warrantyEnd: string | null; warrantyStatus: string | null }>;
   contracts: Array<{ id: string; contractCode: string; kind: string; title: string | null; startDate: string; endDate: string; status: string | null }>;
+  addresses?: CustomerAddressItem[];
+  serviceZones?: Array<{ id: string; name: string; state: string; cities: string[] }>;
+  primaryAddress?: CustomerAddressItem | null;
+  billingAddress?: CustomerAddressItem | null;
+  serviceAddress?: CustomerAddressItem | null;
+  serviceAddressSource?: 'designated' | 'primary_fallback' | 'customer_default_text' | 'none';
+  recommendedZone?: string | null;
+  recommendedPlaceOfSupply?: string | null;
 };
 
 type EditableLine = {
@@ -143,15 +167,22 @@ export function NewCallView(props: {
   const [qsName, setQsName] = useState('');
   const [qsAddress, setQsAddress] = useState('');
   const [qsCity, setQsCity] = useState('');
-  const [qsState, setQsState] = useState('Uttarakhand');
+  const [qsState, setQsState] = useState('');
   const [qsPin, setQsPin] = useState('');
-  const [qsZone, setQsZone] = useState('Dehradun');
+  const [qsZone, setQsZone] = useState('');
 
   // ── Section 4: Address ──
   const [territoryName, setTerritoryName] = useState('');
   const [serviceAddressText, setServiceAddressText] = useState('');
   const [billingAddressText, setBillingAddressText] = useState('');
-  const [placeOfSupply, setPlaceOfSupply] = useState('Uttarakhand');
+  const [placeOfSupply, setPlaceOfSupply] = useState('');
+  const [selectedServiceAddrId, setSelectedServiceAddrId] = useState('');
+  const [selectedBillingAddrId, setSelectedBillingAddrId] = useState('');
+  const [serviceAddrDirty, setServiceAddrDirty] = useState(false);
+  const [billingAddrDirty, setBillingAddrDirty] = useState(false);
+  const [territoryDirty, setTerritoryDirty] = useState(false);
+  const [placeOfSupplyDirty, setPlaceOfSupplyDirty] = useState(false);
+  const [serviceAddrSourceLabel, setServiceAddrSourceLabel] = useState('');
 
   // ── Section 5: Customer Preference ──
   const [preferredDate1, setPreferredDate1] = useState('');
@@ -237,6 +268,70 @@ export function NewCallView(props: {
     }
   }, [catalog, priceBookId, chargeType]);
 
+  // Populate addresses, territory, and Place of Supply when customerContext loads (stale-safe, preserves manual edits)
+  useEffect(() => {
+    if (!custCtx || !customerId || String(custCtx.customer.id) !== String(customerId)) return;
+
+    const firstSite = custCtx.sites[0] ?? null;
+    if (!siteId && custCtx.sites.length === 1 && firstSite) {
+      setSiteId(firstSite.id);
+    }
+
+    const activeSite = siteId ? custCtx.sites.find(s => s.id === siteId) ?? null : (custCtx.sites.length === 1 ? firstSite : null);
+    const defaultBilling = custCtx.billingAddress ?? custCtx.primaryAddress ?? null;
+    const defaultService = custCtx.serviceAddress ?? custCtx.primaryAddress ?? null;
+
+    if (!billingAddrDirty) {
+      if (defaultBilling) {
+        setSelectedBillingAddrId(defaultBilling.id);
+        setBillingAddressText(defaultBilling.formattedAddress);
+      } else if (custCtx.customer.defaultAddressText) {
+        setBillingAddressText(custCtx.customer.defaultAddressText);
+      }
+    }
+
+    if (!serviceAddrDirty) {
+      if (activeSite) {
+        setServiceAddressText([activeSite.address, activeSite.city, activeSite.state, activeSite.zipCode].filter(Boolean).join(', '));
+        setServiceAddrSourceLabel(`From site: ${activeSite.siteName}`);
+      } else if (defaultService) {
+        setSelectedServiceAddrId(defaultService.id);
+        setServiceAddressText(defaultService.formattedAddress);
+        setServiceAddrSourceLabel(
+          custCtx.serviceAddressSource === 'primary_fallback'
+            ? 'Fallback from customer primary address'
+            : `ERPNext ${defaultService.addressType || 'Service'} address`,
+        );
+      } else if (custCtx.customer.defaultAddressText) {
+        setServiceAddressText(custCtx.customer.defaultAddressText);
+        setServiceAddrSourceLabel('Fallback from customer default address');
+      } else {
+        setServiceAddrSourceLabel('');
+      }
+    }
+
+    if (!territoryDirty) {
+      const nextZone = activeSite?.zone || custCtx.recommendedZone || '';
+      if (nextZone) setTerritoryName(nextZone);
+    }
+
+    if (!placeOfSupplyDirty) {
+      const nextPos = activeSite?.state || custCtx.recommendedPlaceOfSupply || '';
+      if (nextPos) setPlaceOfSupply(nextPos);
+    }
+
+    // Prefill Quick Site from best available ERPNext address when Quick Site fields are blank
+    const addrSeed = defaultService ?? defaultBilling;
+    if (addrSeed && !qsName && !qsAddress && !qsCity) {
+      setQsName(addrSeed.addressTitle || custCtx.customer.name);
+      setQsAddress([addrSeed.addressLine1, addrSeed.addressLine2].filter(Boolean).join(', '));
+      setQsCity(addrSeed.city || '');
+      setQsState(addrSeed.state || '');
+      setQsPin(addrSeed.pincode || '');
+      if (custCtx.recommendedZone) setQsZone(custCtx.recommendedZone);
+    }
+  }, [custCtx, customerId, siteId, billingAddrDirty, serviceAddrDirty, territoryDirty, placeOfSupplyDirty, qsName, qsAddress, qsCity]);
+
   // Resume Draft if provided
   useEffect(() => {
     if (!props.resumeTicket) return;
@@ -261,6 +356,10 @@ export function NewCallView(props: {
         setServiceAddressText(String(tk.addressText ?? ''));
         setBillingAddressText(String(tk.billingAddressText ?? ''));
         setPlaceOfSupply(String(tk.placeOfSupply ?? ''));
+        setServiceAddrDirty(Boolean(tk.addressText));
+        setBillingAddrDirty(Boolean(tk.billingAddressText));
+        setTerritoryDirty(Boolean(tk.territoryName));
+        setPlaceOfSupplyDirty(Boolean(tk.placeOfSupply));
         setPreferredDate1(String(tk.preferredDate1 ?? '').slice(0, 10));
         setPreferredDate2(String(tk.preferredDate2 ?? '').slice(0, 10));
         setPreferredTime(String(tk.preferredTime ?? ''));
@@ -351,6 +450,7 @@ export function NewCallView(props: {
   }, [custCtx?.assets, siteId]);
 
   // Use the same site, category, asset and IST rules as the submission transaction.
+  const hasCoverageInputs = Boolean(customerId && (siteId || assetIds.length > 0 || categoryId));
   const coverageReady = Boolean(branchId && customerId && siteId && categoryId);
   const coverageQuery = useQuery({
     queryKey: [branchId, 'create-call-coverage', customerId, siteId, categoryId, assetIds],
@@ -359,7 +459,11 @@ export function NewCallView(props: {
       method: 'POST', body: JSON.stringify({ customerId, siteId, categoryId, assetIds }),
     }),
   });
-  const autoCoverage = coverageQuery.data?.coverage.chargeType.replace(/^Free /, '') ?? 'Chargeable';
+  const autoCoverage = coverageQuery.data?.coverage.chargeType
+    ? coverageQuery.data.coverage.chargeType.replace(/^Free /, '')
+    : hasCoverageInputs
+      ? 'Pending'
+      : 'Pending Selection';
   const effectiveCoverage = coverageOverride || autoCoverage;
 
   // Live Financial Summary Calculation (mirrors server paise arithmetic)
@@ -412,15 +516,25 @@ export function NewCallView(props: {
     setMobile('');
     setSiteId('');
     setAssetIds([]);
+    setCoverageOverride('');
+    setCoverageOverrideReason('');
     setTerritoryName('');
-    const comp = fsm?.companies.find(c => c.id === id);
-    if (comp) {
-      setServiceAddressText(comp.address_text || '');
-      setBillingAddressText(comp.address_text || '');
-    } else {
-      setServiceAddressText('');
-      setBillingAddressText('');
-    }
+    setServiceAddressText('');
+    setBillingAddressText('');
+    setPlaceOfSupply('');
+    setSelectedServiceAddrId('');
+    setSelectedBillingAddrId('');
+    setServiceAddrDirty(false);
+    setBillingAddrDirty(false);
+    setTerritoryDirty(false);
+    setPlaceOfSupplyDirty(false);
+    setServiceAddrSourceLabel('');
+    setQsName('');
+    setQsAddress('');
+    setQsCity('');
+    setQsState('');
+    setQsPin('');
+    setQsZone('');
   };
 
   const handleSelectContact = (id: string) => {
@@ -439,8 +553,12 @@ export function NewCallView(props: {
     setAssetIds([]);
     const st = custCtx?.sites.find(s => s.id === id);
     if (st) {
-      setTerritoryName(st.zone || '');
+      setTerritoryDirty(false);
+      setServiceAddrDirty(false);
+      setPlaceOfSupplyDirty(false);
+      setTerritoryName(st.zone || custCtx?.recommendedZone || '');
       setServiceAddressText([st.address, st.city, st.state, st.zipCode].filter(Boolean).join(', '));
+      setServiceAddrSourceLabel(`From site: ${st.siteName}`);
       if (st.state) setPlaceOfSupply(st.state);
     }
   };
@@ -614,14 +732,21 @@ export function NewCallView(props: {
     setChargeType('Visit charge');
     setDiscountType('percent');
     setPriceBookId('');
-    setPlaceOfSupply('Uttarakhand');
+    setPlaceOfSupply('');
+    setSelectedServiceAddrId('');
+    setSelectedBillingAddrId('');
+    setServiceAddrDirty(false);
+    setBillingAddrDirty(false);
+    setTerritoryDirty(false);
+    setPlaceOfSupplyDirty(false);
+    setServiceAddrSourceLabel('');
     setShowQuickSite(false);
     setQsName('');
     setQsAddress('');
     setQsCity('');
     setQsPin('');
-    setQsZone('Dehradun');
-    setQsState('Uttarakhand');
+    setQsZone('');
+    setQsState('');
     setServiceLines([]);
     setPartLines([]);
     setDiscountValue('0');
@@ -1046,8 +1171,8 @@ export function NewCallView(props: {
           <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-2.5 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span>Auto-Determined Coverage:</span>
-              <Badge tone={effectiveCoverage === 'Chargeable' ? 'warning' : 'success'}>
-                {effectiveCoverage} {coverageOverride ? '(Overridden)' : '(Auto)'}
+              <Badge tone={effectiveCoverage === 'Chargeable' ? 'warning' : effectiveCoverage.startsWith('Pending') ? 'neutral' : 'success'}>
+                {effectiveCoverage}{coverageOverride ? ' (Overridden)' : coverageQuery.data?.coverage ? ' (Auto)' : ''}
               </Badge>
             </div>
             {!coverageReady && <p>Select company, site and category to check coverage.</p>}
@@ -1124,28 +1249,120 @@ export function NewCallView(props: {
               />
             </Field>
             <Field label="Territory / Service Zone">
-              <input className="hd-input text-xs" value={territoryName} onChange={e => setTerritoryName(e.target.value)} placeholder="Auto from site zone" />
+              <input
+                className="hd-input text-xs"
+                value={territoryName}
+                onChange={e => {
+                  setTerritoryName(e.target.value);
+                  setTerritoryDirty(true);
+                }}
+                placeholder="Auto from site or address zone"
+              />
             </Field>
           </div>
-          <Field label="Service Address">
-            <textarea rows={2} className="hd-input text-xs" value={serviceAddressText} onChange={e => setServiceAddressText(e.target.value)} />
-          </Field>
+          {(custCtx?.addresses?.length ?? 0) > 0 && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Select ERPNext Service Address">
+                <SearchableCombobox
+                  id="cc-service-addr-select"
+                  ariaLabel="Select ERPNext Service Address"
+                  value={selectedServiceAddrId}
+                  placeholder="Choose customer service address..."
+                  emptyText="No matching address."
+                  options={(custCtx?.addresses ?? []).map(a => ({
+                    value: a.id,
+                    label: `${a.addressTitle || a.erpnextAddressId} (${a.addressType || 'Address'})`,
+                    sublabel: [a.city, a.state, a.pincode].filter(Boolean).join(', '),
+                  }))}
+                  onChange={addrId => {
+                    setSelectedServiceAddrId(addrId);
+                    const found = custCtx?.addresses?.find(a => a.id === addrId);
+                    if (found) {
+                      setServiceAddressText(found.formattedAddress);
+                      setServiceAddrDirty(true);
+                      setServiceAddrSourceLabel(`ERPNext ${found.addressType || 'Service'} address`);
+                      if (found.state && !placeOfSupplyDirty) setPlaceOfSupply(found.state);
+                    }
+                  }}
+                />
+              </Field>
+              <Field label="Select ERPNext Billing Address">
+                <SearchableCombobox
+                  id="cc-billing-addr-select"
+                  ariaLabel="Select ERPNext Billing Address"
+                  value={selectedBillingAddrId}
+                  placeholder="Choose customer billing address..."
+                  emptyText="No matching address."
+                  options={(custCtx?.addresses ?? []).map(a => ({
+                    value: a.id,
+                    label: `${a.addressTitle || a.erpnextAddressId} (${a.addressType || 'Address'})`,
+                    sublabel: [a.city, a.state, a.pincode].filter(Boolean).join(', '),
+                  }))}
+                  onChange={addrId => {
+                    setSelectedBillingAddrId(addrId);
+                    const found = custCtx?.addresses?.find(a => a.id === addrId);
+                    if (found) {
+                      setBillingAddressText(found.formattedAddress);
+                      setBillingAddrDirty(true);
+                    }
+                  }}
+                />
+              </Field>
+            </div>
+          )}
+          <div className="space-y-1">
+            <Field label="Service Address">
+              <textarea
+                rows={2}
+                className="hd-input text-xs"
+                value={serviceAddressText}
+                onChange={e => {
+                  setServiceAddressText(e.target.value);
+                  setServiceAddrDirty(true);
+                }}
+              />
+            </Field>
+            {serviceAddrSourceLabel && (
+              <p className="text-[11px] text-[var(--text-secondary)]">{serviceAddrSourceLabel}</p>
+            )}
+          </div>
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <FormLabel htmlFor="cc-billing-addr">Billing Address</FormLabel>
               <button
                 type="button"
                 className="text-[11px] font-medium text-[#0f6e56] hover:underline"
-                onClick={() => setBillingAddressText(serviceAddressText)}
+                onClick={() => {
+                  setBillingAddressText(serviceAddressText);
+                  setBillingAddrDirty(true);
+                }}
               >
                 Same as Service Address
               </button>
             </div>
-            <textarea id="cc-billing-addr" rows={2} className="hd-input text-xs" value={billingAddressText} onChange={e => setBillingAddressText(e.target.value)} />
+            <textarea
+              id="cc-billing-addr"
+              rows={2}
+              className="hd-input text-xs"
+              value={billingAddressText}
+              onChange={e => {
+                setBillingAddressText(e.target.value);
+                setBillingAddrDirty(true);
+              }}
+            />
           </div>
           <Field label="Place of Supply">
-            <select aria-label="Place of Supply" className="hd-select text-xs" value={placeOfSupply} onChange={e => setPlaceOfSupply(e.target.value)}>
-              {(catalog?.indianStates ?? ['Uttarakhand', 'Delhi', 'Maharashtra', 'Karnataka']).map(st => (
+            <select
+              aria-label="Place of Supply"
+              className="hd-select text-xs"
+              value={placeOfSupply}
+              onChange={e => {
+                setPlaceOfSupply(e.target.value);
+                setPlaceOfSupplyDirty(true);
+              }}
+            >
+              <option value="">-- Select Place of Supply --</option>
+              {(catalog?.indianStates ?? []).map(st => (
                 <option key={st} value={st}>{st}</option>
               ))}
             </select>
@@ -1628,9 +1845,9 @@ export function NewCallView(props: {
         </div>
       </section>
 
-      {isChargeableCall && unresolvedPricingLines.length > 0 && (
+      {effectiveCoverage !== 'AMC' && effectiveCoverage !== 'Warranty' && unresolvedPricingLines.length > 0 && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-          <strong>Pricing Attention Required:</strong> {unresolvedPricingLines.length} chargeable line item(s) have missing pricing (
+          <strong>Pricing Attention Required:</strong> {unresolvedPricingLines.length} line item(s) have missing pricing (
           {unresolvedPricingLines.map(l => l.itemName).join(', ')}). Configure Rate Card pricing, enter an authorized price override with reason, or save as Draft.
         </div>
       )}

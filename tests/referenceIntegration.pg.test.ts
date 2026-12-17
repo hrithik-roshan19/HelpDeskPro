@@ -299,7 +299,7 @@ test('Reference Integration: Phone/GPS, Contacts, Sites, Assets, AMC lifecycle/r
 
     const incSync = await request(app).post('/api/integrations/erpnext/sync').set(hdr).send({ stream: 'all', incremental: true });
     assert.equal(incSync.status, 200);
-    assert.equal(incSync.body.results.length, 5);
+    assert.equal(incSync.body.results.length, 6);
 
     // 6c. Closed ticket attachment upload block (from upstream e3a6420)
     const closedTicket = await prisma.ticket.create({

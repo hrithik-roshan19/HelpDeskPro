@@ -492,3 +492,101 @@ test(
     }
   },
 );
+
+test(
+  'Create Call customer-context returns structured addresses, billing/service defaults, and zoneName fallback',
+  { skip: !canRun },
+  async () => {
+    const prisma = connectDb(testDbUrl!, 'helpdesk_pro_pern_test');
+    const branch = await prisma.branch.findFirstOrThrow({ orderBy: { id: 'asc' } });
+    const role = await prisma.role.findFirstOrThrow({ where: { code: 'administrator' } });
+    const suffix = Date.now().toString(36);
+    const adminUser = await prisma.user.create({
+      data: {
+        login: `ctx.admin.${suffix}@example.com`,
+        fullName: 'Context Admin',
+        passwordHash: hashPassword('Pass#Ctx123'),
+        disabled: false,
+        isActive: true,
+      },
+    });
+    await prisma.branchGrant.create({ data: { userId: adminUser.id, branchId: branch.id, roleId: role.id } });
+    const cust = await prisma.customer.create({
+      data: {
+        branchId: branch.id,
+        erpnextId: `CTX-CUST-${suffix}`,
+        name: `Graphic Era Test ${suffix}`,
+        status: 'Active',
+        defaultBillingAddressId: `CTX-CUST-${suffix}-Billing`,
+        createdBy: null,
+        updatedBy: null,
+      },
+    });
+    await prisma.customerAddress.create({
+      data: {
+        branchId: branch.id,
+        customerId: cust.id,
+        erpnextAddressId: `CTX-CUST-${suffix}-Billing`,
+        addressTitle: `Graphic Era Test ${suffix}`,
+        addressType: 'Billing',
+        addressLine1: 'Bell Road, Clement Town',
+        city: 'Dehradun',
+        state: 'Uttarakhand',
+        pincode: '248002',
+        country: 'India',
+        formattedAddress: 'Bell Road, Clement Town, Dehradun, Uttarakhand 248002',
+        isPrimary: false,
+        isShipping: false,
+        disabled: false,
+      },
+    });
+    await prisma.serviceZone.upsert({
+      where: { branchId_zoneName: { branchId: branch.id, zoneName: 'Dehradun' } },
+      create: { branchId: branch.id, zoneName: 'Dehradun', state: null, cities: [], isActive: true },
+      update: { isActive: true },
+    });
+
+    const attachDir = mkdtempSync(join(tmpdir(), 'hd-ctx-'));
+    const env = loadEnv({
+      ...process.env,
+      NODE_ENV: 'test',
+      DATABASE_URL: testDbUrl!,
+      HELPDESK_SESSION_SECRET: process.env.HELPDESK_SESSION_SECRET || 'z'.repeat(64),
+      ERPNEXT_MODE: 'simulated',
+      LYSTLOC_MODE: 'simulated',
+    });
+    const app = createApp({
+      env,
+      prisma,
+      logger: new StructuredLogger('error', line => console.error(line)),
+      attachmentsDir: attachDir,
+      distDir: resolve('dist/client'),
+    });
+    try {
+      const loginRes = await request(app).post('/api/auth/login').send({
+        login: `ctx.admin.${suffix}@example.com`,
+        password: 'Pass#Ctx123',
+      });
+      assert.equal(loginRes.status, 200);
+      const token = loginRes.body.token as string;
+      const ctxRes = await request(app)
+        .get(`/api/create-call/customer-context/${cust.id}`)
+        .set({ Authorization: `Bearer ${token}`, 'x-branch-id': String(branch.id) });
+
+      assert.equal(ctxRes.status, 200);
+      assert.equal(ctxRes.body.addresses.length, 1);
+      assert.equal(ctxRes.body.billingAddress.city, 'Dehradun');
+      assert.equal(ctxRes.body.serviceAddress.city, 'Dehradun');
+      assert.equal(ctxRes.body.serviceAddressSource, 'primary_fallback');
+      assert.equal(ctxRes.body.recommendedZone, 'Dehradun');
+      assert.equal(ctxRes.body.recommendedPlaceOfSupply, 'Uttarakhand');
+    } finally {
+      await prisma.customerAddress.deleteMany({ where: { branchId: branch.id, customerId: cust.id } });
+      await prisma.customer.delete({ where: { id: cust.id } });
+      await prisma.branchGrant.deleteMany({ where: { userId: adminUser.id } });
+      await prisma.user.delete({ where: { id: adminUser.id } });
+      rmSync(attachDir, { recursive: true, force: true });
+      await prisma.$disconnect();
+    }
+  },
+);

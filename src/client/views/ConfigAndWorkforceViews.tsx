@@ -802,6 +802,7 @@ export function IntegrationsStatusView() {
               <select className="hd-select w-40" value={entityFilter} onChange={e => setEntityFilter(e.target.value)} aria-label="Filter sync entity">
                 <option value="">All Streams</option>
                 <option value="erpnext_customers">Customers</option>
+                <option value="erpnext_addresses">Addresses</option>
                 <option value="erpnext_contacts">Contacts</option>
                 <option value="erpnext_items">Items</option>
                 <option value="erpnext_employees">Employees</option>

@@ -143,9 +143,10 @@ test('Upstream 4753d79/03e668e/50d67d0: Lystloc time formats, top-level visits, 
   assert.equal(one.length, 1);
   assert.equal(one[0]?.shortAddress, 'Dehradun');
 
-  // Upstream 98f9eb2 attendance codes + LYSTLOC_LIVE_GPS_ENABLED gate
-  assert.equal(buildAttendanceDay({ emp_id: 'E2', attendance: 'P' }, day, new Map()).status, 'Present');
-  assert.equal(buildAttendanceDay({ emp_id: 'E3', attendance: 'HD' }, day, new Map()).status, 'Present');
-  assert.equal(buildAttendanceDay({ emp_id: 'E4', attendance: 'A' }, day, new Map()).status, 'Absent');
+  // Upstream 98f9eb2 attendance codes + LYSTLOC_LIVE_GPS_ENABLED gate (use today IST so past-day auto-checkout does not trigger)
+  const todayIst = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  assert.equal(buildAttendanceDay({ emp_id: 'E2', attendance: 'P' }, todayIst, new Map()).status, 'Present');
+  assert.equal(buildAttendanceDay({ emp_id: 'E3', attendance: 'HD' }, todayIst, new Map()).status, 'Present');
+  assert.equal(buildAttendanceDay({ emp_id: 'E4', attendance: 'A' }, todayIst, new Map()).status, 'Absent');
   assert.equal(isLystlocLiveGpsEnabled(), false);
 });

@@ -64,3 +64,19 @@ Full final verification on branch `prototype/independent-fsm-postgresql`:
   - `npx prisma validate` & `npx prisma generate`: **PASS** (`15` migrations found, `81` PostgreSQL tables)
   - `npm run build` (`vite build`): **PASS** (`2289` modules)
   - `npm audit --omit=dev` & `npm audit`: **`0` vulnerabilities** each
+
+## Final regression | 17 December 2026 (ERPNext Customer Address Sync & Create Call Auto-Population + `bd82e08`)
+
+Full final verification on branch `prototype/independent-fsm-postgresql`:
+
+- **28 / 28 automated suites (`46 / 46` tests) passed** in sequential execution (`0` failed, `0` cancelled, `0` skipped, `0` todo; duration `7m6s`) using `helpdesk_pro_pern_test` with `ERPNEXT_MODE=simulated` and `LYSTLOC_MODE=simulated`, including 3 new tests:
+  - `LiveErpNextHttpTransport: Address Dynamic Link fetch & single-doc fallback`
+  - `ERPNext Address sync: multi-address, billing/shipping/primary classification, disabled handling, Site creation, and idempotency`
+  - `Create Call customer-context returns structured addresses, billing/service defaults, and zoneName fallback`
+- **Build, Schema & Security Audits (Final Tree)**:
+  - `npm run typecheck`: **PASS**
+  - `npx prisma validate` & `npx prisma generate`: **PASS** (`16` migrations found, `82` PostgreSQL tables)
+  - `npm run build` (`vite build`): **PASS** (`2289` modules)
+  - `npm audit --omit=dev` & `npm audit`: **`0` vulnerabilities** each
+- **Live Read-Only ERPNext Address Sync (`helpdesk_pro_pern`, `GET`-only)**:
+  - `542` ERPNext `Address` records fetched and upserted idempotently across 3 pages (`0` failed, `0` skipped, `0` duplicates on re-sync), linking `514 / 851` customers (`542` `CustomerAddress` rows), `357` customers / `382` `Site` rows (with `latitude: null, longitude: null`), and resolving `"Graphic Era Hill University"` (`Dehradun`, `Uttarakhand`, `248002`, zone `Dehradun`).
