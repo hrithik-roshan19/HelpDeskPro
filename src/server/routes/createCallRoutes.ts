@@ -236,11 +236,66 @@ export function createCreateCallRouter(deps: {
       const branchGrant = getAuthorizedBranch(req)!;
       const canOverridePricing = branchGrant.permissions.some(p => p === '*' || p === 'admin:write' || p === 'masters:write');
 
+      const [branchRow, rawSupportGrants, rawEngineers] = await Promise.all([
+        prisma.branch.findUnique({ where: { id: branchId }, select: { code: true } }),
+        prisma.branchGrant.findMany({
+          where: {
+            branchId,
+            role: { code: { in: ['Admin', 'Service Coordinator', 'Support Agent', 'Manager'] } },
+            user: { isActive: true, disabled: false, isDeleted: false },
+          },
+          include: {
+            role: { select: { code: true } },
+            user: { select: { id: true, fullName: true, login: true, employeeCode: true } },
+          },
+        }),
+        prisma.engineer.findMany({
+          where: { branchId, isDeleted: false, status: 'Active' },
+          orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            displayName: true,
+            designation: true,
+            erpnextEmployeeId: true,
+            lystlocId: true,
+            userId: true,
+            status: true,
+            baseZone: true,
+          },
+        }),
+      ]);
+
+      const supportAgentMap = new Map<string, { id: string; fullName: string; login: string; roleCode: string; employeeCode: string }>();
+      for (const g of rawSupportGrants) {
+        const uid = g.user.id.toString();
+        if (!supportAgentMap.has(uid)) {
+          supportAgentMap.set(uid, {
+            id: uid,
+            fullName: g.user.fullName || g.user.login,
+            login: g.user.login,
+            roleCode: g.role.code,
+            employeeCode: g.user.employeeCode ?? '',
+          });
+        }
+      }
+
       res.json(serializeJson({
         services: [...rateServices, ...erpServices],
         parts,
         priceBooks,
         categories,
+        supportAgents: [...supportAgentMap.values()].sort((a, b) => a.fullName.localeCompare(b.fullName)),
+        fieldEngineers: rawEngineers.map(e => ({
+          id: e.id.toString(),
+          displayName: e.displayName,
+          designation: e.designation ?? 'Field Engineer',
+          erpnextEmployeeId: e.erpnextEmployeeId ?? '',
+          lystlocId: e.lystlocId ?? '',
+          userId: e.userId ? e.userId.toString() : null,
+          status: e.status,
+          baseZone: e.baseZone ?? '',
+          branchCode: branchRow?.code ?? '',
+        })),
         canOverridePricing,
         chargeTypes: optionsSnap.editable.chargeTypes?.visible ?? ['Visit charge', 'Quoted'],
         ticketSources: optionsSnap.editable.ticketSources?.visible ?? ['Phone', 'Email', 'WhatsApp', 'Portal', 'Walk-in', 'Field'],
@@ -482,6 +537,7 @@ export function createCreateCallRouter(deps: {
         mobile: z.string().trim().max(32).default(''),
         assignedAgentId: z.coerce.bigint().nullable().optional(),
         agentName: z.string().trim().max(191).default(''),
+        assignedFieldEngineerId: z.coerce.bigint().positive().nullable().optional(),
         siteId: z.coerce.bigint().nullable().optional(),
         assetIds: z.array(z.coerce.bigint()).default([]),
         categoryId: z.coerce.bigint().nullable().optional(),
@@ -846,8 +902,19 @@ export function createCreateCallRouter(deps: {
           outcome: 'succeeded',
         });
 
-        let serviceCall: unknown = null;
+        let serviceCall: Awaited<ReturnType<typeof createServiceCallInTransaction>> | null = null;
         if (body.mode === 'create' && body.createServiceCall && body.customerId && body.siteId && body.categoryId) {
+          let assignedEng: { id: bigint; displayName: string; userId: bigint | null } | null = null;
+          if (body.assignedFieldEngineerId) {
+            assignedEng = await tx.engineer.findFirst({
+              where: { id: body.assignedFieldEngineerId, branchId, isDeleted: false, status: 'Active' },
+              select: { id: true, displayName: true, userId: true },
+            });
+            if (!assignedEng) {
+              throw new BadRequestError('Selected Field Engineer is not active in this branch.');
+            }
+          }
+
           serviceCall = await createServiceCallInTransaction(tx, {
             branchId,
             callType: body.callType === 'AMC' ? 'AMC Visit' : body.callType === 'Installation' ? 'Installation' : 'Complaint',
@@ -870,6 +937,38 @@ export function createCreateCallRouter(deps: {
             actorId: actor.userId,
             actorRef: actor.actorRef,
           });
+
+          if (assignedEng && serviceCall) {
+            const schedDate = body.preferredDate1
+              ? new Date(`${body.preferredDate1}T00:00:00.000Z`)
+              : new Date();
+            await tx.callEngineer.create({
+              data: { callId: serviceCall.id, engineerId: assignedEng.id, isLead: true },
+            });
+            serviceCall = await tx.serviceCall.update({
+              where: { id: serviceCall.id },
+              data: { status: 'Scheduled', scheduledDate: schedDate, updatedBy: actor.userId },
+            });
+            await tx.callActivity.create({
+              data: {
+                callId: serviceCall.id,
+                activityType: 'assigned',
+                message: `Assigned Field Engineer ${assignedEng.displayName} (#${assignedEng.id}) from Create Call`,
+                userId: actor.userId,
+              },
+            });
+            if (assignedEng.userId) {
+              await tx.appNotification.create({
+                data: {
+                  branchId,
+                  userId: assignedEng.userId,
+                  kind: 'assignment',
+                  title: `New Job Assigned: ${serviceCall.callNo}`,
+                  body: body.summary.slice(0, 160),
+                },
+              });
+            }
+          }
         }
         return { ticket, serviceCall };
       });

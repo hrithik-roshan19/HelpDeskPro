@@ -147,6 +147,8 @@ export function AdminUsersRolesView() {
       }
       setAdditionalBranches([]); setEngineerId(''); setErpId(''); setLogin(''); setFullName(''); setPassword(''); setMobile(''); setEmployeeCode(''); setDesignation(''); setDepartment('');
       qc.invalidateQueries({ queryKey: [branchId, 'admin-users'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-engineers'] });
     },
     onError: (e: Error) => notify(e.message, 'err'),
   });
@@ -160,6 +162,8 @@ export function AdminUsersRolesView() {
     onSuccess: () => {
       notify('User status updated', 'ok');
       qc.invalidateQueries({ queryKey: [branchId, 'admin-users'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'create-call-catalog'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-engineers'] });
     },
     onError: (e: Error) => notify(e.message, 'err'),
   });

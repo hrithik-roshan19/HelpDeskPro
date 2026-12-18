@@ -12,7 +12,6 @@ import {
   type DiagnosticItem,
 } from '../lib/diagnostics.ts';
 import type {
-  AgentRow,
   FsmDataResponse,
   TicketAttachment,
   TicketEntry,
@@ -49,6 +48,18 @@ type CatalogResponse = {
   parts: CatalogPartItem[];
   priceBooks: Array<{ id: string; code: string; name: string; currency: string; isDefault: boolean }>;
   categories: Array<{ id: string; name: string; parentId: string | null; estHours: string | null }>;
+  supportAgents?: Array<{ id: string; fullName: string; login: string; roleCode: string; employeeCode: string }>;
+  fieldEngineers?: Array<{
+    id: string;
+    displayName: string;
+    designation: string;
+    erpnextEmployeeId: string;
+    lystlocId: string;
+    userId: string | null;
+    status: string;
+    baseZone: string;
+    branchCode: string;
+  }>;
   canOverridePricing?: boolean;
   chargeTypes: string[];
   ticketSources: string[];
@@ -155,6 +166,7 @@ export function NewCallView(props: {
   const [mobile, setMobile] = useState('');
   const [assignedAgentId, setAssignedAgentId] = useState('');
   const [agentName, setAgentName] = useState('');
+  const [assignedFieldEngineerId, setAssignedFieldEngineerId] = useState('');
 
   // ── Section 3: Asset & Coverage ──
   const [siteId, setSiteId] = useState('');
@@ -238,12 +250,6 @@ export function NewCallView(props: {
   const fsmQuery = useQuery({
     queryKey: [branchId, 'fsm-data'],
     queryFn: () => apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json'),
-    enabled: Boolean(branchId),
-  });
-
-  const agentsQuery = useQuery({
-    queryKey: [branchId, 'agents'],
-    queryFn: () => apiFetch<AgentRow[]>(reqCtx, '/agents.json'),
     enabled: Boolean(branchId),
   });
 
@@ -713,6 +719,7 @@ export function NewCallView(props: {
     setMobile('');
     setAssignedAgentId('');
     setAgentName('');
+    setAssignedFieldEngineerId('');
     setSiteId('');
     setAssetIds([]);
     setCategoryId('');
@@ -833,6 +840,7 @@ export function NewCallView(props: {
           mobile,
           assignedAgentId: assignedAgentId || null,
           agentName,
+          assignedFieldEngineerId: assignedFieldEngineerId || null,
           siteId: siteId || null,
           assetIds,
           categoryId: categoryId || null,
@@ -877,6 +885,9 @@ export function NewCallView(props: {
       qc.invalidateQueries({ queryKey: [branchId, 'native-tickets'] });
       qc.invalidateQueries({ queryKey: [branchId, 'today'] });
       qc.invalidateQueries({ queryKey: [branchId, 'native-dashboard'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-calls'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-my-jobs'] });
+      qc.invalidateQueries({ queryKey: [branchId, 'fsr-eligible-calls'] });
       props.onTicketSaved(res.ticket.localId);
 
       if (mode === 'draft') {
@@ -1073,22 +1084,39 @@ export function NewCallView(props: {
             />
           </div>
 
-          <Field label="Assign Agent / Engineer">
-            <select
-              aria-label="Assign Agent / Engineer"
-              className="hd-select text-xs"
-              value={agentName}
-              onChange={e => {
-                setAssignedAgentId('');
-                setAgentName(e.target.value);
+          <div className="space-y-1">
+            <FormLabel>Assigned Support Agent</FormLabel>
+            <SearchableCombobox
+              value={assignedAgentId}
+              placeholder="Unassigned (select Support Agent)..."
+              options={(catalogQuery.data?.supportAgents ?? []).map(a => ({
+                value: a.id,
+                label: `${a.fullName} (${a.roleCode})`,
+                meta: [a.login, a.employeeCode ? `Emp: ${a.employeeCode}` : ''].filter(Boolean).join(' | '),
+                searchText: `${a.fullName} ${a.roleCode} ${a.login} ${a.employeeCode}`,
+              }))}
+              onChange={id => {
+                setAssignedAgentId(id);
+                const ag = (catalogQuery.data?.supportAgents ?? []).find(a => a.id === id);
+                setAgentName(ag?.fullName ?? '');
               }}
-            >
-              <option value="">Unassigned</option>
-              {(agentsQuery.data ?? []).map(a => (
-                <option key={a.name} value={a.name}>{a.name}</option>
-              ))}
-            </select>
-          </Field>
+            />
+          </div>
+
+          <div className="space-y-1">
+            <FormLabel>Assigned Field Engineer</FormLabel>
+            <SearchableCombobox
+              value={assignedFieldEngineerId}
+              placeholder="Unassigned (select Field Engineer)..."
+              options={(catalogQuery.data?.fieldEngineers ?? []).map(e => ({
+                value: e.id,
+                label: `${e.displayName} (#${e.id})${e.erpnextEmployeeId ? ` [${e.erpnextEmployeeId}]` : ''}`,
+                meta: [e.designation, e.branchCode ? `Branch: ${e.branchCode}` : '', e.status].filter(Boolean).join(' | '),
+                searchText: `${e.displayName} ${e.id} ${e.erpnextEmployeeId} ${e.designation} ${e.branchCode}`,
+              }))}
+              onChange={id => setAssignedFieldEngineerId(id)}
+            />
+          </div>
 
           <Field label="Caller Name">
             <input className="hd-input text-xs" value={contactName} onChange={e => setContactName(e.target.value)} placeholder="Contact person" />

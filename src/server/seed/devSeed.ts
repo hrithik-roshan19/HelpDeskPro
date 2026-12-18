@@ -24,8 +24,8 @@ async function main() {
       throw new Error(`Database identity verification failed: ${ready.error ?? ready.database}`);
     }
 
-    // 1. Seed synthetic Stage B master data idempotently (never truncates or deletes existing rows)
-    const seeded = await seedStageBPrototypeDefaults(prisma);
+    // 1. Seed required configuration only (never demo business records in development)
+    const seeded = await seedStageBPrototypeDefaults(prisma, { includeDemoData: false });
     const roleIds = await seedRbacRoles(prisma);
     const adminRoleId = roleIds.get('Admin');
     if (!adminRoleId) {

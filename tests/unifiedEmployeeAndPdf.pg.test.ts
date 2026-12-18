@@ -199,6 +199,35 @@ test(
       assert.equal(createEngRes.status, 201);
       assert.ok(createEngRes.body.inviteUrl);
 
+      // 2b. Verify Create Call catalog returns Support Agents + all active Field Engineers & assigns Field Engineer on ServiceCall
+      const catRes = await request(app).get('/api/create-call/catalog').set(hdrAdmin);
+      assert.equal(catRes.status, 200);
+      assert.ok(catRes.body.supportAgents.some((a: { id: string }) => a.id === String(adminUser.id)));
+      const engIdsInCat = new Set(catRes.body.fieldEngineers.map((e: { id: string }) => e.id));
+      assert.ok(engIdsInCat.has(String(engA.id)), 'Hrithik A present in fieldEngineers');
+      assert.ok(engIdsInCat.has(String(engB.id)), 'Hrithik B present in fieldEngineers');
+      assert.ok(engIdsInCat.has(String(createEngRes.body.engineerId)), 'Newly created Engineer present in fieldEngineers');
+
+      const ccRes = await request(app).post('/api/create-call').set(hdrAdmin).send({
+        mode: 'create',
+        summary: 'Test Create Call Field Engineer assignment',
+        priority: 'Medium',
+        callType: 'Service',
+        customerId: String(cust.id),
+        siteId: String(site.id),
+        categoryId: String(cat.id),
+        assignedAgentId: String(adminUser.id),
+        agentName: 'Unified Admin',
+        assignedFieldEngineerId: String(engA.id),
+        createServiceCall: true,
+      });
+      assert.equal(ccRes.status, 201);
+      assert.equal(ccRes.body.serviceCall.status, 'Scheduled');
+      const ceCheck = await prisma.callEngineer.findUnique({
+        where: { callId_engineerId: { callId: BigInt(ccRes.body.serviceCall.id), engineerId: engA.id } },
+      });
+      assert.ok(ceCheck && ceCheck.isLead, 'Field Engineer assigned to linked ServiceCall');
+
       // 3. Configure Company Branding + Generate 5 Distinct FSR PDFs + Verify Signature Revision Integrity
       await request(app).put('/api/admin/branding').set(hdrAdmin).send({
         companyName: 'Dreamzcraft Infomatics Pvt. Ltd.',

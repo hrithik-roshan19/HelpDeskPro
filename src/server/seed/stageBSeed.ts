@@ -93,8 +93,9 @@ export async function seedRbacRoles(prisma: PrismaClient): Promise<Map<string, b
 
 export async function seedStageBPrototypeDefaults(
   prisma: PrismaClient,
-  options?: { branchId?: bigint; actorId?: bigint | null; actorRef?: string },
+  options?: { branchId?: bigint; actorId?: bigint | null; actorRef?: string; includeDemoData?: boolean },
 ) {
+  const includeDemoData = options?.includeDemoData ?? (process.env.NODE_ENV === 'test' || Boolean(process.env.HELPDESK_APPROVED_TEST_DB));
   const tenant = await prisma.tenant.upsert({
     where: { code: 'dreamzcraft-proto' },
     create: { code: 'dreamzcraft-proto' },
@@ -269,16 +270,17 @@ export async function seedStageBPrototypeDefaults(
     });
   }
 
-  // 7. Run Simulated ERPNext Master Sync
-  await syncAllErpNextMasters(prisma, {
-    branchId,
-    client: new ErpNextClient(),
-    actorRef,
-    actorId,
-  });
+  if (includeDemoData) {
+    // 7. Run Simulated ERPNext Master Sync (test/demo fixtures only)
+    await syncAllErpNextMasters(prisma, {
+      branchId,
+      client: new ErpNextClient(),
+      actorRef,
+      actorId,
+    });
 
-  // 8. Seed a synthetic Site, Asset, and AMC Contract if none exist
-  const cust1 = await prisma.customer.findFirst({
+    // 8. Seed a synthetic Site, Asset, and AMC Contract if none exist (test/demo fixtures only)
+    const cust1 = await prisma.customer.findFirst({
     where: { branchId, erpnextId: 'ERP-CUST-001', isDeleted: false },
   });
   if (cust1) {
@@ -394,6 +396,7 @@ export async function seedStageBPrototypeDefaults(
         ],
       });
     }
+  }
   }
 
   return { branchId, tenantId: tenant.id, userIds };

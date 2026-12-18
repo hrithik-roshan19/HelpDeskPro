@@ -170,12 +170,21 @@ export async function generateAndStoreFsrPdf(
   });
   if (!report) throw new NotFoundError('Service report not found');
 
-  const [liveCompany, logoImg, serviceCall] = await Promise.all([
+  const [liveCompany, logoImg, serviceCall, visitDays, previousReport] = await Promise.all([
     getCompanySettings(prisma),
     getCompanyLogoImage(prisma, 'light'),
     prisma.serviceCall.findFirst({
       where: { id: report.callId, branchId: input.branchId },
       include: { chargeLines: { orderBy: { sortOrder: 'asc' } } },
+    }),
+    prisma.callVisitDay.findMany({
+      where: { branchId: input.branchId, callId: report.callId },
+      orderBy: [{ visitDate: 'asc' }, { id: 'asc' }],
+    }),
+    prisma.serviceReport.findFirst({
+      where: { branchId: input.branchId, callId: report.callId, id: { lt: report.id }, isDeleted: false },
+      orderBy: { id: 'desc' },
+      select: { reportNo: true, visitDate: true, status: true },
     }),
   ]);
 
@@ -373,7 +382,26 @@ export async function generateAndStoreFsrPdf(
     ? assetSnaps.map(a => `${a.assetCode ?? ''} ${a.label ?? ''}${a.serialNumber ? ` (S/N: ${a.serialNumber})` : ''}`).join('; ')
     : '';
   const assetHeight = assetsText ? measureRichHeight(doc, `Assets: ${assetsText}`, CONTENT_W - 16, 7.8, fonts) + 3 : 0;
-  const boxH = Math.max(measureCol(leftColItems), measureCol(rightColItems)) + tsHeight + assetHeight + 18;
+
+  let multiVisitText = '';
+  if (visitDays.length > 0 || previousReport) {
+    const idx = report.visitDayId
+      ? visitDays.findIndex(v => v.id === report.visitDayId)
+      : visitDays.findIndex(v => v.visitDate.toISOString().slice(0, 10) === report.visitDate.toISOString().slice(0, 10));
+    const visitPos = idx >= 0 ? `Visit ${idx + 1} of ${visitDays.length}` : visitDays.length > 0 ? `${visitDays.length} Scheduled Visits` : '';
+    const nextVisit = idx >= 0 && idx + 1 < visitDays.length
+      ? `Next Visit: ${visitDays[idx + 1]!.visitDate.toISOString().slice(0, 10)}`
+      : '';
+    multiVisitText = [
+      visitPos,
+      serviceCall ? `Call Status: ${serviceCall.status}` : '',
+      previousReport ? `Prev Report: ${previousReport.reportNo}` : '',
+      nextVisit,
+    ].filter(Boolean).join('  |  ');
+  }
+  const multiVisitHeight = multiVisitText ? measureRichHeight(doc, `Multi-Visit Info: ${multiVisitText}`, CONTENT_W - 16, 7.8, fonts) + 3 : 0;
+
+  const boxH = Math.max(measureCol(leftColItems), measureCol(rightColItems)) + tsHeight + assetHeight + multiVisitHeight + 18;
 
   ensureSpace(boxH + 4);
   const boxY = doc.y;
@@ -398,6 +426,10 @@ export async function generateAndStoreFsrPdf(
   bottomInnerY = doc.y + 2.5;
   if (assetsText) {
     drawRichText(doc, `Assets: ${assetsText}`, MARGIN_X + 8, bottomInnerY, { width: CONTENT_W - 16, fontSize: 7.8 }, fonts);
+    bottomInnerY = doc.y + 2.5;
+  }
+  if (multiVisitText) {
+    drawRichText(doc, `Multi-Visit Info: ${multiVisitText}`, MARGIN_X + 8, bottomInnerY, { width: CONTENT_W - 16, fontSize: 7.8 }, fonts);
   }
 
   doc.x = MARGIN_X;
@@ -530,8 +562,8 @@ export async function generateAndStoreFsrPdf(
     const payableBase = isCovered
       ? 0
       : Number(serviceCall.actualCharge ?? serviceCall.approvedAmount ?? serviceCall.estimatedTotal ?? (visitingLines + serviceLines + chargeablePartsTotal));
-    const taxRate = Number(serviceCall.taxRate ?? 18);
-    const taxAmount = isCovered ? 0 : Math.round(payableBase * (taxRate / 100) * 100) / 100;
+    const taxRate = serviceCall.taxRate != null ? Number(serviceCall.taxRate) : null;
+    const taxAmount = isCovered || taxRate == null ? 0 : Math.round(payableBase * (taxRate / 100) * 100) / 100;
     const totalPayable = isCovered ? 0 : Math.round((payableBase + taxAmount) * 100) / 100;
 
     sectionTitle('Coverage & Financial Clarity');
@@ -545,7 +577,10 @@ export async function generateAndStoreFsrPdf(
       drawKvRow('Visiting / Inspection Charges', fmtInrPdf(visitingLines));
       drawKvRow('Service / Labor Charges', fmtInrPdf(serviceLines || payableBase));
       if (chargeablePartsTotal > 0) drawKvRow('Chargeable Parts Total', fmtInrPdf(chargeablePartsTotal));
-      drawKvRow(`Applicable Tax (${taxRate}%)`, fmtInrPdf(taxAmount));
+      drawKvRow(
+        taxRate != null ? `Applicable Tax (${taxRate}%)` : 'Applicable Tax',
+        taxRate != null ? fmtInrPdf(taxAmount) : 'Tax rate not configured',
+      );
       drawKvRow('Total Customer-Payable Amount', fmtInrPdf(totalPayable));
     }
   }
@@ -556,7 +591,7 @@ export async function generateAndStoreFsrPdf(
     sectionTitle(`Photographic Evidence (${imageEvidences.length})`);
     const cardGap = 13;
     const cardW = (CONTENT_W - cardGap) / 2;
-    const cardH = 152;
+    const cardH = 134;
 
     for (let i = 0; i < imageEvidences.length; i += 2) {
       ensureSpace(cardH + 6);
@@ -569,25 +604,25 @@ export async function generateAndStoreFsrPdf(
         doc.font(fonts.latinBold).fontSize(7.2).fillColor(accent).text(
           `${ev.category.toUpperCase()}  •  ${fmtIst(ev.uploadedAt)}`,
           cx + 8,
-          rowY + 6,
+          rowY + 5,
           { width: cardW - 16, lineBreak: false, ellipsis: true },
         );
         const filePath = resolve(input.attachmentsDir, 'fsr', ev.storedName);
         if (existsSync(filePath)) {
           try {
             const imgBytes = await readFile(filePath);
-            doc.image(imgBytes, cx + 8, rowY + 18, { fit: [cardW - 16, 108], align: 'center', valign: 'center' });
+            doc.image(imgBytes, cx + 8, rowY + 17, { fit: [cardW - 16, 94], align: 'center', valign: 'center' });
           } catch {
-            doc.font(fonts.latin).fontSize(7.5).fillColor('#6b7280').text('(Image preview unavailable)', cx + 8, rowY + 64, { width: cardW - 16, align: 'center' });
+            doc.font(fonts.latin).fontSize(7.5).fillColor('#6b7280').text('(Image preview unavailable)', cx + 8, rowY + 58, { width: cardW - 16, align: 'center' });
           }
         } else {
-          doc.font(fonts.latin).fontSize(7.5).fillColor('#6b7280').text('(Evidence file missing)', cx + 8, rowY + 64, { width: cardW - 16, align: 'center' });
+          doc.font(fonts.latin).fontSize(7.5).fillColor('#6b7280').text('(Evidence file missing)', cx + 8, rowY + 58, { width: cardW - 16, align: 'center' });
         }
         drawRichText(
           doc,
           ev.caption || ev.originalName,
           cx + 8,
-          rowY + 132,
+          rowY + 116,
           { width: cardW - 16, fontSize: 7.4, lineBreak: false, ellipsis: true },
           fonts,
         );
