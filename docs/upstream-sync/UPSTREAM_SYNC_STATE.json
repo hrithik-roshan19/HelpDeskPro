@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "192ef72",
-  "lastReviewedCommit": "192ef72",
+  "lastFetchedCommit": "76c29dc",
+  "lastReviewedCommit": "76c29dc",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -48,7 +48,8 @@
     "c944338",
     "653b0a2",
     "6dbb463",
-    "192ef72"
+    "192ef72",
+    "76c29dc"
   ],
   "targetCheckpoint": "pending-local-checkpoint",
   "lastSyncDate": "2026-12-18",

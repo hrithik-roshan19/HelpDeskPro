@@ -241,7 +241,7 @@ export function createCreateCallRouter(deps: {
         prisma.branchGrant.findMany({
           where: {
             branchId,
-            role: { code: { in: ['Admin', 'Service Coordinator', 'Support Agent', 'Manager'] } },
+            role: { code: { in: ['Admin', 'administrator', 'Service Coordinator', 'Support Agent', 'Manager'] } },
             user: { isActive: true, disabled: false, isDeleted: false },
           },
           include: {

@@ -2,26 +2,26 @@
 
 :root {
   --bg-primary: #ffffff;
-  --bg-secondary: #f4f5f3;
-  --bg-tertiary: #e9ebe7;
-  --bg-sunken: #eceee9;
+  --bg-secondary: #f8fafc;
+  --bg-tertiary: #f5f7fa;
+  --bg-sunken: #eef1f4;
 
   --bg-info: #e1f5ee;
-  --bg-success: #e4f2e0;
-  --bg-warning: #fdf0dc;
-  --bg-danger: #fceceb;
+  --bg-success: #e8f6ec;
+  --bg-warning: #fff4e5;
+  --bg-danger: #fdecea;
 
-  --text-primary: #16241f;
-  --text-secondary: #5c6b65;
+  --text-primary: #1f2933;
+  --text-secondary: #616e7c;
   --text-tertiary: #8e9b95;
   --text-info: #0f6e56;
-  --text-success: #2f6b1a;
-  --text-warning: #8a5209;
-  --text-danger: #a32d2d;
+  --text-success: #1e7a3c;
+  --text-warning: #8a5300;
+  --text-danger: #b42318;
 
-  --border: rgba(22, 36, 31, 0.12);
-  --border-md: rgba(22, 36, 31, 0.22);
-  --border-strong: rgba(22, 36, 31, 0.36);
+  --border: #d9e2ec;
+  --border-md: #cbd5e1;
+  --border-strong: #94a3b8;
 
   --accent: #0f6e56;
   --accent-dark: #085041;
@@ -32,12 +32,12 @@
   --urgent-soft: #fdece2;
 
   --radius-sm: 6px;
-  --radius-md: 9px;
-  --radius-lg: 14px;
-  --shadow-sm: 0 1px 2px rgba(22, 36, 31, 0.06);
-  --shadow-md: 0 8px 24px rgba(22, 36, 31, 0.12);
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12);
 
-  --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter Variable', Inter, 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'DM Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 
@@ -51,7 +51,9 @@ body {
   background: var(--bg-tertiary);
   color: var(--text-primary);
   min-height: 100vh;
-  font-size: 14px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
 }
 
 #root {
@@ -127,6 +129,33 @@ body {
 
   .hd-btn-danger:hover:not(:disabled) {
     background: var(--bg-danger);
+  }
+
+  .hd-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .hd-table th,
+  .hd-table td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  .hd-table th {
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+    background: #f8fafc;
+    white-space: nowrap;
+  }
+
+  .hd-table tbody tr:hover td {
+    background: #fafcff;
   }
 }
 
