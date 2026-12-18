@@ -20,6 +20,7 @@ import {
   transitionNativeTicketStatus,
   type NativeTicketStatus,
 } from '../services/nativeTicketService.ts';
+import { assignTicketEngineers, getTicketAssignView } from '../services/ticketAssignService.ts';
 import { computeSlaMetrics, loadBranchSlaCalendar, previewSlaDeadlines, recalculateSlaForPriority } from '../services/slaEngine.ts';
 import { getActor, parseBigIntId, parsePagination, serializeJson } from '../utils/httpHelpers.ts';
 
@@ -378,6 +379,50 @@ export function createNativeTicketsRouter(deps: {
         actorRef: actor.actorRef,
       });
       res.json(serializeJson({ ticket: updated }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ── Upstream Assign Engineer View & Action (Ticket -> Open ServiceCall -> Engineers) ──
+  router.get('/api/native/tickets/:id/assign', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'ticketId');
+      const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+      res.json(serializeJson(await getTicketAssignView(prisma, branchId, id, date)));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/native/tickets/:id/assign-engineer', authenticate, requireBranchAccess('tickets:write'), checkTicket, async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const id = parseBigIntId(req.params.id, 'ticketId');
+      const actor = getActor(req);
+      const body = z.object({
+        engineerIds: z.array(z.coerce.bigint()).min(1).max(11),
+        leadEngineerId: z.coerce.bigint().nullable().optional(),
+        scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        slotStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+        slotEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+        callType: z.string().trim().max(60).optional(),
+        note: z.string().trim().max(5000).optional(),
+        allowOverbook: z.boolean().default(false),
+        overbookReason: z.string().trim().max(300).optional(),
+        confirmSlotClash: z.boolean().default(false),
+        requestedBy: z.enum(['Customer', 'Engineer', 'Office']).optional(),
+        reason: z.string().trim().max(500).optional(),
+      }).parse(req.body);
+      const result = await assignTicketEngineers(prisma, {
+        branchId,
+        ticketId: id,
+        ...body,
+        actorId: actor.userId,
+        actorRef: actor.actorRef,
+      });
+      res.json(serializeJson(result));
     } catch (err) {
       next(err);
     }

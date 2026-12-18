@@ -96,6 +96,10 @@ export async function seedStageBPrototypeDefaults(
   options?: { branchId?: bigint; actorId?: bigint | null; actorRef?: string; includeDemoData?: boolean },
 ) {
   const includeDemoData = options?.includeDemoData ?? (process.env.NODE_ENV === 'test' || Boolean(process.env.HELPDESK_APPROVED_TEST_DB));
+  if (includeDemoData) {
+    const [identity] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
+    if (identity?.db !== 'helpdesk_pro_pern_test') throw new Error('Demo fixtures require helpdesk_pro_pern_test');
+  }
   const tenant = await prisma.tenant.upsert({
     where: { code: 'dreamzcraft-proto' },
     create: { code: 'dreamzcraft-proto' },
@@ -119,7 +123,7 @@ export async function seedStageBPrototypeDefaults(
   ];
 
   const userIds = new Map<string, bigint>();
-  for (const u of syntheticUsers) {
+  for (const u of includeDemoData ? syntheticUsers : []) {
     const user = await prisma.user.upsert({
       where: { login: u.login },
       create: {
@@ -271,6 +275,14 @@ export async function seedStageBPrototypeDefaults(
   }
 
   if (includeDemoData) {
+    // The isolated test fixture explicitly opts these two profiles into dispatch.
+    await prisma.engineer.createMany({
+      data: [
+        { branchId, erpnextEmployeeId: 'EMP-001', displayName: 'Amit Rawat', status: 'Active' },
+        { branchId, erpnextEmployeeId: 'EMP-002', displayName: 'Suresh Negi', status: 'Active' },
+      ],
+      skipDuplicates: true,
+    });
     // 7. Run Simulated ERPNext Master Sync (test/demo fixtures only)
     await syncAllErpNextMasters(prisma, {
       branchId,

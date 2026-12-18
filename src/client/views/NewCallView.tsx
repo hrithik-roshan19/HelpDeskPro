@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { AssignEngineerView } from '../components/AssignEngineerView.tsx';
 import { SearchableCombobox } from '../components/SearchableCombobox.tsx';
 import { Badge, Field, FormLabel, formatInr } from '../components/ui/Primitives.tsx';
 import { ApiError, apiFetch } from '../lib/api.ts';
@@ -140,10 +141,55 @@ function calcLine(line: EditableLine) {
   };
 }
 
+type CustomerHit = { id: string; name: string; status: string; erpnextId: string | null };
+
+function FindCustomer({ onSelect }: { onSelect: (id: string) => void }) {
+  const { branchId, reqCtx } = useAuth();
+  const [search, setSearch] = useState('');
+  const [term, setTerm] = useState('');
+  const hits = useQuery({
+    queryKey: [branchId, 'find-customer', term],
+    enabled: term.length >= 2,
+    queryFn: () => apiFetch<CustomerHit[]>(reqCtx, `/api/create-call/find-customer?q=${encodeURIComponent(term)}`),
+  });
+  return (
+    <form className="hd-card max-w-[640px] p-5 space-y-2" onSubmit={e => {
+      e.preventDefault();
+      if (search.trim().length < 2) return;
+      if (search.trim() === term) void hits.refetch();
+      else setTerm(search.trim());
+    }}>
+      <FormLabel required htmlFor="cc-company">Find the customer</FormLabel>
+      <div className="flex gap-2">
+        <input type="search" id="cc-company" className="hd-input min-w-0 flex-1" autoFocus required
+          minLength={2} maxLength={191} value={search} placeholder="Customer name, contact mobile, or site name"
+          onChange={e => { setSearch(e.target.value); setTerm(''); }} />
+        <button type="submit" className="hd-btn hd-btn-primary" disabled={hits.isFetching || search.trim().length < 2}>
+          {hits.isFetching ? 'Searching...' : 'Search'}
+        </button>
+      </div>
+      {hits.isError && <p role="alert">Customer search failed. Please try again.</p>}
+      {hits.data?.length === 0 && <p role="status" className="text-sm">No customer found. Check the name or contact number.</p>}
+      <ul className="divide-y divide-[var(--border)]">
+        {hits.data?.map(hit => (
+          <li key={hit.id} className="py-2 text-sm flex flex-wrap items-center gap-2">
+            <button type="button" className="text-[#0f6e56] text-left hover:underline" onClick={() => onSelect(hit.id)}>
+              {hit.name}
+            </button>
+            <span className="text-xs text-[var(--text-secondary)]">{hit.erpnextId}</span>
+            {hit.status === 'Blocked' && <Badge tone="warning">Blocked</Badge>}
+          </li>
+        ))}
+      </ul>
+    </form>
+  );
+}
+
 export function NewCallView(props: {
   resumeTicket: TicketEntry | null;
   onClearResume: () => void;
   onTicketSaved: (localId: string) => void;
+  onOpenTicket: (id: string) => void;
 }) {
   const { branchId, reqCtx, can, notify } = useAuth();
   const qc = useQueryClient();
@@ -155,7 +201,6 @@ export function NewCallView(props: {
   const [callType, setCallType] = useState('Service');
   const [dueDate, setDueDate] = useState('');
   const [source, setSource] = useState('Phone');
-  const [createServiceCall, setCreateServiceCall] = useState(true);
 
   // ── Section 2: Contact Details ──
   const [customerId, setCustomerId] = useState('');
@@ -166,7 +211,6 @@ export function NewCallView(props: {
   const [mobile, setMobile] = useState('');
   const [assignedAgentId, setAssignedAgentId] = useState('');
   const [agentName, setAgentName] = useState('');
-  const [assignedFieldEngineerId, setAssignedFieldEngineerId] = useState('');
 
   // ── Section 3: Asset & Coverage ──
   const [siteId, setSiteId] = useState('');
@@ -237,20 +281,21 @@ export function NewCallView(props: {
   // ── Submission & Feedback ──
   const [submitting, setSubmitting] = useState<'draft' | 'create' | null>(null);
   const [refreshingMaster, setRefreshingMaster] = useState(false);
-  const [createdBanner, setCreatedBanner] = useState<{ ticketNo: string; callNo?: string } | null>(null);
+  const [createdBanner, setCreatedBanner] = useState<{ ticketId: string; ticketNo: string; callNo?: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // ── Queries ──
+  const showForm = Boolean(customerId || draftLocalId);
   const catalogQuery = useQuery({
     queryKey: [branchId, 'create-call-catalog'],
     queryFn: () => apiFetch<CatalogResponse>(reqCtx, '/api/create-call/catalog'),
-    enabled: Boolean(branchId),
+    enabled: Boolean(branchId && showForm),
   });
 
   const fsmQuery = useQuery({
     queryKey: [branchId, 'fsm-data'],
     queryFn: () => apiFetch<FsmDataResponse>(reqCtx, '/fsm-data.json'),
-    enabled: Boolean(branchId),
+    enabled: Boolean(branchId && showForm),
   });
 
   const customerCtxQuery = useQuery({
@@ -356,7 +401,6 @@ export function NewCallView(props: {
         setCoverageOverride(String(saved.coverageOverride ?? ''));
         setCoverageOverrideReason(String(tk.coverageOverrideReason ?? ''));
         setChargeType(String(saved.chargeType ?? 'Visit charge'));
-        setCreateServiceCall(saved.createServiceCall !== false);
         if (saved.batchId) setBatchId(String(saved.batchId));
         setTerritoryName(String(tk.territoryName ?? ''));
         setServiceAddressText(String(tk.addressText ?? ''));
@@ -719,7 +763,6 @@ export function NewCallView(props: {
     setMobile('');
     setAssignedAgentId('');
     setAgentName('');
-    setAssignedFieldEngineerId('');
     setSiteId('');
     setAssetIds([]);
     setCategoryId('');
@@ -738,7 +781,6 @@ export function NewCallView(props: {
     setQuestions((DIAGNOSTIC_TEMPLATES.Printer ?? []).map((q, idx) => ({ n: idx + 1, q, a: '' })));
     setWhatsappCustomer(false);
     setWhatsappFeedback(false);
-    setCreateServiceCall(true);
     setChargeType('Visit charge');
     setDiscountType('percent');
     setPriceBookId('');
@@ -820,7 +862,7 @@ export function NewCallView(props: {
     try {
       const allLineItems = [...serviceLines, ...partLines].filter(l => l.itemName.trim());
       const res = await apiFetch<{
-        ticket: { localId: string; ticketNumber: string | null };
+        ticket: { id: string; localId: string; ticketNumber: string | null };
         serviceCall?: { callNo?: string } | null;
       }>(reqCtx, '/api/create-call', {
         method: 'POST',
@@ -840,7 +882,6 @@ export function NewCallView(props: {
           mobile,
           assignedAgentId: assignedAgentId || null,
           agentName,
-          assignedFieldEngineerId: assignedFieldEngineerId || null,
           siteId: siteId || null,
           assetIds,
           categoryId: categoryId || null,
@@ -875,7 +916,6 @@ export function NewCallView(props: {
             })),
           additionalNotes,
           batchId,
-          createServiceCall,
         }),
       });
 
@@ -895,7 +935,7 @@ export function NewCallView(props: {
       } else {
         const ticketNo = res.ticket.ticketNumber ?? res.ticket.localId;
         const callNo = res.serviceCall?.callNo;
-        setCreatedBanner({ ticketNo, callNo });
+        setCreatedBanner({ ticketId: res.ticket.id, ticketNo, callNo });
         notify(`Created call ${ticketNo}${callNo ? ` & ${callNo}` : ''}`, 'ok');
       }
     } catch (err) {
@@ -907,6 +947,18 @@ export function NewCallView(props: {
       setSubmitting(null);
     }
   };
+
+  if (createdBanner && siteId && categoryId) {
+    return (
+      <div className="space-y-3">
+        <p role="status" className="text-sm font-medium text-[#0f6e56]">
+          Call Created: {createdBanner.ticketNo}
+        </p>
+        <AssignEngineerView ticketId={createdBanner.ticketId} onClose={() => props.onOpenTicket(createdBanner.ticketId)} />
+      </div>
+    );
+  }
+  if (!showForm) return <FindCustomer key={String(branchId)} onSelect={handleSelectCompany} />;
 
   const servicesCount = catalog?.services.length ?? 0;
 
@@ -948,11 +1000,23 @@ export function NewCallView(props: {
               </>
             )}
           </div>
-          <button type="button" className="hd-btn text-xs" onClick={() => resetForm(true)}>
-            Create Another Call
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="created-open-ticket-btn"
+              className="hd-btn hd-btn-primary text-xs"
+              onClick={() => props.onOpenTicket(createdBanner.ticketId)}
+            >
+              Open Ticket
+            </button>
+            <button type="button" className="hd-btn text-xs" onClick={() => resetForm(true)}>
+              Create Another Call
+            </button>
+          </div>
         </div>
       )}
+
+
 
       {catalogQuery.isError && (
         <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-700 flex items-center justify-between gap-2">
@@ -1027,16 +1091,7 @@ export function NewCallView(props: {
               ))}
             </select>
           </Field>
-          <div className="md:col-span-2 flex items-end pb-1">
-            <label className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={createServiceCall}
-                onChange={e => setCreateServiceCall(e.target.checked)}
-              />
-              <span>Create linked Service Call for Dispatch &amp; Planner (when site &amp; category are selected)</span>
-            </label>
-          </div>
+
         </div>
       </section>
 
@@ -1103,20 +1158,7 @@ export function NewCallView(props: {
             />
           </div>
 
-          <div className="space-y-1">
-            <FormLabel>Assigned Field Engineer</FormLabel>
-            <SearchableCombobox
-              value={assignedFieldEngineerId}
-              placeholder="Unassigned (select Field Engineer)..."
-              options={(catalogQuery.data?.fieldEngineers ?? []).map(e => ({
-                value: e.id,
-                label: `${e.displayName} (#${e.id})${e.erpnextEmployeeId ? ` [${e.erpnextEmployeeId}]` : ''}`,
-                meta: [e.designation, e.branchCode ? `Branch: ${e.branchCode}` : '', e.status].filter(Boolean).join(' | '),
-                searchText: `${e.displayName} ${e.id} ${e.erpnextEmployeeId} ${e.designation} ${e.branchCode}`,
-              }))}
-              onChange={id => setAssignedFieldEngineerId(id)}
-            />
-          </div>
+
 
           <Field label="Caller Name">
             <input className="hd-input text-xs" value={contactName} onChange={e => setContactName(e.target.value)} placeholder="Contact person" />

@@ -253,6 +253,12 @@ function AuthenticatedHelpDesk() {
             resumeTicket={resumeTicket}
             onClearResume={() => setResumeTicket(null)}
             onTicketSaved={localId => setActiveBadge(localId)}
+            onOpenTicket={id => {
+              setResumeTicket(null);
+              setNativeTicketId(id);
+              setTicketsTab('workspace');
+              setActiveView('native-tickets');
+            }}
           />
         )}
         {activeView === 'all-tickets' && (

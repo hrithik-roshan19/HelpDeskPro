@@ -110,6 +110,9 @@ test(
     await page.waitForSelector('text=Home Command Centre');
     await page.click('[data-nav="new-call"]');
     await page.waitForSelector('h1:has-text("Create Call")');
+    await page.fill('#cc-company', '9876500001');
+    await page.press('#cc-company', 'Enter');
+    await page.getByRole('button', { name: 'Bharat School Lucknow', exact: true }).click();
 
     await Promise.all([
       page.waitForResponse(r => r.url().includes('/fsm-data.json?refresh=1') && r.status() === 200),
@@ -118,13 +121,14 @@ test(
 
     // Verify consolidated Engineers & Skills module loads
     await page.click('[data-nav="engineers"]');
-    await page.waitForSelector('text=Engineers');
+    await page.waitForSelector('h2:has-text("Engineers & Skill Matrix")');
 
     // 2. Hindi/Hinglish diagnostics + Draft save + Completion without duplicate
     await page.click('[data-nav="new-call"]');
-    await page.click('#cc-company');
+    await page.waitForSelector('text=Find the customer');
     await page.fill('#cc-company', 'Bharat School Lucknow');
-    await page.click('[role="option"]:has-text("Bharat School Lucknow")');
+    await page.click('form button[type="submit"]');
+    await page.getByRole('button', { name: 'Bharat School Lucknow', exact: true }).click();
     await page.fill('#cc-summary', 'Printer not printing');
     await page.fill('#cc-problem', 'प्रिंटर से प्रिंट नहीं निकल रहा');
     await page.click('button:has-text("Generate Questions")');

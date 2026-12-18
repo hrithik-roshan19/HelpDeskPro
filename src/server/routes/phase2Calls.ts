@@ -17,6 +17,7 @@ import {
   updateServiceCallBilling,
   updateServiceCallCharges,
 } from '../services/serviceCallService.ts';
+import { unassignServiceCall } from '../services/ticketAssignService.ts';
 import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
 
 const BILLING_ROLES = new Set(['Admin', 'administrator', 'Manager', 'Service Coordinator', 'Accounts Team']);
@@ -280,6 +281,19 @@ export function createPhase2CallsRouter(deps: {
         confirmSlotClash: z.boolean().default(false),
       }).parse(req.body);
       const call = await assignScheduleServiceCall(prisma, { branchId, callId, ...body, actorId: actor.userId, actorRef: actor.actorRef });
+      res.json(serializeJson({ call }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/api/calls/:id/unassign', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const callId = parseBigIntId(req.params.id, 'callId');
+      const actor = getActor(req);
+      const body = z.object({ reason: z.string().trim().max(500).optional() }).parse(req.body ?? {});
+      const call = await unassignServiceCall(prisma, { branchId, callId, reason: body.reason, actorId: actor.userId, actorRef: actor.actorRef });
       res.json(serializeJson({ call }));
     } catch (err) {
       next(err);

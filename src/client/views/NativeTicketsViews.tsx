@@ -1,3 +1,4 @@
+import { AssignEngineerView } from '../components/AssignEngineerView.tsx';
 import { Badge, ErrorState, Field, FormLabel, formatInr, Skeleton } from '../components/ui/Primitives.tsx';
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -612,6 +613,7 @@ export function NativeTicketsWorkspaceView(props: {
   });
 
   const [closeExceptionNote, setCloseExceptionNote] = useState('');
+  const [assignViewOpen, setAssignViewOpen] = useState(false);
 
   const transitionMut = useMutation({
     mutationFn: (payload: { toStatus: string; resolutionType?: string; resolutionNotes?: string; exceptionNote?: string }) =>
@@ -659,6 +661,8 @@ export function NativeTicketsWorkspaceView(props: {
   const t = detailQ.data?.ticket;
   const allowed = detailQ.data?.allowedTransitions ?? [];
   const isClosed = detailQ.data?.isPermanentlyClosed ?? false;
+
+  if (assignViewOpen && t) return <AssignEngineerView key={t.id} ticketId={t.id} onClose={() => setAssignViewOpen(false)} />;
 
   return (
     <div className="space-y-4">
@@ -752,9 +756,21 @@ export function NativeTicketsWorkspaceView(props: {
                   {t.customer?.name} • {t.serviceSite?.siteCode} {t.serviceSite?.siteName} • Coverage: <strong>{t.coverageType}</strong> ({formatInr(t.serviceCharge)})
                 </div>
               </div>
-              <span className="rounded-full bg-[var(--bg-info)] px-3 py-1 text-xs font-semibold text-[var(--text-info)]">
-                {t.localStatus}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {!isClosed && can('tickets:write') && (
+                  <button
+                    type="button"
+                    data-testid="ticket-assign-engineer-btn"
+                    className="hd-btn hd-btn-primary text-xs"
+                    onClick={() => setAssignViewOpen(true)}
+                  >
+                    + Assign Engineer
+                  </button>
+                )}
+                <span className="rounded-full bg-[var(--bg-info)] px-3 py-1 text-xs font-semibold text-[var(--text-info)]">
+                  {t.localStatus}
+                </span>
+              </div>
             </div>
 
             {isClosed ? (
@@ -893,6 +909,8 @@ export function NativeTicketsWorkspaceView(props: {
           </div>
         </div>
       )}
+
+
     </div>
   );
 }

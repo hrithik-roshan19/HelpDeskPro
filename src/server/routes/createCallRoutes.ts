@@ -5,7 +5,9 @@ import { ticketScope, getAuthorizedBranch, recordAuditEvent, requireBranchAccess
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../errors.ts';
 import { evaluateTicketCoverage } from '../services/coverageService.ts';
 import { getOptionsSnapshot } from '../services/selectOptionsService.ts';
-import { createServiceCallInTransaction } from '../services/serviceCallService.ts';
+import { createHash } from 'node:crypto';
+import { istDateString } from '../utils/calendar.ts';
+import { createServiceCallInTransaction, scheduleInTransaction, visitTerms } from '../services/serviceCallService.ts';
 import { previewSlaDeadlines } from '../services/slaEngine.ts';
 import { generateLocalTicketId } from '../services/ticketService.ts';
 import { getActor, parseBigIntId, serializeJson } from '../utils/httpHelpers.ts';
@@ -116,6 +118,40 @@ export function createCreateCallRouter(deps: {
   const { prisma, authenticate } = deps;
 
   // ── 1. Unified Create Call Catalog (Services, Parts, PriceBooks, Categories, ChargeTypes) ──
+  router.get('/api/create-call/find-customer', authenticate, requireBranchAccess('tickets:write'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const q = z.string().trim().max(191).parse(req.query.q ?? '');
+      if (q.length < 2) {
+        res.json([]);
+        return;
+      }
+      const text = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
+      const digits = q.replace(/\D/g, '');
+      const rows = await prisma.customer.findMany({
+        where: {
+          branchId, isDeleted: false,
+          OR: [
+            { name: text }, { erpnextId: text },
+            { contacts: { some: {
+              branchId, isDeleted: false,
+              OR: [{ name: text }, ...(digits.length >= 2 ? [
+                { phone: { contains: digits } }, { whatsapp: { contains: digits } },
+              ] : [])],
+            } } },
+            { sites: { some: { branchId, isDeleted: false, OR: [{ siteName: text }, { siteCode: text }] } } },
+          ],
+        },
+        select: { id: true, name: true, erpnextId: true, status: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        take: 15,
+      });
+      res.json(serializeJson(rows));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/api/create-call/catalog', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
@@ -706,7 +742,17 @@ export function createCreateCallRouter(deps: {
           throw new ConflictError('This call has already been created and cannot be resubmitted');
         }
 
-        const localId = existingDraft?.localId ?? generateLocalTicketId();
+        // The form keeps one batch across retries. Serialize only submissions of that
+        // batch and keep the existing draft ID when promoting a saved draft.
+        let localId = existingDraft?.localId ?? generateLocalTicketId();
+        if (!existingDraft && body.batchId) {
+          const digest = createHash('sha256').update(`${branchId}:${actor.userId}:${body.batchId}`).digest('hex');
+          localId = 'LOCAL-' + digest.slice(0, 32);
+          await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${localId}, 0))`;
+          if (await tx.ticket.findUnique({ where: { localId }, select: { id: true } })) {
+            throw new ConflictError('This form has already been submitted. Check Tickets before creating another call.');
+          }
+        }
         let ticketNumber = existingDraft?.ticketNumber ?? null;
         if (body.mode === 'create' && !ticketNumber) {
           const now = new Date();
@@ -904,17 +950,6 @@ export function createCreateCallRouter(deps: {
 
         let serviceCall: Awaited<ReturnType<typeof createServiceCallInTransaction>> | null = null;
         if (body.mode === 'create' && body.createServiceCall && body.customerId && body.siteId && body.categoryId) {
-          let assignedEng: { id: bigint; displayName: string; userId: bigint | null } | null = null;
-          if (body.assignedFieldEngineerId) {
-            assignedEng = await tx.engineer.findFirst({
-              where: { id: body.assignedFieldEngineerId, branchId, isDeleted: false, status: 'Active' },
-              select: { id: true, displayName: true, userId: true },
-            });
-            if (!assignedEng) {
-              throw new BadRequestError('Selected Field Engineer is not active in this branch.');
-            }
-          }
-
           serviceCall = await createServiceCallInTransaction(tx, {
             branchId,
             callType: body.callType === 'AMC' ? 'AMC Visit' : body.callType === 'Installation' ? 'Installation' : 'Complaint',
@@ -926,48 +961,21 @@ export function createCreateCallRouter(deps: {
             subject: body.summary.slice(0, 120),
             description: body.description,
             priority: mappedPriority,
-            coverage: (ticket.coverageType === 'Free AMC' || ticket.coverageType === 'AMC'
-              ? 'AMC'
-              : ticket.coverageType === 'Free Warranty' || ticket.coverageType === 'Warranty'
-                ? 'Warranty'
-                : 'Chargeable') as 'AMC' | 'Warranty' | 'Chargeable',
-            chargeType: (['Visit charge', 'Quoted', 'Free (AMC)', 'Free (Warranty)'].includes(body.chargeType)
-              ? body.chargeType
-              : 'Visit charge') as 'Visit charge' | 'Quoted' | 'Free (AMC)' | 'Free (Warranty)',
+            ...visitTerms(ticket),
+            amcId: ticket.contractId,
             actorId: actor.userId,
             actorRef: actor.actorRef,
           });
 
-          if (assignedEng && serviceCall) {
-            const schedDate = body.preferredDate1
-              ? new Date(`${body.preferredDate1}T00:00:00.000Z`)
-              : new Date();
-            await tx.callEngineer.create({
-              data: { callId: serviceCall.id, engineerId: assignedEng.id, isLead: true },
+          if (body.assignedFieldEngineerId) {
+            serviceCall = await scheduleInTransaction(tx, {
+              branchId,
+              callId: serviceCall.id,
+              engineerIds: [body.assignedFieldEngineerId],
+              scheduledDate: body.preferredDate1 ?? istDateString(),
+              actorId: actor.userId,
+              actorRef: actor.actorRef,
             });
-            serviceCall = await tx.serviceCall.update({
-              where: { id: serviceCall.id },
-              data: { status: 'Scheduled', scheduledDate: schedDate, updatedBy: actor.userId },
-            });
-            await tx.callActivity.create({
-              data: {
-                callId: serviceCall.id,
-                activityType: 'assigned',
-                message: `Assigned Field Engineer ${assignedEng.displayName} (#${assignedEng.id}) from Create Call`,
-                userId: actor.userId,
-              },
-            });
-            if (assignedEng.userId) {
-              await tx.appNotification.create({
-                data: {
-                  branchId,
-                  userId: assignedEng.userId,
-                  kind: 'assignment',
-                  title: `New Job Assigned: ${serviceCall.callNo}`,
-                  body: body.summary.slice(0, 160),
-                },
-              });
-            }
           }
         }
         return { ticket, serviceCall };

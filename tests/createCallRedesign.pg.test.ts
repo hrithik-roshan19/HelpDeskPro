@@ -392,6 +392,11 @@ test(
           await page.waitForSelector('text=Home Command Centre');
           await page.click('[data-nav="new-call"]');
           await page.waitForSelector('h1:has-text("Create Call")');
+          await page.waitForSelector('text=Find the customer');
+          if (b.name === 'chromium') await page.screenshot({ path: join(shotDir, '00-find-customer.png') });
+          await page.fill('#cc-company', `Bharat School Lucknow`);
+          await page.press('#cc-company', 'Enter');
+          await page.getByRole('button', { name: `Bharat School Lucknow`, exact: true }).click();
           await page.waitForSelector('text=3 Services | 4 Parts');
 
           if (b.name === 'chromium') {
@@ -455,7 +460,14 @@ test(
             // Submit Create Call & screenshot
             await page.click('#cc-submit-btn');
             await page.waitForSelector('text=Call Created:');
+            const assignment = page.getByRole('region', { name: 'Assign Engineer' });
+            await assignment.getByText('Available Engineers', { exact: false }).waitFor();
             await page.screenshot({ path: join(shotDir, '08-created-call.png') });
+            await assignment.getByRole('button', { name: '+ Assign', exact: true }).first().click();
+            await assignment.getByRole('button', { name: 'Assign & Schedule' }).click();
+            await page.waitForSelector('text=Assigned to visit');
+            await page.waitForSelector('[data-testid="ticket-assign-engineer-btn"]');
+            await page.screenshot({ path: join(shotDir, '11-assigned-ticket.png') });
           }
 
           if (b.name === 'chromium') {
@@ -465,6 +477,9 @@ test(
             await page.reload();
             await page.waitForSelector('text=Home Command Centre');
             await page.click('[data-nav="new-call"]');
+            await page.fill('#cc-company', `Bharat School Lucknow`);
+            await page.press('#cc-company', 'Enter');
+            await page.getByRole('button', { name: `Bharat School Lucknow`, exact: true }).click();
             await page.getByRole('button', {name: 'Retry', exact: true}).waitFor();
             await page.unroute(path);
             await page.getByRole('button', {name: 'Retry', exact: true}).click();
@@ -637,7 +652,10 @@ test(
 
           await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
           await page.click('[data-nav="new-call"]');
-          await page.waitForSelector('text=Pending Selection');
+          await page.waitForSelector('text=Find the customer');
+          await page.fill('#cc-company', `Graphic Era Test ${suffix}`);
+          await page.press('#cc-company', 'Enter');
+          await page.getByRole('button', { name: `Graphic Era Test ${suffix}`, exact: true }).click();
 
           const refreshRes = page.waitForResponse(r => r.url().includes('/fsm-data.json?refresh=1'));
           await page.getByRole('button', { name: 'Refresh Master Data', exact: true }).first().click();

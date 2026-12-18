@@ -477,33 +477,26 @@ export async function syncErpNextStream(
               phone = null;
             }
           }
-          const existing = await tx.engineer.findUnique({
-            where: { branchId_erpnextEmployeeId: { branchId, erpnextEmployeeId: rec.name } },
+          // A provider employee is not automatically a field engineer. Only refresh
+          // an explicitly linked, non-deleted profile in this branch.
+          const eng = await tx.engineer.findFirst({
+            where: { branchId, erpnextEmployeeId: rec.name, isDeleted: false },
             select: { id: true },
           });
-          const eng = await tx.engineer.upsert({
-            where: { branchId_erpnextEmployeeId: { branchId, erpnextEmployeeId: rec.name } },
-            create: {
-              branchId,
-              erpnextEmployeeId: rec.name,
-              displayName: rec.employee_name.trim(),
-              phone,
-              whatsapp: phone,
-              email: rec.company_email ?? null,
-              designation: rec.designation ?? null,
-              status: rec.status === 'Active' ? 'Active' : 'Inactive',
-              createdBy: actorId,
-              updatedBy: actorId,
-              isDeleted: false,
-            },
-            update: {
+          if (!eng) {
+            skippedCount += 1;
+            continue;
+          }
+          await tx.engineer.update({
+            where: { id: eng.id, branchId, erpnextEmployeeId: rec.name, isDeleted: false },
+            data: {
               displayName: rec.employee_name.trim(),
               ...(phone !== null ? { phone } : {}),
               email: rec.company_email ?? null,
               designation: rec.designation ?? null,
-              status: rec.status === 'Active' ? 'Active' : 'Inactive',
+              // Returning to payroll alone cannot restore dispatch access.
+              ...(rec.status === 'Active' ? {} : { status: 'Inactive' }),
               updatedBy: actorId,
-              isDeleted: false,
             },
           });
           await tx.externalMapping.upsert({
@@ -524,8 +517,7 @@ export async function syncErpNextStream(
             },
             update: { engineerId: eng.id },
           });
-          if (existing) updatedCount += 1;
-          else createdCount += 1;
+          updatedCount += 1;
         }
         await publishStreamSuccess(tx, branchId, stream, res.records, now);
       }, { timeout: 120_000, maxWait: 10_000 });
