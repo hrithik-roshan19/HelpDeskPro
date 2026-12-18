@@ -1,0 +1,7 @@
+# Development data and cleanup inventory
+
+Aggregate read-only queries against helpdesk_pro_pern found 854 non-deleted customers with ERPNext IDs. An ID alone cannot establish provenance. Three customer identifiers matched the isolated fixture catalogue. These have one associated site and no linked service calls. Two engineer identifiers matched simulated ERPNext fixture IDs. No CallEngineer rows referenced those two profiles. Six active accounts used the prototype email domain, with one linked engineer profile. These are review candidates. The checks did not establish the full dependency graph or prove ownership of all historical records.
+
+Existing records, account access and historical signatures were left intact. In particular, the six prototype accounts require operator review before any broader use. The seed formerly upserted and re-enabled prototype users even with includeDemoData false. Synthetic users now require demo mode and the test database identity check. The isolated test seed explicitly establishes the two engineer links it requires.
+
+Development sync logs showed successful incremental runs around 09:00 UTC on 18 December. The latest visible Employee, Customer, Contact, Address and Item runs each fetched zero rows and Holiday List fetched 194. These entries predate the one-off verification and do not establish total visible counts, provenance or freshness. No real import was initiated.

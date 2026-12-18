@@ -1,0 +1,74 @@
+✔ Phase 3 & 5 end-to-end: Express routes + native PostgreSQL FSM + background workers (8512.5102ms)
+✔ metadata-only preflight preserves bytes and rejects schema drift and active WAL (62.002ms)
+✔ Auth Redesign, 6-Role RBAC, Invitations, Password Reset, Session Revocation & Responsive Login UI (27543.018ms)
+✔ Create Call redesign: catalog separation, customer context, financial recalculation, draft->create lifecycle, and cross-browser responsive UI (45187.2187ms)
+✔ Create Call customer-context returns structured addresses, billing/service defaults, and zoneName fallback (7443.0194ms)
+✔ Create Call to Engineer Assignment: upstream Assign view, multi-engineer lead/helper, reassign, unassign, My Jobs, FSR eligibility & browser assignment page (15811.6321ms)
+✔ Custom Roles, Role Profiles, Role Permission Manager (4feae4e) & Security Guards (8163.2035ms)
+✔ Dev Auth & Vite Proxy: admin@helpdesk.local login, session persistence, logout, invalid/disabled rejection, and Stage B navigation (22418.4208ms)
+✔ diagnostic engine detects English, Hindi, and Hinglish issues accurately (8.0086ms)
+✔ generateDiagnosticSet preserves custom questions and falls back to clarification prompts (1.8844ms)
+✔ Playwright browser E2E: login, Hindi diagnostics, draft->final ticket, planner toggle, blocker, public feedback, branch switch, mobile drawer (20360.8722ms)
+✔ Digital Field Service Report: full lifecycle, evidence, signature invalidation, PDF, history, RBAC & cross-browser UI (58892.6104ms)
+✔ Final QA: All 34 modules browser crawl (0 console/5xx errors, 0 overflow), branch isolation on RecordSidebar, multi-day travel/reschedule & chargeType safety (23865.1739ms)
+✔ IST site events only, duplicate, invalid latitude and attendance excluded (9.1845ms)
+✔ Reference contract via injected transport only, transient recovery and non-retryable failures (810.9289ms)
+✔ Performance medians exclude invalid times and suppress small samples (0.8277ms)
+✔ Working hours IST (Mon-Sat 09:15-18:15) and detailed Lystloc employee parser (4.5897ms)
+✔ Upstream 4753d79/03e668e/50d67d0: Lystloc time formats, top-level visits, attendance & lt_record emp_id (13.8612ms)
+✔ Maps Geo helpers: haversine, India bounds, Google Maps link parsing, and road estimate (4.0478ms)
+✔ Maps & Tracking: site location links, device capture, live GPS, Lystloc key guard, trip workflow, travel claims & UI (19209.0849ms)
+✔ Upstream 4753d79/03e668e/50d67d0: Lystloc attendance, lt_record fallback, manual staff mapping & customers (1380.6082ms)
+✔ two-branch fixture: all nine projections are deterministic and the source stays byte-identical (278.5347ms)
+✔ rejects unknown source columns and unmarked data (225.1369ms)
+✔ dry-run analysis computes status distributions, table hashes, and quarantines unowned/cross-branch rows (3306.8143ms)
+✔ legacyMap covers all 9 SQLite business tables and exact column sets (1508.954ms)
+✔ Phase 2 UI Browser Verification & Screenshots (Dispatch, Calendar, Kanban, Calls, Rate Card) (13038.9362ms)
+✔ Phase 2 Service Calls, Dispatch, Calendar, Kanban, Rate Card, Charges, Approval, Billing, RBAC & Notifications (10841.4207ms)
+✔ PostgreSQL 18 integration: schema, FKs, isolation, Unicode, dates, synthetic migration, and Express RBAC (21882.4356ms)
+✔ Rate Card & Create Call pricing: configured, missing, zero-authorized, AMC/Warranty, overrides, duplicates, RBAC & browser UI (16614.5216ms)
+✔ Reference Integration: Phone/GPS, Contacts, Sites, Assets, AMC lifecycle/renewal/concurrency, Categories, ERPNext backoff & UI preservation (12762.6281ms)
+POPULATED_TODAY_BENCHMARK count=20 p50_ms=32.49 p95_ms=614.38 max_ms=614.38 zoho_calls=0
+✔ Phase 6 security & performance: RBAC, cross-branch isolation, upload validation, CSV/secret hygiene, and populated /today.json <200ms p50 (5376.7764ms)
+✔ env validation enforces production secrets, isolated DB targets, and postgresql:// URL scheme (10.5603ms)
+✔ structured logger redacts secrets and connection URLs (1.6534ms)
+✔ password hashing and signed session tokens verify deterministically (146.8715ms)
+✔ healthz, readyz, 38-route inventory, and branch authorization enforcement (132.5383ms)
+✔ runtime smoke test: startServer() mounts all Create Call routes and supports live-readonly env modes (4.0725ms)
+✔ Stage A: PostgreSQL 0002 schema, sequences, IST rollover, concurrency, rollback, FKs, soft-delete, and Q12 schema guard (7477.5951ms)
+STAGE_B_CUSTOMERS_BENCHMARK count=25 p50_ms=23.88 p95_ms=41.24 max_ms=65.66 external_calls=0
+✔ Stage B: ERPNext simulated sync, master modules, RBAC, performance, and Playwright UI + screenshots (21939.4878ms)
+STAGE_C_NATIVE_TICKETS_BENCHMARK count=25 p50_ms=27.16 p95_ms=48.05 max_ms=89.17 external_calls=0
+✔ Stage C: Native ticket engine, Q12 permanent closure, warranty-first coverage, SLA engine, 25MB attachments, perf, and Playwright 18-step lifecycle (19743.0885ms)
+STAGE_D_SEARCH_BENCHMARK count=25 p50_ms=24.00 p95_ms=57.48 max_ms=58.97 external_calls=0
+STAGE_D_REPORTS_BENCHMARK count=25 p50_ms=25.43 p95_ms=31.79 max_ms=39.20 external_calls=0
+STAGE_D_ADMIN_USERS_BENCHMARK count=25 p50_ms=25.28 p95_ms=31.51 max_ms=36.69 external_calls=0
+✔ Stage D: Global search, 6-role user admin, CSV formula hygiene, notifications, audit, perf, 8-viewport responsive & a11y (28097.2625ms)
+LOAD_TEST endpoint=/api/native/tickets concurrency=1 reqs=20 errors=0 rps=26.1 p50_ms=19.41 p95_ms=317.74 p99_ms=317.74 max_ms=317.74
+LOAD_TEST endpoint=/api/native/tickets concurrency=10 reqs=20 errors=0 rps=17.1 p50_ms=143.65 p95_ms=1026.29 p99_ms=1026.29 max_ms=1026.29
+LOAD_TEST endpoint=/api/native/tickets concurrency=25 reqs=25 errors=0 rps=70.6 p50_ms=319.66 p95_ms=342.95 p99_ms=343.35 max_ms=343.35
+LOAD_TEST endpoint=/api/native/tickets concurrency=50 reqs=50 errors=0 rps=63.6 p50_ms=708.46 p95_ms=771.78 p99_ms=773.63 max_ms=773.63
+✔ Stage E: Q12 closure security, 6-role RBAC, attachments, EXPLAIN ANALYZE, load tests, report cross-check & 8-viewport Chromium QA (21089.7214ms)
+TODAY_TAIL_BENCHMARK cold_ms=215.91 warm_count=50 rps=74.3 p50_ms=11.89 p95_ms=24.72 p99_ms=37.60 max_ms=37.60 zoho_calls=0
+CROSS_BROWSER_MATRIX engine=chromium viewports=8/8 functional_search=pass overflow=none
+CROSS_BROWSER_MATRIX engine=firefox viewports=8/8 functional_search=pass overflow=none
+CROSS_BROWSER_MATRIX engine=webkit viewports=8/8 functional_search=pass overflow=none
+✔ Stage E.1: 24-cell cross-browser matrix (Chromium/Firefox/WebKit), /today.json tail latency, full backup/restore & dev DB check (56630.5174ms)
+✔ Responsive Layout, Collapsed Icon Sidebar, Multi-Viewport (360..1920), Cross-Browser & Zoom Verification (41019.0148ms)
+✔ Zoho-free startup, UTF-8 encoding across pages, and collapsible sidebar persistence & RBAC (20966.2927ms)
+✔ Unified Employee Mapping (Lystloc + ERPNext + Engineer) & Final FSR PDF Suite (Short, Detailed, Hindi, Multi-Visit, Chargeable) (31116.7421ms)
+✔ Upstream Parity (6cf3b35..0e39591): Reschedule, RecordSidebar, Home Dashboard, ChargeTypes, Email Templates, Comms, Ratings & Map Config (14277.0332ms)
+✔ Upstream e1b0a79..c944338: Company Branding, Home Command Centre, Bulk Assign & CSV Export (2583.4418ms)
+✔ Upstream Parity (653b0a2, 6dbb463): Call Planner reschedules, status=all, site coordinates & Ticket close guard (6341.5162ms)
+✔ LiveErpNextHttpTransport: auth headers, pagination, Holiday List expansion, and HTTP 401/403/404/429/5xx diagnostics (12.889ms)
+✔ ERPNext Sync Log, Failure Alerts, Retry, Idempotency, Dropdown Options & UI Verification (13364.9598ms)
+✔ LiveErpNextHttpTransport: Address Dynamic Link fetch & single-doc fallback (3.2536ms)
+✔ ERPNext Address sync: multi-address, billing/shipping/primary classification, disabled handling, Site creation, and idempotency (1084.7175ms)
+ℹ tests 52
+ℹ suites 0
+ℹ pass 52
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 727682.3738

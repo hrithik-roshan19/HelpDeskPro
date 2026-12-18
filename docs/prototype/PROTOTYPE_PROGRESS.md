@@ -84,3 +84,7 @@
   - Live dev verification (`http://localhost:5173`): 32-module Chromium crawl (`1440x900`) + 8 responsive widths (`360..1920`) passed (`0` console errors, `0` page errors, `0` unexpected `>=400` responses, `0` overflow; `8.2–27.8ms` warm API medians; screenshots saved under `reports/ui-repair/screenshots/final-audit/`).
   - ERPNext live pricing probe (`GET`-only): `Price List` `HTTP 200`, `Item Price` `HTTP 403 PermissionError`, `0` local `ChargeRate` records (no dummy prices invented).
   - Formal `Q1–Q14` approval, `Q12` permanent ticket closure, and remote Git push remain withheld.
+
+## 18 December 2026 · 1fd754d
+
+[Customer-first creation, assignment and FSR verification](../../reports/verification-cc36871/README.md). Final isolated run passed 52 of 52 tests. Remaining work includes broader UI, business logic and API parity. Six active prototype-domain accounts require review. No deployment or push.

@@ -11,3 +11,7 @@
 | Performance permissions | Upstream access levels and editable settings | Fixed six roles and explicit branch grants | Use reports:read, integrations:sync and masters:write for their respective operations. No new role or grant. |
 | GPS and allowance | Site check-ins used as verification evidence | Site visits do not establish latest position, attendance or distance travelled | Separate receipt time, GPS capture, visit review and claim methods. Keep approval workflow. |
 | **Tickets / Create Call Naming** | Rename Tickets -> Work Orders (`e1b0a79`, `0032_work_order_wording.sql`) | Approved prototype keeps `Create Call` and `Tickets` naming | **REJECT** rename; preserve `Create Call` & `Tickets` |
+
+## 18 December · cc36871
+
+Upstream can keep a pending visit after a schedule failure. The explicit atomicity requirement takes precedence and the new visit rolls back. Upstream suggests reopening closed work orders. Q12 takes precedence and forbids reopening. Existing RBAC, branch scope, IST SLA and custom FSR approval rules remain authoritative. The only live exception was one explicitly approved Employee count GET. GPS and external writes remain unauthorized. No change to the approval status of Q1–Q14.

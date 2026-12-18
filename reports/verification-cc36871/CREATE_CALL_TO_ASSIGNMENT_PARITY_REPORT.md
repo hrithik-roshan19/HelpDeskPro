@@ -1,0 +1,11 @@
+# Create Call to Engineer Assignment
+
+Reference cc36871 was exercised with a synthetic work order. POST /api/tickets returned HTTP 201 with TKT-2612-0001. The assignment read returned four engineers with scores 130, 128, 100 and 0. A lead and helper scheduled for 10:00 to 12:00 on 18 December 2026 produced HTTP 200, CALL-2612-0001, Scheduled and AMC coverage.
+
+The target uses /api/create-call/find-customer, /api/create-call and the branch-scoped /api/native/tickets/:id/assign and /assign-engineer endpoints. Ticket ownership remains separate from the field team. The form opens assignment after a successful submission with a site and category. Incomplete service details still allow a ticket-only path. A new visit is created on assignment. The most recent nonterminal visit is reused when present. No external dispatch takes place.
+
+The score is 100 for active status, plus 10 per category skill level, plus 8 for a zone match, minus 3 per non-cancelled job on that date and minus 20 at capacity. Ties use name. The current visit is excluded. The active branch, not-deleted flag, status, selected lead, multi-person lead eligibility, daily load, slot and exceptions are checked on the server. Capacity reads for multiple engineers use a single grouped lookup. An existing schedule change through the ticket requires requester and reason. It adds a CallReschedule row within the transaction.
+
+A test submits the same form batch twice concurrently and checks for 201 and 409. Rejected assignment must leave zero visits. A lead and helper see the job, the removed helper loses it, and unassigning clears My Jobs. The browser schedules the skilled helper individually. That engineer can create a draft FSR and retrieve the same draft again, while the former lead receives 403. Both assignment paths reject a closed ticket with 409. The test uses synthetic records on the approved database.
+
+Exceptions and gaps include the target's retained draft, service, parts and diagnostics fields, string-based zone matching, different endpoint names, separate planner controls and limited live data. Upstream leaves a pending visit on some scheduling errors. The target rolls back a new visit on error to satisfy the explicit atomicity requirement.

@@ -3,8 +3,8 @@
   "upstreamClonePath": "C:\\helpdesk-reference-upstream",
   "defaultBranch": "main",
   "zipBaselineCommit": "2b0eb5a",
-  "lastFetchedCommit": "76c29dc",
-  "lastReviewedCommit": "76c29dc",
+  "lastFetchedCommit": "cc36871",
+  "lastReviewedCommit": "cc36871",
   "lastFullyReconciledCommit": "0e39591",
   "reviewedCommits": [
     "2b0eb5a",
@@ -49,9 +49,13 @@
     "653b0a2",
     "6dbb463",
     "192ef72",
-    "76c29dc"
+    "76c29dc",
+    "48cebca",
+    "82271a9",
+    "0c2dc06",
+    "cc36871"
   ],
-  "targetCheckpoint": "pending-local-checkpoint",
+  "targetCheckpoint": "1fd754d",
   "lastSyncDate": "2026-12-18",
-  "verificationSummary": "2026-12-18: 32/32 automated suites (51/51 tests) passed, 0 failed, 0 skipped (9m28s); typecheck, prisma validate, vite build (2292 modules, 1.32s), npm audit & npm audit --omit=dev (0 vulns) passed. Adopted 653b0a2 (Call Planner Day Timeline, Map View, Reschedule History, status=all, site coordinates) and 6dbb463..192ef72 ticket-to-FSR close guard (checkTicketCloseReports + exceptionNote) & visit FSR chips while preserving our custom Digital Field Service Report."
+  "verificationSummary": "2026-12-18. Customer search, ticket assignment, My Jobs, FSR access and employee mapping verified. 52/52 tests passed, zero skips. Typecheck, Prisma validation and generation, production build and both target audits passed. Partial parity. See reports/verification-cc36871."
 }

@@ -1,0 +1,9 @@
+# Handover audit · 18 December 2026
+
+Work began on prototype/independent-fsm-postgresql at dd467d6. The first upstream check reported origin/main cc36871, zero new commits and the same lastReviewedCommit. The handover's 76c29dc was stale. The tracker and state already had edits. NativeTicketsViews, NewCallView, Phase2CallsViews, nativeTickets and phase2Calls had uncommitted changes. An assignment component, ticketAssignService and an integration test existed outside Git. Screenshots and sample PDFs also differed from HEAD. This checkpoint builds on that work.
+
+The current request explicitly called for a full baseline review. An archive of cc36871 was extracted under the ignored runtime directory. The reference ran from its lockfile with npm ci --ignore-scripts, a separate PostgreSQL 18 cluster on loopback port 55863, and the reference HTTP server on loopback port 43862. The disposable copy's listener was restricted to loopback. Drizzle migration and synthetic admin creation succeeded. Chromium saw an unauthenticated 401 on /api/auth/me, then a 200 login and an authenticated dashboard. Four synthetic engineers and five customers were loaded only in that cluster. Both reference processes were stopped after comparison.
+
+No target migrations were needed. No deployment, remote push, production or staging activity, GPS access, or customer data export was performed. Local scratch files under runtime are excluded from Git. Existing handover reports concern earlier builds. Use this directory for current observations.
+
+During testing the original branch was renamed to main at dd467d6 and another process staged files. The prototype checkpoint was therefore assembled with a separate Git index at the original branch name. No main branch or user index update was made by the checkpoint process.
