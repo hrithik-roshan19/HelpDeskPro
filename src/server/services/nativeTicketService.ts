@@ -359,6 +359,51 @@ export async function createNativeTicket(
   });
 }
 
+export async function checkTicketCloseReports(
+  db: PrismaClient | Prisma.TransactionClient,
+  branchId: bigint,
+  ticketId: bigint,
+) {
+  const completedVisits = await db.serviceCall.findMany({
+    where: { branchId, ticketId, isDeleted: false, status: 'Completed' },
+    select: { id: true, callNo: true },
+    orderBy: { id: 'asc' },
+  });
+  const reports = completedVisits.length > 0
+    ? await db.serviceReport.findMany({
+        where: {
+          branchId,
+          callId: { in: completedVisits.map(v => v.id) },
+          isDeleted: false,
+          status: { not: 'Superseded' },
+        },
+        select: { id: true, callId: true, reportNo: true, status: true },
+        orderBy: { id: 'desc' },
+      })
+    : [];
+  const reportByCall = new Map<string, { id: bigint; reportNo: string; status: string }>();
+  for (const r of reports) {
+    const k = r.callId.toString();
+    if (!reportByCall.has(k)) reportByCall.set(k, r);
+  }
+  const waiting: Array<{ callId: string; callNo: string; reportNo: string | null; status: string }> = [];
+  const unverified: Array<{ callId: string; callNo: string }> = [];
+  for (const visit of completedVisits) {
+    const latest = reportByCall.get(visit.id.toString()) ?? null;
+    if (!latest) {
+      unverified.push({ callId: visit.id.toString(), callNo: visit.callNo });
+    } else if (latest.status !== 'Approved') {
+      waiting.push({
+        callId: visit.id.toString(),
+        callNo: visit.callNo,
+        reportNo: latest.reportNo,
+        status: latest.status,
+      });
+    }
+  }
+  return { waiting, unverified };
+}
+
 export async function transitionNativeTicketStatus(
   prisma: PrismaClient,
   input: {
@@ -369,6 +414,7 @@ export async function transitionNativeTicketStatus(
     resolutionType?: string | null;
     resolutionNotes?: string | null;
     cancellationReason?: string | null;
+    exceptionNote?: string | null;
     note?: string | null;
     actorId: bigint | null;
     actorRef: string;
@@ -409,12 +455,28 @@ export async function transitionNativeTicketStatus(
       throw new BadRequestError('Cancelling a ticket requires a cancellationReason');
     }
 
+    let closeExceptionSuffix = '';
     if (input.toStatus === 'Closed') {
       const fbCount = await tx.feedback.count({
         where: { branchId: input.branchId, ticketId: ticket.id, submittedAtUtc: { not: null } },
       });
       if (fbCount === 0) {
         throw new BadRequestError('Ticket cannot be Closed until customer feedback has been recorded');
+      }
+      const { waiting, unverified } = await checkTicketCloseReports(tx, input.branchId, ticket.id);
+      if (waiting.length > 0) {
+        throw new ConflictError(
+          `Service report${waiting.length > 1 ? 's' : ''} for ${waiting.map(w => w.callNo).join(', ')} must be verified (approved) before closing.`,
+        );
+      }
+      if (unverified.length > 0) {
+        const exNote = input.exceptionNote?.trim() ?? '';
+        if (exNote.length < 10) {
+          throw new ConflictError(
+            `Completed visit${unverified.length > 1 ? 's' : ''} ${unverified.map(w => w.callNo).join(', ')} ha${unverified.length > 1 ? 've' : 's'} no verified service report. Write an exception note (at least 10 characters) to close anyway.`,
+          );
+        }
+        closeExceptionSuffix = ` Closed without verified service report (${unverified.map(w => w.callNo).join(', ')}): ${exNote}`;
       }
     }
 
@@ -529,7 +591,7 @@ export async function transitionNativeTicketStatus(
         actorRef: input.actorRef,
         fromStatus,
         toStatus: input.toStatus,
-        note: input.note?.trim() || input.cancellationReason?.trim() || input.resolutionNotes?.trim() || `Status changed ${fromStatus} -> ${input.toStatus}`,
+        note: (input.note?.trim() || input.cancellationReason?.trim() || input.resolutionNotes?.trim() || `Status changed ${fromStatus} -> ${input.toStatus}`) + closeExceptionSuffix,
         atUtc: now,
       },
     });

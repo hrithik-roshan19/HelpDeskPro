@@ -13,6 +13,7 @@ import {
 } from '../services/coverageService.ts';
 import {
   ALLOWED_TRANSITIONS,
+  checkTicketCloseReports,
   createNativeTicket,
   NATIVE_TICKET_STATUSES,
   TICKET_SOURCES,
@@ -153,7 +154,7 @@ export function createNativeTicketsRouter(deps: {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const { page, pageSize, skip, search, sortDir } = parsePagination(req);
-      const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+      const status = typeof req.query.status === 'string' && req.query.status && req.query.status !== 'all' ? req.query.status : undefined;
       const priority = typeof req.query.priority === 'string' && req.query.priority ? req.query.priority : undefined;
       const slaStatus = typeof req.query.slaStatus === 'string' && req.query.slaStatus ? req.query.slaStatus : undefined;
       const coverageType = typeof req.query.coverageType === 'string' && req.query.coverageType ? req.query.coverageType : undefined;
@@ -291,12 +292,61 @@ export function createNativeTicketsRouter(deps: {
 
       const currentStatus = (ticket.localStatus ?? 'New') as NativeTicketStatus;
       const allowedTransitions = ALLOWED_TRANSITIONS[currentStatus] ?? [];
+      const [linkedCalls, closeCheck] = await Promise.all([
+        prisma.serviceCall.findMany({
+          where: { branchId, ticketId: ticket.id, isDeleted: false },
+          select: {
+            id: true,
+            callNo: true,
+            callType: true,
+            status: true,
+            scheduledDate: true,
+            slotStart: true,
+          },
+          orderBy: { id: 'desc' },
+        }),
+        checkTicketCloseReports(prisma, branchId, ticket.id),
+      ]);
+      const callReports = linkedCalls.length > 0
+        ? await prisma.serviceReport.findMany({
+            where: {
+              branchId,
+              callId: { in: linkedCalls.map(c => c.id) },
+              isDeleted: false,
+              status: { not: 'Superseded' },
+            },
+            select: { id: true, callId: true, reportNo: true, status: true, visitDate: true },
+            orderBy: { id: 'desc' },
+          })
+        : [];
+      const reportByCall = new Map<string, (typeof callReports)[number]>();
+      for (const r of callReports) {
+        const k = r.callId.toString();
+        if (!reportByCall.has(k)) reportByCall.set(k, r);
+      }
+
+      const serviceCalls = linkedCalls.map(sc => {
+        const r = reportByCall.get(sc.id.toString());
+        return {
+          id: sc.id,
+          callNo: sc.callNo,
+          callType: sc.callType,
+          status: sc.status,
+          scheduledDate: sc.scheduledDate,
+          slotStart: sc.slotStart,
+          reportId: r?.id ?? null,
+          reportNo: r?.reportNo ?? null,
+          reportStatus: r?.status ?? null,
+        };
+      });
 
       res.json(serializeJson({
         ticket,
         slaMetrics,
         allowedTransitions,
         isPermanentlyClosed: currentStatus === 'Closed',
+        serviceCalls,
+        closeCheck,
       }));
     } catch (err) {
       next(err);
@@ -315,6 +365,7 @@ export function createNativeTicketsRouter(deps: {
         resolutionType: z.string().trim().max(64).nullable().optional(),
         resolutionNotes: z.string().trim().max(2000).nullable().optional(),
         cancellationReason: z.string().trim().max(1000).nullable().optional(),
+        exceptionNote: z.string().trim().max(1000).nullable().optional(),
         note: z.string().trim().max(1000).nullable().optional(),
       }).parse(req.body);
 

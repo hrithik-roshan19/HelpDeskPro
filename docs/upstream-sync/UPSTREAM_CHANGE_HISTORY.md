@@ -1,5 +1,11 @@
 # HelpDesk Pro — Upstream Change History
 
+## 2026-12-18 — Upstream Sync (`653b0a2`, `6dbb463`, `192ef72`) & Business Logic Parity
+- **Fetched Upstream**: `653b0a2` (Call Planner views), `6dbb463` (Service reports + ticket close guard), `192ef72` (PDF font fallback).
+- **Adopted (`653b0a2`)**: Added `GET /api/calls/reschedules` (`{ items, total, page, pages, byWho }`) in `src/server/routes/phase2Calls.ts`, `status=all` support in `GET /api/calls` & `GET /api/native/tickets`, `customer`/`site` GPS enrichment in `GET /api/calls`, and `Day Timeline`, `Map View` (`OsmMapView`), and `Reschedule History` tabs in `src/client/views/Phase2CallsViews.tsx`.
+- **Adopted (`6dbb463`, `192ef72`)**: Preserved custom Digital Field Service Report (`FieldServiceReport*` + bundled `NotoSans` PDF) and integrated `checkTicketCloseReports` close guard (blocking closure if a completed visit has an unapproved FSR, or requiring a >=10-char `exceptionNote` if a completed visit has no FSR) and `serviceCalls` FSR status chips into `nativeTicketService.ts`, `nativeTickets.ts`, and `NativeTicketsViews.tsx`.
+- **Verified**: `tests/upstreamPhase4AndCloseGuard.pg.test.ts` (1/1), full sequential regression **32/32 suites (51/51 tests)** passed in 9m28s (`0` failed, `0` skipped), `typecheck`, `prisma validate`, `vite build` (`1.32s`), `npm audit` & `npm audit --omit=dev` (`0` vulnerabilities).
+
 ## 2026-12-10 — Complete Zone Master (`ed5162f`) & Quick Site in Asset Form (`3214c08`)
 - **Adopted (`ed5162f`)**: Upgraded `GET/POST/PUT /api/service-zones` in `configMasters.ts` with `state`, `cities` normalization, city-in-state uniqueness guard, site/engineer counts, and rename propagation; upgraded `ServiceZonesView` CRUD and `SitesView` auto-zone + state-grouped dropdown.
 - **Adopted (`3214c08`)**: Added inline Quick Site creation box inside `AssetsView` (`MastersViews.tsx`) that auto-opens for customers with 0 sites, auto-picks zone from city/state, creates the site via `POST /api/sites`, and auto-selects it.

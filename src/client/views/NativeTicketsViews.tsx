@@ -1,4 +1,4 @@
-import { ErrorState, Field, FormLabel, formatInr, Skeleton } from '../components/ui/Primitives.tsx';
+import { Badge, ErrorState, Field, FormLabel, formatInr, Skeleton } from '../components/ui/Primitives.tsx';
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDownloadBlob, apiFetch, ApiError } from '../lib/api.ts';
@@ -592,18 +592,36 @@ export function NativeTicketsWorkspaceView(props: {
         };
         allowedTransitions: string[];
         isPermanentlyClosed: boolean;
+        serviceCalls?: Array<{
+          id: string;
+          callNo: string;
+          callType: string;
+          status: string;
+          scheduledDate: string | null;
+          slotStart: string | null;
+          reportId: string | null;
+          reportNo: string | null;
+          reportStatus: string | null;
+        }>;
+        closeCheck?: {
+          waiting: Array<{ callId: string; callNo: string; reportNo: string | null; status: string }>;
+          unverified: Array<{ callId: string; callNo: string }>;
+        };
       }>(reqCtx, `/api/native/tickets/${props.selectedId}`),
     enabled: Boolean(props.selectedId),
   });
 
+  const [closeExceptionNote, setCloseExceptionNote] = useState('');
+
   const transitionMut = useMutation({
-    mutationFn: (payload: { toStatus: string; resolutionType?: string; resolutionNotes?: string }) =>
+    mutationFn: (payload: { toStatus: string; resolutionType?: string; resolutionNotes?: string; exceptionNote?: string }) =>
       apiFetch(reqCtx, `/api/native/tickets/${props.selectedId}/transition`, {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
       notify('Ticket status updated', 'ok');
+      setCloseExceptionNote('');
       qc.invalidateQueries({ queryKey: [branchId, 'native-ticket-detail', props.selectedId] });
       qc.invalidateQueries({ queryKey: [branchId, 'native-tickets'] });
       qc.invalidateQueries({ queryKey: [branchId, 'native-dashboard'] });
@@ -781,13 +799,62 @@ export function NativeTicketsWorkspaceView(props: {
                           <button type="button" className="hd-btn text-xs" onClick={() => feedbackMut.mutate()}>Record Feedback</button>
                         </>
                       ) : (
-                        <button type="button" className="hd-btn hd-btn-primary text-xs" onClick={() => transitionMut.mutate({ toStatus: 'Closed' })}>
-                          Close Ticket Permanently
-                        </button>
+                        <>
+                          {(detailQ.data?.closeCheck?.waiting?.length ?? 0) > 0 && (
+                            <div className="w-full rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+                              Verify pending Service Report(s) before closing: {detailQ.data!.closeCheck!.waiting.map(w => `${w.callNo}${w.reportNo ? ` (${w.reportNo}: ${w.status})` : ''}`).join(', ')}.
+                            </div>
+                          )}
+                          {(detailQ.data?.closeCheck?.unverified?.length ?? 0) > 0 && (
+                            <div className="w-full space-y-1">
+                              <div className="text-xs text-amber-800">
+                                Completed visit(s) without a Service Report: {detailQ.data!.closeCheck!.unverified.map(u => u.callNo).join(', ')}. Provide an exception note (min 10 chars) to close anyway:
+                              </div>
+                              <input
+                                className="hd-input text-xs w-full"
+                                value={closeExceptionNote}
+                                onChange={e => setCloseExceptionNote(e.target.value)}
+                                placeholder="Exception note explaining closure without verified service report..."
+                              />
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className="hd-btn hd-btn-primary text-xs"
+                            disabled={(detailQ.data?.closeCheck?.waiting?.length ?? 0) > 0}
+                            onClick={() => transitionMut.mutate({ toStatus: 'Closed', ...(closeExceptionNote.trim() ? { exceptionNote: closeExceptionNote.trim() } : {}) })}
+                          >
+                            Close Ticket Permanently
+                          </button>
+                        </>
                       )}
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {(detailQ.data?.serviceCalls?.length ?? 0) > 0 && (
+              <div className="text-xs space-y-1.5">
+                <div className="font-semibold">Service Visits &amp; Reports ({detailQ.data!.serviceCalls!.length})</div>
+                {detailQ.data!.serviceCalls!.map(sc => (
+                  <div key={sc.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--bg-secondary)] px-2.5 py-1.5">
+                    <div>
+                      <span className="font-mono font-medium">{sc.callNo}</span>
+                      <span className="ml-2 text-[var(--text-secondary)]">{sc.callType}</span>
+                      <span className="ml-2"><Badge tone={sc.status === 'Completed' ? 'success' : 'neutral'}>{sc.status}</Badge></span>
+                    </div>
+                    <div>
+                      {sc.reportNo ? (
+                        <Badge tone={sc.reportStatus === 'Approved' ? 'success' : sc.reportStatus === 'Submitted' ? 'info' : 'warning'}>
+                          FSR {sc.reportNo}: {sc.reportStatus}
+                        </Badge>
+                      ) : (
+                        <span className="text-[var(--text-secondary)]">No Service Report</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 

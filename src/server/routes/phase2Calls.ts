@@ -31,17 +31,124 @@ export function createPhase2CallsRouter(deps: {
   router.get('/api/calls', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
-      const status = typeof req.query.status === 'string' && req.query.status.trim() ? req.query.status.trim() : undefined;
+      const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const status = rawStatus && rawStatus !== 'all' ? rawStatus : undefined;
       const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
         ? new Date(`${req.query.date}T00:00:00.000Z`)
         : undefined;
-      const items = await prisma.serviceCall.findMany({
+      const rawItems = await prisma.serviceCall.findMany({
         where: { branchId, isDeleted: false, ...(status ? { status } : {}), ...(date ? { scheduledDate: date } : {}) },
-        include: { engineers: true, chargeLines: { orderBy: { sortOrder: 'asc' } } },
+        include: {
+          engineers: true,
+          chargeLines: { orderBy: { sortOrder: 'asc' } },
+        },
         orderBy: { id: 'desc' },
-        take: 100,
+        take: 150,
       });
+      const customerIds = [...new Set(rawItems.map(c => c.customerId))];
+      const siteIds = [...new Set(rawItems.map(c => c.siteId))];
+      const [customers, sites] = await Promise.all([
+        customerIds.length > 0
+          ? prisma.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, name: true } })
+          : Promise.resolve([]),
+        siteIds.length > 0
+          ? prisma.site.findMany({
+              where: { id: { in: siteIds } },
+              select: { id: true, siteCode: true, siteName: true, city: true, latitude: true, longitude: true, zone: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      const customerMap = new Map(customers.map(c => [c.id.toString(), c]));
+      const siteMap = new Map(sites.map(s => [s.id.toString(), s]));
+      const items = rawItems.map(c => ({
+        ...c,
+        customer: customerMap.get(c.customerId.toString()) ?? null,
+        site: siteMap.get(c.siteId.toString()) ?? null,
+      }));
       res.json(serializeJson({ items }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/api/calls/reschedules', authenticate, requireBranchAccess('tickets:read'), async (req, res, next) => {
+    try {
+      const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
+      const q = z.object({
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('').transform(() => undefined)),
+        requestedBy: z.enum(['Customer', 'Engineer', 'Office']).optional().or(z.literal('').transform(() => undefined)),
+        page: z.coerce.number().int().min(1).max(10_000).default(1),
+      }).parse(req.query);
+      const size = 50;
+      const createdAtFilter: { gte?: Date; lte?: Date } = {};
+      if (q.from) createdAtFilter.gte = new Date(`${q.from}T00:00:00.000Z`);
+      if (q.to) createdAtFilter.lte = new Date(`${q.to}T23:59:59.999Z`);
+      const where = {
+        branchId,
+        call: { branchId, isDeleted: false },
+        ...(q.requestedBy ? { requestedBy: q.requestedBy } : {}),
+        ...(q.from || q.to ? { createdAt: createdAtFilter } : {}),
+      };
+      const [total, rows, byWhoRaw] = await Promise.all([
+        prisma.callReschedule.count({ where }),
+        prisma.callReschedule.findMany({
+          where,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (q.page - 1) * size,
+          take: size,
+        }),
+        prisma.callReschedule.groupBy({
+          by: ['requestedBy'],
+          where,
+          _count: { _all: true },
+        }),
+      ]);
+      const callIds = [...new Set(rows.map(r => r.callId))];
+      const userIds = [...new Set(rows.map(r => r.userId).filter((u): u is bigint => u !== null))];
+      const [calls, users] = await Promise.all([
+        callIds.length > 0
+          ? prisma.serviceCall.findMany({
+              where: { id: { in: callIds } },
+              select: { id: true, callNo: true, subject: true, status: true, customerId: true, siteId: true },
+            })
+          : Promise.resolve([]),
+        userIds.length > 0
+          ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })
+          : Promise.resolve([]),
+      ]);
+      const cIds = [...new Set(calls.map(c => c.customerId))];
+      const sIds = [...new Set(calls.map(c => c.siteId))];
+      const [customers, sites] = await Promise.all([
+        cIds.length > 0 ? prisma.customer.findMany({ where: { id: { in: cIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+        sIds.length > 0 ? prisma.site.findMany({ where: { id: { in: sIds } }, select: { id: true, siteName: true } }) : Promise.resolve([]),
+      ]);
+      const callMap = new Map(calls.map(c => [c.id.toString(), c]));
+      const customerMap = new Map(customers.map(c => [c.id.toString(), c.name]));
+      const siteMap = new Map(sites.map(s => [s.id.toString(), s.siteName]));
+      const userMap = new Map(users.map(u => [u.id.toString(), u.fullName]));
+      const items = rows.map(r => {
+        const call = callMap.get(r.callId.toString());
+        return {
+          id: r.id.toString(),
+          callId: r.callId.toString(),
+          callNo: call?.callNo ?? '',
+          subject: call?.subject ?? '',
+          status: call?.status ?? '',
+          customerName: call ? (customerMap.get(call.customerId.toString()) ?? '') : '',
+          siteName: call ? (siteMap.get(call.siteId.toString()) ?? '') : '',
+          fromDate: r.fromDate ? r.fromDate.toISOString().slice(0, 10) : null,
+          fromSlot: r.fromSlot,
+          toDate: r.toDate.toISOString().slice(0, 10),
+          toSlot: r.toSlot,
+          requestedBy: r.requestedBy,
+          reason: r.reason,
+          byName: r.userId ? (userMap.get(r.userId.toString()) ?? null) : null,
+          createdAt: r.createdAt.toISOString(),
+        };
+      });
+      const byWho = byWhoRaw.map(g => ({ requestedBy: g.requestedBy, n: g._count._all }));
+      res.json(serializeJson({ items, total, page: q.page, pages: Math.max(1, Math.ceil(total / size)), byWho }));
     } catch (err) {
       next(err);
     }

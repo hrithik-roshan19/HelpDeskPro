@@ -8,7 +8,7 @@ import { Field, FormLabel, Badge, formatInr, MetricCard, PageHeader, type BadgeT
 import { SearchableCombobox } from '../components/SearchableCombobox.tsx';
 import { ServiceReportModal } from './FieldServiceReportViews.tsx';
 
-type Phase2Tab = 'dispatch' | 'calendar' | 'kanban' | 'calls' | 'rate-card' | 'my-jobs';
+type Phase2Tab = 'dispatch' | 'day-timeline' | 'calendar' | 'kanban' | 'planner-map' | 'reschedules' | 'calls' | 'rate-card' | 'my-jobs';
 
 type ServiceCallRow = {
   id: string;
@@ -245,7 +245,41 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
         reqCtx,
         statusFilter ? `/api/calls?status=${encodeURIComponent(statusFilter)}` : '/api/calls',
       ),
-    enabled: Boolean(branchId) && (tab === 'calls' || tab === 'dispatch'),
+    enabled: Boolean(branchId) && (tab === 'calls' || tab === 'dispatch' || tab === 'day-timeline' || tab === 'planner-map'),
+  });
+
+  const [rescheduleWho, setRescheduleWho] = useState<string>('');
+  const reschedulesQuery = useQuery({
+    queryKey: [branchId, 'phase2-reschedules', rescheduleWho],
+    queryFn: () =>
+      apiFetch<{
+        items: Array<{
+          id: string;
+          callId: string;
+          callNo: string;
+          subject: string;
+          status: string;
+          customerName: string;
+          siteName: string;
+          fromDate: string | null;
+          fromSlot: string;
+          toDate: string;
+          toSlot: string;
+          requestedBy: string;
+          reason: string;
+          byName: string | null;
+          createdAt: string;
+        }>;
+        total: number;
+        byWho: Array<{ requestedBy: string; n: number }>;
+      }>(reqCtx, rescheduleWho ? `/api/calls/reschedules?requestedBy=${encodeURIComponent(rescheduleWho)}` : '/api/calls/reschedules'),
+    enabled: Boolean(branchId) && tab === 'reschedules',
+  });
+
+  const dispatchForTimelineQuery = useQuery({
+    queryKey: [branchId, 'phase2-dispatch-timeline', boardDate],
+    queryFn: () => apiFetch<DispatchResponse>(reqCtx, '/api/calls/board/dispatch'),
+    enabled: Boolean(branchId) && tab === 'day-timeline',
   });
 
   const priceBooksQuery = useQuery({
@@ -658,8 +692,11 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
         {(
           [
             ['dispatch', 'Dispatch Board'],
+            ['day-timeline', 'Day Timeline'],
             ['calendar', 'Calendar'],
             ['kanban', 'Kanban'],
+            ['planner-map', 'Map View'],
+            ['reschedules', 'Reschedule History'],
             ['calls', 'Service Calls & Billing'],
             ['rate-card', 'Rate Card & GST'],
             ['my-jobs', `My Jobs${unreadCount > 0 ? ` (${unreadCount})` : ''}`],
@@ -847,6 +884,150 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* DAY TIMELINE (Engineer x Hour) */}
+      {tab === 'day-timeline' && (
+        <div className="hd-card p-3 space-y-3 overflow-x-auto">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Engineer Day Timeline — {boardDate}
+            </h3>
+            <span className="text-xs text-[var(--text-secondary)]">
+              {(dispatchForTimelineQuery.data?.scheduled ?? []).filter(c => c.scheduledDate?.slice(0, 10) === boardDate).length} scheduled visit(s)
+            </span>
+          </div>
+          <div className="min-w-[760px] space-y-2">
+            {(dispatchForTimelineQuery.data?.engineers ?? []).map(eng => {
+              const jobs = (dispatchForTimelineQuery.data?.scheduled ?? []).filter(
+                c => c.scheduledDate?.slice(0, 10) === boardDate && c.engineers.some(e => e.engineerId === eng.id),
+              );
+              const overbooked = jobs.length > eng.maxJobsPerDay;
+              return (
+                <div key={eng.id} className="grid grid-cols-[180px_1fr] gap-2 items-center border-b border-[var(--border)] pb-2">
+                  <div>
+                    <div className="text-xs font-semibold">{eng.displayName}</div>
+                    <div className={`text-[11px] ${overbooked ? 'text-red-600 font-semibold' : 'text-[var(--text-secondary)]'}`}>
+                      Load: {jobs.length}/{eng.maxJobsPerDay}{overbooked ? ' (Overbooked)' : ''}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {jobs.length === 0 ? (
+                      <span className="text-xs text-[var(--text-secondary)]">No visits scheduled</span>
+                    ) : (
+                      jobs.map(j => (
+                        <button
+                          key={j.id}
+                          type="button"
+                          onClick={() => openCallDetail(j)}
+                          className="rounded border border-[#0f6e56]/40 bg-[#0f6e56]/5 px-2.5 py-1.5 text-left text-xs hover:border-[#0f6e56]"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="mono font-semibold text-[#0f6e56]">{j.callNo}</span>
+                            <span className="mono text-[11px] text-[var(--text-secondary)]">{j.slotStart ?? 'All day'}{j.slotEnd ? `–${j.slotEnd}` : ''}</span>
+                            <Badge tone={statusTone(j.status)}>{j.status}</Badge>
+                          </div>
+                          <div className="text-[11px] font-medium truncate max-w-[260px]">{j.subject}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* PLANNER MAP VIEW */}
+      {tab === 'planner-map' && (
+        <div className="hd-card p-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Service Calls Map View
+            </h3>
+            <span className="text-xs text-[var(--text-secondary)]">
+              {(callsQuery.data?.items ?? []).filter(c => c.site?.latitude != null && c.site?.longitude != null).length} call(s) with site GPS
+            </span>
+          </div>
+          <OsmMapView
+            height={420}
+            markers={(callsQuery.data?.items ?? [])
+              .filter(c => c.site?.latitude != null && c.site?.longitude != null)
+              .map(c => ({
+                id: `call-${c.id}`,
+                point: { lat: Number(c.site!.latitude), lng: Number(c.site!.longitude) },
+                kind: 'site' as const,
+                label: c.callNo,
+                title: `${c.callNo} — ${c.customer?.name ?? ''}`,
+                popupHtml: `<strong>${escapeMapHtml(c.callNo)}</strong><br/>${escapeMapHtml(c.customer?.name ?? '')}<br/>${escapeMapHtml(c.site?.siteName ?? '')}<br/>Status: ${escapeMapHtml(c.status)}`,
+              }))}
+          />
+        </div>
+      )}
+
+      {/* RESCHEDULE HISTORY */}
+      {tab === 'reschedules' && (
+        <div className="hd-card p-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Reschedule History ({reschedulesQuery.data?.total ?? 0})
+              </h3>
+              {(reschedulesQuery.data?.byWho ?? []).map(w => (
+                <Badge key={w.requestedBy} tone="neutral">{w.requestedBy}: {w.n}</Badge>
+              ))}
+            </div>
+            <select
+              className="hd-select text-xs max-w-[160px]"
+              value={rescheduleWho}
+              onChange={e => setRescheduleWho(e.target.value)}
+              aria-label="Filter reschedules by requester"
+            >
+              <option value="">All Requesters</option>
+              <option value="Customer">Customer</option>
+              <option value="Engineer">Engineer</option>
+              <option value="Office">Office</option>
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="hd-table text-xs">
+              <thead>
+                <tr>
+                  <th>Call</th>
+                  <th>Customer / Site</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th>Requested By</th>
+                  <th>Reason</th>
+                  <th>Updated By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(reschedulesQuery.data?.items ?? []).length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-6 text-[var(--text-secondary)]">No reschedules recorded.</td>
+                  </tr>
+                ) : (
+                  (reschedulesQuery.data?.items ?? []).map(r => (
+                    <tr key={r.id}>
+                      <td className="mono font-semibold text-[#0f6e56]">{r.callNo}</td>
+                      <td>
+                        <div className="font-medium">{r.customerName}</div>
+                        <div className="text-[11px] text-[var(--text-secondary)]">{r.siteName}</div>
+                      </td>
+                      <td className="mono">{r.fromDate ?? '—'} {r.fromSlot}</td>
+                      <td className="mono">{r.toDate} {r.toSlot}</td>
+                      <td><Badge tone="info">{r.requestedBy}</Badge></td>
+                      <td className="max-w-xs">{r.reason}</td>
+                      <td>{r.byName ?? 'System'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
