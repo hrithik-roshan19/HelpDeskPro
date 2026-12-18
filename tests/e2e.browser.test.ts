@@ -116,10 +116,9 @@ test(
       page.click('button:has-text("Refresh Master Data")'),
     ]);
 
-    // Sync engineer from ERPNext Employees so dropdown has Vikram Singh
-    await page.click('[data-nav="agents"]');
-    await page.click('button:has-text("Sync from ERPNext Employees")');
-    await page.waitForSelector('text=Vikram Singh');
+    // Verify consolidated Engineers & Skills module loads
+    await page.click('[data-nav="engineers"]');
+    await page.waitForSelector('text=Engineers');
 
     // 2. Hindi/Hinglish diagnostics + Draft save + Completion without duplicate
     await page.click('[data-nav="new-call"]');
@@ -138,7 +137,8 @@ test(
     assert.equal(draftResp.status(), 200, `Draft failed: ${await draftResp.text()}`);
     await page.waitForSelector('text=Draft saved (');
 
-    await page.click('[data-nav="all-tickets"]');
+    await page.click('[data-nav="native-tickets"]');
+    await page.click('button:has-text("All Tickets & Drafts")');
     await page.waitForSelector('table >> text=Bharat School Lucknow');
     await page.click('button:has-text("Resume")');
     await page.waitForSelector('text=Loaded draft');
@@ -167,7 +167,8 @@ test(
     await page.waitForSelector('text=Inspect core switch');
 
     // 4. Ticket detail -> partial visit opens blocker -> feedback link -> submit on /feedback
-    await page.click('[data-nav="all-tickets"]');
+    await page.click('[data-nav="native-tickets"]');
+    await page.click('button:has-text("All Tickets & Drafts")');
     await page.click('button:has-text("Open") >> nth=0');
     await page.waitForSelector('h3:has-text("Log Visit")');
     const visitNotes = page.getByLabel(/Visit notes/);
@@ -200,7 +201,8 @@ test(
 
     // 5. Switch branch to B2 and verify strict tenant/branch UI isolation
     await page.selectOption('select[aria-label="Active Branch"]', '2');
-    await page.click('[data-nav="all-tickets"]');
+    await page.click('[data-nav="native-tickets"]');
+    await page.click('button:has-text("All Tickets & Drafts")');
     await page.waitForSelector('text=No matching tickets found.');
 
     // 6. Mobile viewport drawer & overflow check

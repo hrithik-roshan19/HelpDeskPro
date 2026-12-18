@@ -65,10 +65,22 @@ function defaultLandingForRole(roleCode?: string): NavViewId {
     case 'Manager':
       return 'native-dashboard';
     case 'Director':
-      return 'reports';
+      return 'native-reports';
     default:
       return 'new-call';
   }
+}
+
+const VIEW_COMPAT_REDIRECTS: Partial<Record<NavViewId, NavViewId>> = {
+  'all-tickets': 'native-tickets',
+  'native-new-ticket': 'new-call',
+  amc: 'amc-contracts',
+  agents: 'engineers',
+  reports: 'native-reports',
+};
+
+function normalizeViewId(view: NavViewId): NavViewId {
+  return VIEW_COMPAT_REDIRECTS[view] ?? view;
 }
 
 function AuthenticatedHelpDesk() {
@@ -97,6 +109,7 @@ function AuthenticatedHelpDesk() {
   const [nativeTicketId, setNativeTicketId] = useState<string | null>(null);
   const [repeatParentId, setRepeatParentId] = useState<string | null>(null);
   const [resumeTicket, setResumeTicket] = useState<TicketEntry | null>(null);
+  const [ticketsTab, setTicketsTab] = useState<'workspace' | 'all-drafts'>('workspace');
   const [activeBadge, setActiveBadge] = useState<string>('NEW CALL');
 
   const todayQuery = useQuery({
@@ -226,9 +239,10 @@ function AuthenticatedHelpDesk() {
       key={branchId}
       activeView={activeView}
       onSelectView={(view, ticketId) => {
-        if (!allowedView(view, activeBranch?.roleCode, can)) return;
+        const target = normalizeViewId(view);
+        if (!allowedView(target, activeBranch?.roleCode, can)) return;
         if (ticketId) setNativeTicketId(ticketId);
-        setActiveView(view);
+        setActiveView(target);
       }}
       badges={badges}
       activeTicketBadge={activeView === 'new-call' ? activeBadge : undefined}
@@ -300,14 +314,42 @@ function AuthenticatedHelpDesk() {
           />
         )}
         {activeView === 'native-tickets' && (
-          <NativeTicketsWorkspaceView
-            selectedId={nativeTicketId}
-            onSelectId={setNativeTicketId}
-            onCreateRepeatTicket={pid => {
-              setRepeatParentId(pid);
-              setActiveView('native-new-ticket');
-            }}
-          />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2">
+              <button
+                type="button"
+                onClick={() => setTicketsTab('workspace')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${ticketsTab === 'workspace' ? 'bg-[#0f6e56] text-white' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]'}`}
+              >
+                Tickets Workspace
+              </button>
+              <button
+                type="button"
+                onClick={() => setTicketsTab('all-drafts')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${ticketsTab === 'all-drafts' ? 'bg-[#0f6e56] text-white' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]'}`}
+              >
+                All Tickets &amp; Drafts
+              </button>
+            </div>
+            {ticketsTab === 'workspace' ? (
+              <NativeTicketsWorkspaceView
+                selectedId={nativeTicketId}
+                onSelectId={setNativeTicketId}
+                onCreateRepeatTicket={pid => {
+                  setRepeatParentId(pid);
+                  setActiveView('new-call');
+                }}
+              />
+            ) : (
+              <TicketsTableView
+                onSelectTicket={id => setSelectedTicketId(id)}
+                onResumeDraft={t => {
+                  setResumeTicket(t);
+                  setActiveView('new-call');
+                }}
+              />
+            )}
+          </div>
         )}
         {activeView === 'admin-users' && <AdminUsersRolesView />}
         {activeView === 'native-reports' && <NativeReportsView />}

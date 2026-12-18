@@ -24,9 +24,10 @@ export function createFieldServiceReportRouter(
   authenticate: RequestHandler,
   attachmentsDir: string,
 ) {
-  async function reportScope(req: Request, branchId: bigint) {
+  async function reportScope(req: Request, branchId: bigint, readOnly = false) {
     const grant = getAuthorizedBranch(req)!;
     if (grant.permissions.includes('*') || grant.permissions.includes('tickets:close')) return {};
+    if (readOnly && grant.permissions.includes('reports:read')) return {};
     const userId = getActor(req).userId;
     if (!userId || grant.roleCode?.toLowerCase() !== 'engineer') throw new ForbiddenError();
     const engineer = await prisma.engineer.findFirst({ where: { branchId, userId, isDeleted: false } });
@@ -47,6 +48,18 @@ export function createFieldServiceReportRouter(
       || grant.roleCode.toLowerCase() === 'engineer'
     ) return next();
     next(new ForbiddenError('Field service access required.'));
+  };
+  const fieldReadAccess: RequestHandler = (req, _res, next) => {
+    const grant = getAuthorizedBranch(req)!;
+    if (
+      grant.permissions.includes('*')
+      || grant.permissions.includes('tickets:close')
+      || grant.permissions.includes('calls:approve')
+      || grant.permissions.includes('reports:approve')
+      || grant.permissions.includes('reports:read')
+      || grant.roleCode.toLowerCase() === 'engineer'
+    ) return next();
+    next(new ForbiddenError('Field service read access required.'));
   };
 
   // ── 1. Engineer Job Lifecycle Actions ──
@@ -103,7 +116,7 @@ export function createFieldServiceReportRouter(
   });
 
   // ── 3. List Service Reports (Scoped by Role & Branch) ──
-  router.get('/api/service-reports', authenticate, requireBranchAccess('tickets:read'), fieldAccess, async (req, res, next) => {
+  router.get('/api/service-reports', authenticate, requireBranchAccess('tickets:read'), fieldReadAccess, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const q = typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim() : undefined;
@@ -129,7 +142,7 @@ export function createFieldServiceReportRouter(
                 { workPerformed: { contains: q, mode: 'insensitive' } },
               ],
             } : {}),
-            ...await reportScope(req, branchId),
+            ...await reportScope(req, branchId, true),
           },
           include: {
             acknowledgements: { select: { outcome: true, capturedAt: true, repName: true }, where: { isInvalidated: false }, orderBy: { capturedAt: 'desc' }, take: 1 },
@@ -173,7 +186,7 @@ export function createFieldServiceReportRouter(
   });
 
   // ── 4. Get Single Service Report ──
-  router.get('/api/service-reports/:id', authenticate, requireBranchAccess('tickets:read'), fieldAccess, async (req, res, next) => {
+  router.get('/api/service-reports/:id', authenticate, requireBranchAccess('tickets:read'), fieldReadAccess, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const reportId = parseBigIntId(req.params.id, 'reportId');
@@ -191,7 +204,10 @@ export function createFieldServiceReportRouter(
       });
       if (!report) throw new NotFoundError('Service report not found');
 
-      await assertEngineerOrCoordinatorAccess(prisma, branchId, report.callId, actor.userId, getAuthorizedBranch(req)?.permissions ?? [], false);
+      const perms = getAuthorizedBranch(req)?.permissions ?? [];
+      if (!perms.includes('reports:read')) {
+        await assertEngineerOrCoordinatorAccess(prisma, branchId, report.callId, actor.userId, perms, false);
+      }
       res.json(serializeJson({ report }));
     } catch (err) {
       next(err);
@@ -291,7 +307,7 @@ export function createFieldServiceReportRouter(
     }
   });
 
-  router.get('/api/service-reports/:id/evidence/:evidenceId', authenticate, requireBranchAccess('tickets:read'), fieldAccess, async (req, res, next) => {
+  router.get('/api/service-reports/:id/evidence/:evidenceId', authenticate, requireBranchAccess('tickets:read'), fieldReadAccess, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const reportId = parseBigIntId(req.params.id, 'reportId');
@@ -323,7 +339,10 @@ export function createFieldServiceReportRouter(
 
       const report = await prisma.serviceReport.findFirst({ where: { id: reportId, branchId, isDeleted: false } });
       if (!report) throw new NotFoundError('Service report not found');
-      await assertEngineerOrCoordinatorAccess(prisma, branchId, report.callId, actor.userId, getAuthorizedBranch(req)?.permissions ?? [], false);
+      const perms = getAuthorizedBranch(req)?.permissions ?? [];
+      if (!perms.includes('reports:read')) {
+        await assertEngineerOrCoordinatorAccess(prisma, branchId, report.callId, actor.userId, perms, false);
+      }
       if (!['Draft', 'Correction Requested'].includes(report.status)) throw new ForbiddenError('Report is locked.');
 
       await prisma.serviceReportEvidence.updateMany({
@@ -423,7 +442,7 @@ export function createFieldServiceReportRouter(
   });
 
   // ── 9. Backend PDF Generation & Download/Preview ──
-  router.get('/api/service-reports/:id/pdf', authenticate, requireBranchAccess('tickets:read'), fieldAccess, async (req, res, next) => {
+  router.get('/api/service-reports/:id/pdf', authenticate, requireBranchAccess('tickets:read'), fieldReadAccess, async (req, res, next) => {
     try {
       const branchId = BigInt(getAuthorizedBranch(req)!.branchId);
       const reportId = parseBigIntId(req.params.id, 'reportId');
@@ -431,7 +450,10 @@ export function createFieldServiceReportRouter(
 
       const report = await prisma.serviceReport.findFirst({ where: { id: reportId, branchId, isDeleted: false } });
       if (!report) throw new NotFoundError('Service report not found');
-      await assertEngineerOrCoordinatorAccess(prisma, branchId, report.callId, actor.userId, getAuthorizedBranch(req)?.permissions ?? [], false);
+      const perms = getAuthorizedBranch(req)?.permissions ?? [];
+      if (!perms.includes('reports:read')) {
+        await assertEngineerOrCoordinatorAccess(prisma, branchId, report.callId, actor.userId, perms, false);
+      }
 
       const { buffer, filename } = await generateAndStoreFsrPdf(prisma, { branchId, reportId, attachmentsDir });
       const disposition = req.query.download === '1' ? 'attachment' : 'inline';

@@ -416,7 +416,7 @@ test('Stage C: Native ticket engine, Q12 permanent closure, warranty-first cover
       await page.click('button[type="submit"]');
       await page.waitForSelector('#app-sidebar');
 
-      await page.click('[data-nav="native-new-ticket"]');
+      await page.click('[data-nav="new-call"]');
       await page.waitForTimeout(250);
       await page.screenshot({ path: resolve(shotsDir, '01-new-ticket-form.png'), fullPage: true });
 

@@ -137,13 +137,11 @@ const NAV_GROUPS: Array<{
   {
     group: 'Workspace',
     items: [
-      { id: 'native-dashboard', label: 'FSM Dashboard', perm: 'tickets:read' },
-      { id: 'native-tickets', label: 'Native Tickets', perm: 'tickets:read' },
-      { id: 'native-new-ticket', label: 'New Native Ticket', perm: 'tickets:write' },
+      { id: 'native-dashboard', label: 'Dashboard', perm: 'tickets:read' },
       { id: 'new-call', label: 'Create Call', perm: 'tickets:write' },
-      { id: 'all-tickets', label: 'All Tickets', badgeKey: 'openTickets', perm: 'tickets:read' },
+      { id: 'native-tickets', label: 'Tickets', badgeKey: 'openTickets', perm: 'tickets:read' },
       { id: 'today', label: 'Today', badgeKey: 'todayCalls', perm: 'tickets:read' },
-      { id: 'planner', label: 'Call planner', badgeKey: 'planCount', perm: 'tickets:read' },
+      { id: 'planner', label: 'Call Planner', badgeKey: 'planCount', perm: 'tickets:read' },
       { id: 'my-jobs', label: 'My Jobs', perm: 'tickets:read' },
       { id: 'service-reports', label: 'Service Reports', perm: 'tickets:read' },
       { id: 'blockers', label: 'Blockers', badgeKey: 'blockerCount', perm: 'tickets:read' },
@@ -158,7 +156,6 @@ const NAV_GROUPS: Array<{
       { id: 'sites', label: 'Sites', perm: 'masters:read' },
       { id: 'assets', label: 'Assets', perm: 'masters:read' },
       { id: 'amc-contracts', label: 'AMC Contracts', badgeKey: 'amcCount', perm: 'masters:read' },
-      { id: 'amc', label: 'Legacy AMC', perm: 'masters:read' },
     ],
   },
   {
@@ -168,7 +165,6 @@ const NAV_GROUPS: Array<{
       { id: 'service-zones', label: 'Service Zones', perm: 'masters:read' },
       { id: 'live-map', label: 'Live Map', perm: 'masters:read' },
       { id: 'lystloc-field', label: 'Field Attendance & Lystloc', perm: 'reports:read' },
-      { id: 'agents', label: 'Legacy Agents', perm: 'masters:read' },
     ],
   },
   {
@@ -184,9 +180,8 @@ const NAV_GROUPS: Array<{
   {
     group: 'Management',
     items: [
-      { id: 'native-reports', label: 'Service Reports', perm: 'reports:read' },
       { id: 'travel-allowance', label: 'Travel Allowance', perm: 'reports:read' },
-      { id: 'reports', label: 'Legacy CSV Reports', perm: 'reports:read' },
+      { id: 'native-reports', label: 'Reports & Analytics', perm: 'reports:read' },
       { id: 'admin-users', label: 'Users & Roles', perm: 'admin:write' },
       { id: 'audit-history', label: 'Audit History', perm: 'admin:write' },
       { id: 'integrations', label: 'Integration Status', perm: 'masters:read' },
@@ -198,46 +193,46 @@ const NAV_GROUPS: Array<{
 export function allowedView(id: NavViewId, role: string | undefined, can: (permission: string) => boolean) {
   if (role?.toLowerCase() === 'engineer') return ['my-jobs', 'service-reports'].includes(id) && can('tickets:read');
   if (id === 'admin-users') return can('*');
-  if (id === 'service-reports') return can('tickets:close');
+  if (id === 'service-reports') return can('tickets:close') || can('reports:read');
   const item = NAV_GROUPS.flatMap(group => group.items).find(item => item.id === id);
   return item ? !item.perm || can(item.perm) : can('tickets:read');
 }
 
 const VIEW_TITLES: Record<NavViewId, string> = {
   'new-call': 'Create Call',
-  'all-tickets': 'All Tickets',
-  today: 'Today Snapshot',
-  feedback: 'Customer Feedback',
-  amc: 'Legacy AMC Contracts',
+  'all-tickets': 'Tickets',
+  today: 'Today',
+  feedback: 'Feedback',
+  amc: 'AMC Contracts',
   planner: 'Call Planner',
-  blockers: 'Blockers & Visits',
-  agents: 'Legacy Agents',
-  reports: 'Legacy Reports & Export',
-  settings: 'Environment & Cache Settings',
-  customers: 'Customers (ERPNext-Owned)',
-  contacts: 'Contact Management',
-  sites: 'Sites & Geofencing',
-  assets: 'Asset Register & QR',
+  blockers: 'Blockers',
+  agents: 'Engineers & Skills',
+  reports: 'Reports & Analytics',
+  settings: 'Settings',
+  customers: 'Customers',
+  contacts: 'Contacts',
+  sites: 'Sites',
+  assets: 'Assets',
   'amc-contracts': 'AMC Contracts',
-  engineers: 'Engineers & Skill Matrix',
+  engineers: 'Engineers & Skills',
   'service-zones': 'Service Zones',
   'ticket-categories': 'Ticket Categories',
-  'sla-policies': 'SLA Policies & Business Hours',
+  'sla-policies': 'SLA & Business Hours',
   'diagnostic-questions': 'Diagnostic Questions',
   integrations: 'Integration Status',
-  'native-dashboard': 'Independent FSM Dashboard',
-  'native-tickets': 'Native Ticket Workspace',
-  'native-new-ticket': 'Create Native Ticket',
-  'admin-users': 'Users & Six-Role Permissions',
-  'native-reports': 'Parameterized Service Reports',
+  'native-dashboard': 'Dashboard',
+  'native-tickets': 'Tickets',
+  'native-new-ticket': 'Create Call',
+  'admin-users': 'Users & Roles',
+  'native-reports': 'Reports & Analytics',
   'audit-history': 'Audit History',
-  'rate-card': 'Rate Card & Default GST',
-  'my-jobs': 'My Jobs & Notifications',
-  'service-reports': 'Digital Field Service Reports',
+  'rate-card': 'Rate Card & GST',
+  'my-jobs': 'My Jobs',
+  'service-reports': 'Service Reports',
   'dropdown-options': 'Dropdown Options',
-  'live-map': 'Live Map & Field Tracking',
+  'live-map': 'Live Map',
   'lystloc-field': 'Field Attendance & Lystloc',
-  'travel-allowance': 'Travel Allowance & Claims',
+  'travel-allowance': 'Travel Allowance',
 };
 
 const ROLE_LABELS: Record<string, string> = {

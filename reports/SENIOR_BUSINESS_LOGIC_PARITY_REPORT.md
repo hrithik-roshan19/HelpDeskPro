@@ -26,7 +26,13 @@
 ## 3. Verification Results (Post-Final-Edit)
 - `npm run typecheck`: **PASS** (`tsc --noEmit && tsc -p tsconfig.client.json --noEmit`)
 - `npx prisma validate`: **PASS**
-- `npm run build`: **PASS** (`2292` modules, `1.32s`)
+- `npm run build`: **PASS** (`2292` modules, `1.97s`)
 - `npm audit` & `npm audit --omit=dev`: **PASS** (`0` vulnerabilities)
-- Sequential Regression (`$env:HELPDESK_APPROVED_TEST_DB='helpdesk_pro_pern_test'; node --test --test-concurrency=1 --test-timeout=120000 tests/*.test.ts`): **51/51 tests PASSED** across **32 test files** (`0` failed, `0` skipped, `567.9s`)
+- Sequential Regression (`$env:HELPDESK_APPROVED_TEST_DB='helpdesk_pro_pern_test'; node --test --test-concurrency=1 --test-timeout=120000 tests/*.test.ts`): **51/51 tests PASSED** across **32 test files** (`0` failed, `0` skipped, `479.9s`)
 - Live Dev Runtime (`http://127.0.0.1:3002/healthz` & `http://localhost:5173/api/calls/reschedules`): **PASS** (`healthz` 200 OK; Vite proxy -> Express `/api/calls/reschedules` active and auth-gated `401`).
+
+## 4. Mandatory Sidebar Restructuring & Module Consolidation
+- **Sidebar Structure**: Consolidated from 34 legacy/duplicate entries into the 29 specified entries across 5 groups (`Workspace`, `Masters`, `Workforce`, `Configuration`, `Management`) in [AppShell.tsx](file:///C:/helpdesk-pro-pern/src/client/components/AppShell.tsx):
+  - Renamed `FSM Dashboard` -> `Dashboard`, `Native Tickets` -> `Tickets` (with `Tickets Workspace` and `All Tickets & Drafts` tabs in [App.tsx](file:///C:/helpdesk-pro-pern/src/client/App.tsx)), `Legacy CSV Reports` -> `Reports & Analytics`.
+  - Consolidated `New Native Ticket` -> `Create Call`, `All Tickets` -> `Tickets`, `Legacy AMC` -> `AMC Contracts`, `Legacy Agents` -> `Engineers & Skills`, and removed the duplicate `Management -> Service Reports` entry.
+  - Preserved compatibility redirects in [App.tsx](file:///C:/helpdesk-pro-pern/src/client/App.tsx) (`VIEW_COMPAT_REDIRECTS`) and role-based access (`Engineer` -> `My Jobs` & `Service Reports`; `Director` -> read-only monitoring including `Service Reports` GET routes in [fieldServiceReportRoutes.ts](file:///C:/helpdesk-pro-pern/src/server/routes/fieldServiceReportRoutes.ts)).

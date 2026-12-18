@@ -340,7 +340,7 @@ test('Reference Integration: Phone/GPS, Contacts, Sites, Assets, AMC lifecycle/r
       await page.click('button[type="submit"]');
       await page.waitForSelector('#app-sidebar');
       await page.screenshot({ path: resolve(afterDir, '03-desktop-1440x900.png'), fullPage: false });
-      await page.click('button:has-text("FSM Dashboard")');
+      await page.click('[data-nav="native-dashboard"]');
       await page.waitForTimeout(200);
       await page.screenshot({ path: resolve(afterDir, '02-fsm-dashboard.png'), fullPage: false });
       await ctx.close();

@@ -339,7 +339,7 @@ test(
           for (const [login, password, landing] of [
             ['manager@example.com','Unique#2026','native-dashboard'],
             ['coord.invite@example.com','Coord#Pass123','planner'],
-            ['director.ro@example.com','Reset#Dir123','reports'],
+            ['director.ro@example.com','Reset#Dir123','native-reports'],
             ['engineer@example.com','Unique#2026','my-jobs'],
             ['support.agent@example.com','Unique#2026','native-tickets'],
           ] as const) {
