@@ -308,6 +308,7 @@ export function AppShell(props: {
     return defaults;
   });
   const [searchOpen, setSearchOpen] = useState(false);
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [seconds, setSeconds] = useState(0);
 
@@ -345,6 +346,7 @@ export function AppShell(props: {
       if (e.key === 'Escape') {
         setDrawerOpen(false);
         setNotifOpen(false);
+        setQuickCreateOpen(false);
       }
       if (!fieldOnly && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -409,28 +411,28 @@ export function AppShell(props: {
         aria-label="Primary navigation"
         data-collapsed={isCompactDesktop ? 'true' : 'false'}
         className={[
-          'fixed inset-y-0 left-0 z-40 flex flex-shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--bg-primary)] transition-[transform,width] duration-200 ease-out motion-reduce:transition-none md:static md:translate-x-0',
-          isCompactDesktop ? 'w-[68px]' : 'w-[260px]',
+          'fixed inset-y-0 left-0 z-40 flex flex-shrink-0 flex-col overflow-hidden border-r border-[#14362c] bg-[#0b241d] text-[#d9e8e2] transition-[transform,width] duration-200 ease-out motion-reduce:transition-none md:static md:translate-x-0',
+          isCompactDesktop ? 'w-[64px]' : 'w-[250px]',
           drawerOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none md:pointer-events-auto',
         ].join(' ')}
       >
         <div
           className={[
-            'flex-shrink-0 border-b border-[var(--border)] py-3',
+            'flex-shrink-0 border-b border-[#14362c] py-3',
             isCompactDesktop ? 'flex items-center justify-center px-2' : 'flex items-center justify-between gap-2 px-3.5',
           ].join(' ')}
         >
           <div className={`flex items-center gap-2.5 min-w-0 ${isCompactDesktop ? 'justify-center' : ''}`}>
             <div
-              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-white font-semibold text-sm"
+              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[#0f6e56] text-white font-bold text-sm"
               title="HelpDesk Pro"
             >
               HP
             </div>
             {!isCompactDesktop && (
               <div className="min-w-0">
-                <div className="text-sm font-semibold leading-tight truncate">HelpDesk Pro</div>
-                <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                <div className="text-sm font-bold leading-tight text-white truncate">HelpDesk Pro</div>
+                <div className="text-[11px] text-[#8eb0a4] truncate">
                   {activeBranchLabel}
                 </div>
               </div>
@@ -441,14 +443,14 @@ export function AppShell(props: {
               type="button"
               aria-label="Close navigation"
               onClick={() => setDrawerOpen(false)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#b7ccc4] hover:bg-[#13352b] hover:text-white"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2.5 space-y-2 hd-sidebar-scroll">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-3 space-y-3 hd-sidebar-scroll">
           {NAV_GROUPS.map(grp => {
             const visibleItems = grp.items.filter(item => allowedView(item.id, activeBranch?.roleCode, can));
             if (visibleItems.length === 0) return null;
@@ -463,12 +465,12 @@ export function AppShell(props: {
                     aria-expanded={isGroupOpen}
                     aria-controls={panelId}
                     onClick={() => toggleGroup(grp.group)}
-                    className="flex w-full items-center justify-between rounded-lg bg-[var(--bg-secondary)]/70 px-2.5 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
+                    className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-[10.5px] font-bold uppercase tracking-wider text-[#7ea094] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1d9e75]"
                   >
                     <span className="truncate">{grp.group}</span>
                     <ChevronDown
                       className={[
-                        'h-3.5 w-3.5 flex-shrink-0 text-[var(--text-secondary)] transition-transform duration-200',
+                        'h-3.5 w-3.5 flex-shrink-0 text-[#7ea094] transition-transform duration-200',
                         isGroupOpen ? 'rotate-0' : '-rotate-90',
                       ].join(' ')}
                       aria-hidden="true"
@@ -491,11 +493,11 @@ export function AppShell(props: {
                           aria-current={active ? 'page' : undefined}
                           onClick={() => selectAndClose(item.id)}
                           className={[
-                            'flex w-full items-center rounded-lg py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
+                            'flex w-full items-center rounded-md py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1d9e75]',
                             isCompactDesktop ? 'justify-center px-2' : 'justify-between gap-2 px-2.5',
                             active
-                              ? 'bg-[var(--bg-info)] text-[var(--accent)] font-medium'
-                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]',
+                              ? 'bg-[#0f6e56] text-white font-semibold shadow-sm'
+                              : 'text-[#b7ccc4] hover:bg-[#13352b] hover:text-white',
                           ].join(' ')}
                         >
                           <span className={`flex items-center min-w-0 ${isCompactDesktop ? 'justify-center' : 'gap-2.5'}`}>
@@ -503,7 +505,11 @@ export function AppShell(props: {
                             {!isCompactDesktop && <span className="nav-label truncate">{item.label}</span>}
                           </span>
                           {!isCompactDesktop && typeof badge === 'number' && badge > 0 && (
-                            <span className="ml-2 flex-shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-dark)]">
+                            <span
+                              className={`ml-2 flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                active ? 'bg-white/20 text-white' : 'bg-[#13352b] text-[#9fe1cb]'
+                              }`}
+                            >
                               {badge}
                             </span>
                           )}
@@ -517,16 +523,16 @@ export function AppShell(props: {
           })}
         </nav>
 
-        <div className="flex-shrink-0 border-t border-[var(--border)] bg-[var(--bg-primary)] px-3 py-3 text-[11px] space-y-2">
+        <div className="flex-shrink-0 border-t border-[#14362c] bg-[#091e18] px-3 py-3 text-[11px] space-y-2">
           {!isCompactDesktop && (
-            <div className="space-y-1">
+            <div className="space-y-1 text-[#8eb0a4]">
               <div className="flex justify-between">
-                <span className="text-[var(--text-secondary)]">Open tickets</span>
-                <span className="font-semibold mono">{props.badges.openTickets ?? 0}</span>
+                <span>Open tickets</span>
+                <span className="font-semibold mono text-white">{props.badges.openTickets ?? 0}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[var(--text-secondary)]">Today&apos;s calls</span>
-                <span className="font-semibold mono">{props.badges.todayCalls ?? 0}</span>
+                <span>Today&apos;s calls</span>
+                <span className="font-semibold mono text-white">{props.badges.todayCalls ?? 0}</span>
               </div>
             </div>
           )}
@@ -536,16 +542,16 @@ export function AppShell(props: {
               title={user?.fullName || user?.login || 'Account menu'}
               className={`flex cursor-pointer list-none items-center gap-2 ${isCompactDesktop ? 'justify-center' : ''}`}
             >
-              <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-semibold text-white" aria-hidden="true">
+              <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#0f6e56] text-xs font-semibold text-white" aria-hidden="true">
                 {(user?.fullName ?? user?.login ?? 'U').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}
               </div>
               {!isCompactDesktop && (
                 <>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-[var(--text-primary)]">{user?.fullName || user?.login}</div>
-                    <div className="truncate text-[10px] text-[var(--text-secondary)]">{formatRoleLabel(activeBranch?.roleCode ?? activeBranch?.role)}</div>
+                    <div className="truncate font-medium text-white">{user?.fullName || user?.login}</div>
+                    <div className="truncate text-[10px] text-[#8eb0a4]">{formatRoleLabel(activeBranch?.roleCode ?? activeBranch?.role)}</div>
                   </div>
-                  <ChevronUp className="h-3.5 w-3.5 flex-shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <ChevronUp className="h-3.5 w-3.5 flex-shrink-0 text-[#8eb0a4]" aria-hidden="true" />
                 </>
               )}
             </summary>
@@ -587,7 +593,7 @@ export function AppShell(props: {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-primary)] px-3 py-2.5 md:px-5">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-[140px] flex-1 items-center gap-2">
             <button
               type="button"
               aria-label="Open navigation"
@@ -608,7 +614,13 @@ export function AppShell(props: {
               {collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}
               <span className="hidden lg:inline">{collapsed ? 'Expand' : 'Collapse'}</span>
             </button>
-            <h1 className="text-[15px] font-semibold truncate">{VIEW_TITLES[props.activeView]}</h1>
+            <div className="min-w-0">
+              <div className="hidden sm:flex items-center gap-1 text-[11px] text-[var(--text-secondary)] leading-none mb-0.5">
+                <span>{NAV_GROUPS.find(g => g.items.some(i => i.id === props.activeView))?.group ?? 'Workspace'}</span>
+                <span aria-hidden="true">/</span>
+              </div>
+              <h1 className="text-[15px] font-semibold truncate">{VIEW_TITLES[props.activeView]}</h1>
+            </div>
             {props.activeTicketBadge && (
               <span className="mono hidden sm:inline-block flex-shrink-0 rounded bg-[var(--bg-secondary)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
                 {props.activeTicketBadge}
@@ -635,6 +647,47 @@ export function AppShell(props: {
               </label>
             )}
             {!fieldOnly && <>
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="quick-create-btn"
+                className="hd-btn hd-btn-primary px-2.5 py-1.5 text-xs"
+                onClick={() => setQuickCreateOpen(o => !o)}
+                aria-expanded={quickCreateOpen}
+                aria-label="Quick Create"
+              >
+                <span>+ New</span>
+              </button>
+              {quickCreateOpen && (
+                <div className="hd-card absolute right-0 top-10 z-40 w-48 p-1.5 shadow-[var(--shadow-md)] space-y-0.5 text-xs">
+                  {(
+                    [
+                      ['new-call', 'Create Call', 'tickets:write'],
+                      ['customers', 'Customers', 'masters:read'],
+                      ['contacts', 'Contacts', 'masters:read'],
+                      ['sites', 'Sites', 'masters:read'],
+                      ['assets', 'Assets', 'masters:read'],
+                      ['amc-contracts', 'AMC Contracts', 'masters:read'],
+                      ['engineers', 'Engineers & Skills', 'masters:read'],
+                    ] as Array<[NavViewId, string, string]>
+                  )
+                    .filter(([id, , perm]) => allowedView(id, activeBranch?.roleCode, can) && can(perm))
+                    .map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className="flex w-full items-center rounded px-2.5 py-1.5 text-left hover:bg-[var(--bg-secondary)]"
+                        onClick={() => {
+                          setQuickCreateOpen(false);
+                          props.onSelectView(id);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               data-testid="global-search-btn"

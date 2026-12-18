@@ -280,11 +280,30 @@ test(
         await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
         await page.waitForSelector('#app-sidebar');
 
+        const renderedNavIds = await page.locator('#app-sidebar [data-nav]').evaluateAll(els =>
+          els.map(el => el.getAttribute('data-nav') || ''),
+        );
+        assert.equal(new Set(renderedNavIds).size, renderedNavIds.length, 'Duplicate sidebar nav items found');
+        assert.equal(renderedNavIds.length, ALL_NAV_IDS.length, `Expected ${ALL_NAV_IDS.length} sidebar items (9+5+4+5+6), got ${renderedNavIds.length}`);
+
+        const visTargetDir = resolve('reports/visual-comparison/target');
+        mkdirSync(visTargetDir, { recursive: true });
+        const visCaptures: Record<string, string> = {
+          'native-dashboard': '01-home-1440.png',
+          'native-tickets': '02-tickets-1440.png',
+          planner: '03-planner-1440.png',
+          customers: '04-customers-1440.png',
+        };
+
         for (const navId of ALL_NAV_IDS) {
           await page.click(`[data-nav="${navId}"]`);
           await page.waitForTimeout(180);
           const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
           assert.equal(overflow, false, `Horizontal overflow detected on desktop 1440x900 for module "${navId}"`);
+          if (visCaptures[navId]) {
+            await page.waitForTimeout(500);
+            await page.screenshot({ path: join(visTargetDir, visCaptures[navId]!) });
+          }
         }
 
         // Capture final desktop screenshot on dashboard
@@ -292,7 +311,11 @@ test(
         await page.waitForSelector('text=Operations Summary');
         await page.screenshot({ path: join(shotDir, 'desktop-1440-dashboard.png') });
 
-        // Test 320x568 & 768x1024 viewports on dashboard and live-map
+        // Test 390x844, 320x568 & 768x1024 viewports
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: join(visTargetDir, '14-home-390.png') });
+
         await page.setViewportSize({ width: 320, height: 568 });
         await page.waitForTimeout(200);
         const overflow320 = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -300,6 +323,8 @@ test(
         await page.screenshot({ path: join(shotDir, 'mobile-320-dashboard.png') });
 
         await page.setViewportSize({ width: 768, height: 1024 });
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: join(visTargetDir, '13-home-768.png') });
         await page.click('[data-nav="live-map"]');
         await page.waitForSelector('.leaflet-container');
         await page.waitForTimeout(250);
