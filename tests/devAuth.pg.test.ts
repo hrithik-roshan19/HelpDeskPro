@@ -38,6 +38,12 @@ test('Dev Auth & Vite Proxy: admin@helpdesk.local login, session persistence, lo
 
   try {
     await prisma.$executeRawUnsafe('TRUNCATE TABLE "Tenant", "User", "Role", "Permission", "ErpnextSyncLog" RESTART IDENTITY CASCADE');
+    // Exercise the development seed policy on the isolated database before fixtures.
+    const configOnly = await seedStageBPrototypeDefaults(prisma, { includeDemoData: false });
+    assert.equal(configOnly.userIds.size, 0);
+    assert.equal(await prisma.user.count(), 0);
+    assert.equal(await prisma.customer.count(), 0);
+    assert.equal(await prisma.engineer.count(), 0);
     const seeded = await seedStageBPrototypeDefaults(prisma);
     const roleIds = await seedRbacRoles(prisma);
 

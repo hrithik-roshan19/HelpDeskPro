@@ -1,0 +1,490 @@
+Application,Source,Line,Method,Declared path,Visible route middleware
+Upstream,app.ts,72,GET,/api/health,
+Upstream,app.ts,88,GET,/{*page},"(_req, res) => res.sendFile(path.join(webDir, 'index.html')));"
+Upstream,routes.ts,186,GET,/public/site-location/:token,publicLimit
+Upstream,routes.ts,189,POST,/public/site-location/:token,"rateLimit(10, 60 * 60_000)"
+Upstream,routes.ts,193,GET,/public/feedback/:token,publicLimit
+Upstream,routes.ts,197,POST,/public/feedback/:token,"rateLimit(10, 60 * 60_000)"
+Upstream,routes.ts,202,GET,/public/branding,publicLimit
+Upstream,routes.ts,206,GET,/public/branding/logo/:kind,
+Upstream,routes.ts,215,GET,/public/map-config,"(_req, res) => {"
+Upstream,routes.ts,219,GET,/public/track/:token,publicLimit
+Upstream,routes.ts,225,POST,/integrations/locations,"rateLimit(600, 60 * 60_000)"
+Upstream,routes.ts,232,POST,/integrations/lystloc/events,"rateLimit(600, 60 * 60_000)"
+Upstream,routes.ts,239,POST,/auth/login,
+Upstream,routes.ts,255,POST,/auth/logout,"(req, res) => {"
+Upstream,routes.ts,262,GET,/auth/me,
+Upstream,routes.ts,267,POST,/auth/password,
+Upstream,routes.ts,345,GET,/records/assignable-users,
+Upstream,routes.ts,348,GET,/records/:recordKey/:recordId/sidebar,
+Upstream,routes.ts,352,POST,/records/:recordKey/:recordId/assign,
+Upstream,routes.ts,355,DELETE,/records/:recordKey/:recordId/assign/:userId,
+Upstream,routes.ts,359,POST,/records/:recordKey/:recordId/comments,
+Upstream,routes.ts,362,PUT,/records/:recordKey/:recordId/comments/:commentId,
+Upstream,routes.ts,365,DELETE,/records/:recordKey/:recordId/comments/:commentId,
+Upstream,routes.ts,372,GET,/dashboard,
+Upstream,routes.ts,376,GET,/dashboard-command,
+Upstream,routes.ts,381,GET,/dashboard/:key,
+Upstream,routes.ts,397,GET,/users,
+Upstream,routes.ts,400,POST,/users,
+Upstream,routes.ts,405,PUT,/users/:userId,
+Upstream,routes.ts,419,GET,/roles,
+Upstream,routes.ts,422,POST,/roles,
+Upstream,routes.ts,427,PUT,/roles/:roleId,
+Upstream,routes.ts,433,DELETE,/roles/:roleId,
+Upstream,routes.ts,439,GET,/role-profiles,
+Upstream,routes.ts,442,POST,/role-profiles,
+Upstream,routes.ts,447,PUT,/role-profiles/:profileId,
+Upstream,routes.ts,454,DELETE,/role-profiles/:profileId,
+Upstream,routes.ts,459,GET,/permissions/doctypes,
+Upstream,routes.ts,462,GET,/permissions/meta,
+Upstream,routes.ts,465,GET,/permissions/audit,
+Upstream,routes.ts,469,GET,/permissions/restore-preview,
+Upstream,routes.ts,472,POST,/permissions/restore,
+Upstream,routes.ts,475,GET,/permissions/snapshots,
+Upstream,routes.ts,478,POST,/permissions/snapshots,
+Upstream,routes.ts,481,GET,/permissions/snapshots/:snapshotId/preview,
+Upstream,routes.ts,484,POST,/permissions/snapshots/:snapshotId/rollback,
+Upstream,routes.ts,487,PUT,/permissions/levels,
+Upstream,routes.ts,490,PUT,/permissions/fields,
+Upstream,routes.ts,493,GET,/permissions,
+Upstream,routes.ts,498,PUT,/permissions,
+Upstream,routes.ts,501,POST,/permissions/rules,
+Upstream,routes.ts,504,PUT,/permissions/rules/:ruleId,
+Upstream,routes.ts,507,DELETE,/permissions/rules/:ruleId,
+Upstream,routes.ts,512,POST,/users/:userId/password,
+Upstream,routes.ts,518,GET,/customers,
+Upstream,routes.ts,524,GET,/customers/:customerId,
+Upstream,routes.ts,528,POST,/sync/erpnext,
+Upstream,routes.ts,538,GET,/sync/summary,
+Upstream,routes.ts,541,GET,/sync/logs,
+Upstream,routes.ts,550,POST,/sync/run,
+Upstream,routes.ts,553,POST,/sync/logs/:logId/retry,
+Upstream,routes.ts,557,GET,/sync/erpnext/latest,
+Upstream,routes.ts,562,POST,/customers/:customerId/contacts,
+Upstream,routes.ts,567,PUT,/customers/:customerId/contacts/:contactId,
+Upstream,routes.ts,578,DELETE,/customers/:customerId/contacts/:contactId,
+Upstream,routes.ts,583,POST,/customers/:customerId/contacts/:contactId/primary,
+Upstream,routes.ts,592,GET,/settings/company,
+Upstream,routes.ts,596,PUT,/settings/company,
+Upstream,routes.ts,600,PUT,/settings/company/logo/:kind,
+Upstream,routes.ts,604,GET,/search,
+Upstream,routes.ts,609,GET,/meta,
+Upstream,routes.ts,631,GET,/options,
+Upstream,routes.ts,634,POST,/options/:listKey,
+Upstream,routes.ts,637,PUT,/options/:listKey/order,
+Upstream,routes.ts,640,PUT,/options/values/:optionId,
+Upstream,routes.ts,643,DELETE,/options/values/:optionId,
+Upstream,routes.ts,651,GET,/assets,
+Upstream,routes.ts,657,GET,/customers/:customerId/sites/:siteId/assets,
+Upstream,routes.ts,661,GET,/customers/:customerId/assets/:assetId,
+Upstream,routes.ts,665,POST,/customers/:customerId/assets,
+Upstream,routes.ts,669,PUT,/customers/:customerId/assets/:assetId,
+Upstream,routes.ts,673,DELETE,/customers/:customerId/assets/:assetId,
+Upstream,routes.ts,688,GET,/customers/:customerId/amc-options,
+Upstream,routes.ts,718,GET,/zones,
+Upstream,routes.ts,722,POST,/zones,
+Upstream,routes.ts,725,PUT,/zones/:zoneId,
+Upstream,routes.ts,728,DELETE,/zones/:zoneId,
+Upstream,routes.ts,734,GET,/sites,
+Upstream,routes.ts,740,GET,/customers/:customerId/sites/:siteId,
+Upstream,routes.ts,744,POST,/customers/:customerId/sites,
+Upstream,routes.ts,748,PUT,/customers/:customerId/sites/:siteId,
+Upstream,routes.ts,752,DELETE,/customers/:customerId/sites/:siteId,
+Upstream,routes.ts,758,GET,/engineers,
+Upstream,routes.ts,764,GET,/engineers/:engineerId,
+Upstream,routes.ts,768,POST,/engineers,
+Upstream,routes.ts,772,PUT,/engineers/:engineerId,
+Upstream,routes.ts,776,DELETE,/engineers/:engineerId,
+Upstream,routes.ts,781,GET,/user-options,
+Upstream,routes.ts,785,GET,/skills,
+Upstream,routes.ts,789,POST,/skills,
+Upstream,routes.ts,793,PUT,/skills/:skillId,
+Upstream,routes.ts,798,GET,/ticket-categories,
+Upstream,routes.ts,802,GET,/ticket-categories/:categoryId,
+Upstream,routes.ts,806,POST,/ticket-categories,
+Upstream,routes.ts,810,PUT,/ticket-categories/:categoryId,
+Upstream,routes.ts,815,GET,/sla-policies,
+Upstream,routes.ts,819,GET,/sla-policies/:policyId,
+Upstream,routes.ts,823,POST,/sla-policies,
+Upstream,routes.ts,827,PUT,/sla-policies/:policyId,
+Upstream,routes.ts,832,GET,/sla/due,
+Upstream,routes.ts,844,GET,/business-hours,
+Upstream,routes.ts,848,PUT,/business-hours,
+Upstream,routes.ts,852,GET,/holidays,
+Upstream,routes.ts,858,POST,/holidays,
+Upstream,routes.ts,862,DELETE,/holidays/:holidayId,
+Upstream,routes.ts,867,POST,/holidays/sync-erpnext,
+Upstream,routes.ts,901,GET,/tickets,
+Upstream,routes.ts,909,GET,/tickets/export.xlsx,
+Upstream,routes.ts,923,POST,/tickets/bulk-assign,
+Upstream,routes.ts,928,GET,/tickets/find-customer,
+Upstream,routes.ts,933,POST,/tickets/coverage,
+Upstream,routes.ts,941,GET,/tickets/:ticketId,
+Upstream,routes.ts,945,POST,/tickets,
+Upstream,routes.ts,949,PUT,/tickets/:ticketId,
+Upstream,routes.ts,953,POST,/tickets/:ticketId/status,
+Upstream,routes.ts,957,POST,/tickets/:ticketId/feedback,
+Upstream,routes.ts,962,GET,/customers/:customerId/communications,
+Upstream,routes.ts,965,GET,/customers/:customerId/email,
+Upstream,routes.ts,969,POST,/customers/:customerId/email,
+Upstream,routes.ts,972,POST,/customers/:customerId/contact-log,
+Upstream,routes.ts,976,GET,/email-templates,
+Upstream,routes.ts,979,POST,/email-templates,
+Upstream,routes.ts,982,PUT,/email-templates/:templateId,
+Upstream,routes.ts,985,DELETE,/email-templates/:templateId,
+Upstream,routes.ts,988,GET,/my/signature,
+Upstream,routes.ts,992,PUT,/my/signature,
+Upstream,routes.ts,997,GET,/tickets/:ticketId/whatsapp,
+Upstream,routes.ts,1001,POST,/tickets/:ticketId/whatsapp,
+Upstream,routes.ts,1005,POST,/tickets/:ticketId/activities,
+Upstream,routes.ts,1010,GET,/attachments,
+Upstream,routes.ts,1015,POST,/attachments,"express.raw({ type: () => true, limit: config.maxUploadBytes })"
+Upstream,routes.ts,1031,GET,/attachments/:attachmentId/file,
+Upstream,routes.ts,1046,DELETE,/attachments/:attachmentId,
+Upstream,routes.ts,1077,GET,/calls,
+Upstream,routes.ts,1082,GET,/calls/reschedules,
+Upstream,routes.ts,1094,GET,/calls/board,
+Upstream,routes.ts,1098,GET,/calls/:callId,
+Upstream,routes.ts,1105,GET,/calls/:callId/service-report,
+Upstream,routes.ts,1109,POST,/calls/:callId/service-report,
+Upstream,routes.ts,1112,GET,/service-reports,
+Upstream,routes.ts,1116,GET,/service-reports/:reportId,
+Upstream,routes.ts,1120,PUT,/service-reports/:reportId,
+Upstream,routes.ts,1123,POST,/service-reports/:reportId/photos,"express.raw({ type: () => true, limit: 7 * 1024 * 1024 })"
+Upstream,routes.ts,1133,GET,/service-reports/:reportId/photos/:photoId,
+Upstream,routes.ts,1140,DELETE,/service-reports/:reportId/photos/:photoId,
+Upstream,routes.ts,1143,PUT,/service-reports/:reportId/signatures/:signer,
+Upstream,routes.ts,1146,GET,/service-reports/:reportId/signatures/:signer,
+Upstream,routes.ts,1152,POST,/service-reports/:reportId/submit,
+Upstream,routes.ts,1155,POST,/service-reports/:reportId/approve,
+Upstream,routes.ts,1166,POST,/service-reports/:reportId/reject,
+Upstream,routes.ts,1174,POST,/service-reports/:reportId/pdf,
+Upstream,routes.ts,1181,GET,/service-reports/:reportId/pdf,
+Upstream,routes.ts,1206,GET,/serials,
+Upstream,routes.ts,1211,GET,/serials/lookup,
+Upstream,routes.ts,1217,GET,/serials/check,
+Upstream,routes.ts,1227,POST,/serials/customers/:customerId/sync,
+Upstream,routes.ts,1252,GET,/serials/export.csv,
+Upstream,routes.ts,1261,GET,/serials/export.xlsx,
+Upstream,routes.ts,1283,GET,/performance,
+Upstream,routes.ts,1287,GET,/performance/visits,
+Upstream,routes.ts,1291,GET,/performance/export.csv,
+Upstream,routes.ts,1299,GET,/performance/engineers/:engineerId,
+Upstream,routes.ts,1309,GET,/performance/settings,
+Upstream,routes.ts,1322,PUT,/performance/settings,
+Upstream,routes.ts,1326,POST,/performance/sync-erpnext,
+Upstream,routes.ts,1334,POST,/performance/sync-lystloc,
+Upstream,routes.ts,1345,GET,/lystloc/attendance,
+Upstream,routes.ts,1349,POST,/lystloc/attendance/refresh,lyLimit
+Upstream,routes.ts,1352,POST,/lystloc/live/refresh,lyLimit
+Upstream,routes.ts,1355,GET,/lystloc/staff,
+Upstream,routes.ts,1358,PUT,/lystloc/staff/:empId,
+Upstream,routes.ts,1361,GET,/lystloc/customers,
+Upstream,routes.ts,1369,POST,/lystloc/customers/refresh,lyLimit
+Upstream,routes.ts,1373,GET,/lystloc/customers/:id/contacts,
+Upstream,routes.ts,1376,PUT,/lystloc/customers/:id/site,
+Upstream,routes.ts,1381,POST,/performance/rematch,
+Upstream,routes.ts,1387,GET,/performance/review,
+Upstream,routes.ts,1391,PUT,/performance/verifications/:callId/:engineerId,
+Upstream,routes.ts,1394,PUT,/performance/events/:eventId/link,
+Upstream,routes.ts,1399,GET,/tickets/:ticketId/assign,
+Upstream,routes.ts,1403,POST,/tickets/:ticketId/assign,
+Upstream,routes.ts,1406,GET,/calls/:callId/suggest,
+Upstream,routes.ts,1409,POST,/calls,
+Upstream,routes.ts,1412,PUT,/calls/:callId,
+Upstream,routes.ts,1415,PUT,/calls/:callId/schedule,
+Upstream,routes.ts,1418,POST,/calls/:callId/status,
+Upstream,routes.ts,1426,POST,/calls/:callId/leave,
+Upstream,routes.ts,1433,POST,/calls/:callId/trip,
+Upstream,routes.ts,1436,GET,/calls/:callId/job-map,
+Upstream,routes.ts,1439,GET,/calls/:callId/track-link,
+Upstream,routes.ts,1444,POST,/calls/:callId/track-link/reset,
+Upstream,routes.ts,1450,POST,/my/locations,"rateLimit(240, 60 * 60_000, (req) => `u${req.user!.id}`)"
+Upstream,routes.ts,1453,GET,/maps/route,
+Upstream,routes.ts,1457,POST,/maps/parse,
+Upstream,routes.ts,1464,POST,/customers/:customerId/sites/:siteId/location-request,
+Upstream,routes.ts,1467,POST,/sites/:siteId/location/device,
+Upstream,routes.ts,1472,GET,/live/engineers,
+Upstream,routes.ts,1476,GET,/live/engineers/:engineerId/trail,
+Upstream,routes.ts,1481,GET,/travel/settings,
+Upstream,routes.ts,1484,PUT,/travel/settings,
+Upstream,routes.ts,1488,GET,/travel/claims,
+Upstream,routes.ts,1498,PUT,/travel/claims/:claimId,
+Upstream,routes.ts,1501,POST,/travel/claims/:claimId/recalculate,
+Upstream,routes.ts,1504,POST,/travel/claims/decide,
+Upstream,routes.ts,1507,PUT,/calls/:callId/charges,
+Upstream,routes.ts,1510,POST,/calls/:callId/approval,
+Upstream,routes.ts,1513,PUT,/calls/:callId/billing,
+Upstream,routes.ts,1516,POST,/calls/:callId/activities,
+Upstream,routes.ts,1521,GET,/rate-card,
+Upstream,routes.ts,1524,POST,/rate-card,
+Upstream,routes.ts,1527,PUT,/rate-card/tax,
+Upstream,routes.ts,1530,PUT,/rate-card/:rateId,
+Upstream,routes.ts,1535,GET,/notifications,
+Upstream,routes.ts,1538,POST,/notifications/read,
+Upstream,routes.ts,1541,GET,/push/devices,
+Upstream,routes.ts,1544,POST,/push/subscribe,
+Upstream,routes.ts,1548,POST,/push/unsubscribe,
+Upstream,routes.ts,1551,POST,/push/test,
+Target,app.ts,100,GET,/favicon.ico,"(_req, res) => {"
+Target,routes\amcChargesAttachments.ts,109,GET,/amc.json,"authenticate, requireBranchAccess('amc:read')"
+Target,routes\amcChargesAttachments.ts,261,POST,/amc.json,"authenticate, requireBranchAccess('amc:write')"
+Target,routes\amcChargesAttachments.ts,350,GET,/charges.json,"authenticate, requireBranchAccess('charges:read')"
+Target,routes\amcChargesAttachments.ts,415,POST,/charges.json,"authenticate, requireBranchAccess('charges:write')"
+Target,routes\amcChargesAttachments.ts,470,POST,/upload,"authenticate, requireBranchAccess('attachments:write')"
+Target,routes\amcChargesAttachments.ts,546,GET,/attachment,"authenticate, requireBranchAccess('attachments:read')"
+Target,routes\amcChargesAttachments.ts,575,POST,/attachment-delete,"authenticate, requireBranchAccess('attachments:write')"
+Target,routes\amcChargesAttachments.ts,603,GET,/fsm-data.json,"authenticate, requireBranchAccess('master:read')"
+Target,routes\amcChargesAttachments.ts,619,GET,/sync-status-state.json,"authenticate, requireBranchAccess('sync:read')"
+Target,routes\amcChargesAttachments.ts,637,POST,/sync-status.json,"authenticate, requireBranchAccess('sync:trigger')"
+Target,routes\amcChargesAttachments.ts,653,POST,/import-fsm.json,"authenticate, requireBranchAccess('tickets:import')"
+Target,routes\amcChargesAttachments.ts,703,GET,/,serveSpaShell);
+Target,routes\amcChargesAttachments.ts,704,GET,/index.php,serveSpaShell);
+Target,routes\amcChargesAttachments.ts,705,GET,/feedback,serveSpaShell);
+Target,routes\authRoutes.ts,71,POST,/api/auth/login,validateBody(loginSchema)
+Target,routes\authRoutes.ts,159,GET,/api/auth/me,"authenticate, (req, res) => {"
+Target,routes\authRoutes.ts,175,POST,/api/auth/change-password,authenticate
+Target,routes\authRoutes.ts,250,POST,/api/auth/forgot-password,
+Target,routes\authRoutes.ts,275,GET,/api/auth/token-info,
+Target,routes\authRoutes.ts,299,POST,/api/auth/activate,
+Target,routes\authRoutes.ts,350,POST,/api/auth/reset-password,
+Target,routes\authRoutes.ts,398,GET,/api/settings,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\configMasters.ts,101,GET,/api/service-zones,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\configMasters.ts,134,POST,/api/service-zones,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,155,PUT,/api/service-zones/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,194,DELETE,/api/service-zones/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,228,GET,/api/ticket-categories,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\configMasters.ts,277,POST,/api/ticket-categories,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,325,PUT,/api/ticket-categories/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,374,GET,/api/sla-policies,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\configMasters.ts,405,POST,/api/sla-policies,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,436,PUT,/api/sla-policies/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,464,GET,/api/business-hours,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\configMasters.ts,477,PUT,/api/business-hours,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,513,GET,/api/diagnostic-questions,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\configMasters.ts,537,POST,/api/diagnostic-questions,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,568,DELETE,/api/diagnostic-questions/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,586,GET,/api/options,authenticate
+Target,routes\configMasters.ts,595,GET,/api/admin/options,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,604,POST,/api/admin/options/:listKey,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,623,PUT,/api/admin/options/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,646,POST,/api/admin/options/:listKey/reorder,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\configMasters.ts,656,DELETE,/api/admin/options/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\createCallRoutes.ts,121,GET,/api/create-call/find-customer,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\createCallRoutes.ts,155,GET,/api/create-call/catalog,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\createCallRoutes.ts,351,GET,/api/price-books,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\createCallRoutes.ts,364,POST,/api/price-books,"authenticate, requireBranchAccess('rates:write')"
+Target,routes\createCallRoutes.ts,405,PUT,/api/price-books/:id,"authenticate, requireBranchAccess('rates:write')"
+Target,routes\createCallRoutes.ts,445,GET,/api/create-call/customer-context/:customerId,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\createCallRoutes.ts,519,POST,/api/create-call/preview-totals,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\createCallRoutes.ts,534,GET,/api/create-call/draft/:localId,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\createCallRoutes.ts,555,POST,/api/create-call,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\feedback.ts,47,GET,/feedback-data.json,validateQuery(feedbackDataQuery)
+Target,routes\feedback.ts,81,POST,/feedback-submit,validateBody(feedbackSubmitSchema)
+Target,routes\feedback.ts,118,GET,/feedback.json,"authenticate, requireBranchAccess('feedback:read')"
+Target,routes\feedback.ts,362,GET,/fsm-feedback.json,"authenticate, requireBranchAccess('feedback:read')"
+Target,routes\feedback.ts,429,POST,/fsm-feedback.json,"authenticate, requireBranchAccess('feedback:sync')"
+Target,routes\fieldServiceReportRoutes.ts,66,POST,/api/calls/:id/job-action,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,93,POST,/api/service-reports/from-call/:callId,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,119,GET,/api/service-reports,"authenticate, requireBranchAccess('tickets:read'), fieldReadAccess"
+Target,routes\fieldServiceReportRoutes.ts,169,GET,/api/service-reports/eligible-calls,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,189,GET,/api/service-reports/:id,"authenticate, requireBranchAccess('tickets:read'), fieldReadAccess"
+Target,routes\fieldServiceReportRoutes.ts,218,PUT,/api/service-reports/:id,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,282,POST,/api/service-reports/:id/evidence,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,310,GET,/api/service-reports/:id/evidence/:evidenceId,"authenticate, requireBranchAccess('tickets:read'), fieldReadAccess"
+Target,routes\fieldServiceReportRoutes.ts,333,DELETE,/api/service-reports/:id/evidence/:evidenceId,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,359,POST,/api/service-reports/:id/acknowledgement,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,390,POST,/api/service-reports/:id/submit,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,414,POST,/api/service-reports/:id/review,"authenticate, requireBranchAccess('tickets:close')"
+Target,routes\fieldServiceReportRoutes.ts,445,GET,/api/service-reports/:id/pdf,"authenticate, requireBranchAccess('tickets:read'), fieldReadAccess"
+Target,routes\fieldServiceReportRoutes.ts,469,GET,/api/service-history/customer/:customerId,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\fieldServiceReportRoutes.ts,489,GET,/api/service-history/asset/:assetId,"authenticate, requireBranchAccess('tickets:read'), fieldAccess"
+Target,routes\health.ts,8,GET,/healthz,"(_req, res) => {"
+Target,routes\health.ts,16,GET,/readyz,
+Target,routes\legacyInventory.ts,55,GET,/api/migration/routes,"(_req, res) => {"
+Target,routes\mapsTracking.ts,36,GET,/api/public/map-config,"(_req, res) => {"
+Target,routes\mapsTracking.ts,47,GET,/api/maps/live,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\mapsTracking.ts,58,GET,/api/maps/engineers/:id/trail,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\mapsTracking.ts,79,POST,/api/maps/my-locations,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\mapsTracking.ts,94,POST,/api/integrations/lystloc/push,
+Target,routes\mapsTracking.ts,109,POST,/api/maps/sites/:siteId/location-request,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\mapsTracking.ts,130,POST,/api/maps/sites/:siteId/device-location,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\mapsTracking.ts,158,POST,/api/maps/calls/:callId/on-the-way,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\mapsTracking.ts,170,POST,/api/maps/calls/:callId/reached,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\mapsTracking.ts,186,POST,/api/maps/calls/:callId/track-link,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\mapsTracking.ts,200,GET,/api/travel/settings,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\mapsTracking.ts,210,PUT,/api/travel/settings,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\mapsTracking.ts,235,GET,/api/travel/claims,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\mapsTracking.ts,251,GET,/api/travel/claims.csv,"authenticate, requireBranchAccess('reports:read')"
+Target,routes\mapsTracking.ts,269,PUT,/api/travel/claims/:id/adjust,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\mapsTracking.ts,299,POST,/api/travel/claims/decide,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\mapsTracking.ts,323,GET,/api/public/location-request/:token,
+Target,routes\mapsTracking.ts,332,POST,/api/public/location-request/:token,
+Target,routes\mapsTracking.ts,347,GET,/api/public/track/:token,
+Target,routes\masters.ts,84,GET,/api/integrations/lystloc/visits,"authenticate, requireBranchAccess('reports:read')"
+Target,routes\masters.ts,89,PUT,/api/integrations/lystloc/visits/:id,"authenticate, requireBranchAccess('reports:read'), requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,97,POST,/api/integrations/lystloc/action,"authenticate, requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,181,GET,/api/integrations/lystloc/employees,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,195,PUT,/api/integrations/lystloc/mapping/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,227,GET,/api/lystloc/attendance,"authenticate, requireBranchAccess('reports:read')"
+Target,routes\masters.ts,241,POST,/api/lystloc/attendance/refresh,"authenticate, requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,261,POST,/api/lystloc/live/refresh,"authenticate, requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,279,GET,/api/lystloc/staff,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,300,PUT,/api/lystloc/staff/:empId,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,315,POST,/api/lystloc/staff/:empId/create-engineer,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,341,PUT,/api/lystloc/staff/:empId/classify,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,358,POST,/api/lystloc/staff/bulk-link,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,377,GET,/api/lystloc/mapping-history,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,384,GET,/api/lystloc/customers,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,401,POST,/api/lystloc/customers/refresh,"authenticate, requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,412,GET,/api/lystloc/customers/:id/contacts,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,423,PUT,/api/lystloc/customers/:id/site,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,442,GET,/api/integrations/status,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,530,POST,/api/integrations/erpnext/test,"authenticate, requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,539,GET,/api/integrations/erpnext/sync-logs,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,555,POST,/api/integrations/erpnext/sync-logs/:id/retry,"authenticate, requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,581,POST,/api/integrations/erpnext/sync,"authenticate, requireBranchAccess('integrations:sync')"
+Target,routes\masters.ts,621,GET,/api/customers,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,664,GET,/api/customers/:id,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,702,POST,/api/customers,"authenticate, requireBranchAccess('masters:read'), blockErpNextCustomerMutation);"
+Target,routes\masters.ts,703,PUT,/api/customers/:id,"authenticate, requireBranchAccess('masters:read'), blockErpNextCustomerMutation);"
+Target,routes\masters.ts,704,DELETE,/api/customers/:id,"authenticate, requireBranchAccess('masters:read'), blockErpNextCustomerMutation);"
+Target,routes\masters.ts,706,GET,/api/erpnext-items,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,720,GET,/api/contacts,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,769,POST,/api/contacts,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,831,PUT,/api/contacts/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,889,DELETE,/api/contacts/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,942,GET,/api/sites,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,978,POST,/api/sites,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1036,PUT,/api/sites/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1079,DELETE,/api/sites/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1146,GET,/api/assets,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,1187,GET,/api/assets/:id/qr,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,1213,POST,/api/assets,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1299,PUT,/api/assets/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1338,DELETE,/api/assets/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1376,GET,/api/amc-contracts,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,1406,POST,/api/amc-contracts,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1493,PUT,/api/amc-contracts/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1593,DELETE,/api/amc-contracts/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1613,POST,/api/amc-contracts/:id/renew,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1630,POST,/api/amc-contracts/:id/activate,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1647,POST,/api/amc-contracts/:id/link-matching-assets,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1665,GET,/api/skills,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,1678,POST,/api/skills,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1692,GET,/api/engineers,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\masters.ts,1743,POST,/api/engineers,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\masters.ts,1796,PUT,/api/engineers/:id/skills,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\nativeTickets.ts,74,GET,/api/native/dashboard,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\nativeTickets.ts,118,POST,/api/native/tickets/coverage-preview,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\nativeTickets.ts,135,POST,/api/native/sla-preview,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\nativeTickets.ts,154,GET,/api/native/tickets,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\nativeTickets.ts,204,POST,/api/native/tickets,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\nativeTickets.ts,251,GET,/api/native/tickets/:id,"authenticate, requireBranchAccess('tickets:read'), checkTicket"
+Target,routes\nativeTickets.ts,358,POST,/api/native/tickets/:id/transition,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,388,GET,/api/native/tickets/:id/assign,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,399,POST,/api/native/tickets/:id/assign-engineer,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,432,POST,/api/native/tickets/:id/assign,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,473,POST,/api/native/tickets/:id/priority,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,500,POST,/api/native/tickets/:id/coverage-override,"authenticate, requireBranchAccess('tickets:close'), checkTicket"
+Target,routes\nativeTickets.ts,525,PUT,/api/native/tickets/:id/charges,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,549,POST,/api/native/tickets/:id/activities,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,581,DELETE,/api/native/tickets/:id/activities/:activityId,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,586,POST,/api/native/tickets/:id/feedback,"authenticate, requireBranchAccess('tickets:write'), checkTicket"
+Target,routes\nativeTickets.ts,645,GET,/api/native/attachments,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\nativeTickets.ts,660,POST,/api/native/attachments,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\nativeTickets.ts,773,GET,/api/native/attachments/:id/download,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\nativeTickets.ts,792,DELETE,/api/native/attachments/:id,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,32,GET,/api/calls,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,75,GET,/api/calls/reschedules,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,158,GET,/api/calls/board/dispatch,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,185,GET,/api/calls/board/calendar,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,200,GET,/api/calls/board/kanban,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,216,POST,/api/calls,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,244,GET,/api/calls/:id,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,268,POST,/api/calls/:id/assign,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,290,POST,/api/calls/:id/unassign,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,303,POST,/api/calls/:id/transition,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,321,PUT,/api/calls/:id/charges,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,342,POST,/api/calls/:id/approve,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,365,PUT,/api/calls/:id/billing,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,387,POST,/api/calls/:id/leave-for-today,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,405,POST,/api/calls/:id/reschedule,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\phase2Calls.ts,424,GET,/api/rate-card,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\phase2Calls.ts,455,POST,/api/rate-card,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\phase2Calls.ts,512,PUT,/api/rate-card/:id,"authenticate, requireBranchAccess('masters:write')"
+Target,routes\phase2Calls.ts,581,PUT,/api/rate-card/settings/tax-rate,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\phase2Calls.ts,607,GET,/api/my-jobs,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\phase2Calls.ts,673,GET,/api/app-notifications,"authenticate, requireBranchAccess()"
+Target,routes\phase2Calls.ts,695,POST,/api/app-notifications/read,"authenticate, requireBranchAccess()"
+Target,routes\phase2Calls.ts,717,POST,/api/push-subscriptions,"authenticate, requireBranchAccess()"
+Target,routes\plannerAndAgents.ts,91,GET,/planner.json,"authenticate, requireBranchAccess('planner:read')"
+Target,routes\plannerAndAgents.ts,154,POST,/planner.json,"authenticate, requireBranchAccess('planner:write')"
+Target,routes\plannerAndAgents.ts,288,POST,/plan-to-call,"authenticate, requireBranchAccess('planner:write')"
+Target,routes\plannerAndAgents.ts,397,GET,/pending-calls.json,"authenticate, requireBranchAccess('planner:read')"
+Target,routes\plannerAndAgents.ts,408,GET,/engineer-schedule.json,"authenticate, requireBranchAccess('planner:read')"
+Target,routes\plannerAndAgents.ts,498,POST,/assign-engineer,"authenticate, requireBranchAccess('planner:write')"
+Target,routes\plannerAndAgents.ts,618,GET,/agents.json,"authenticate, requireBranchAccess('agents:read')"
+Target,routes\plannerAndAgents.ts,639,POST,/agents.json,"authenticate, requireBranchAccess('agents:write')"
+Target,routes\plannerAndAgents.ts,714,GET,/agent-ignore,"authenticate, requireBranchAccess('agents:read')"
+Target,routes\plannerAndAgents.ts,732,POST,/agent-ignore,"authenticate, requireBranchAccess('agents:write')"
+Target,routes\plannerAndAgents.ts,790,POST,/import-agents.json,"authenticate, requireBranchAccess('agents:sync')"
+Target,routes\stageDAdminAndReports.ts,42,GET,/api/search,"authenticate, requireBranchAccess()"
+Target,routes\stageDAdminAndReports.ts,171,GET,/api/admin/roles,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\stageDAdminAndReports.ts,181,GET,/api/admin/custom-roles,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,191,POST,/api/admin/custom-roles,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,207,PUT,/api/admin/custom-roles/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,224,DELETE,/api/admin/custom-roles/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,236,GET,/api/admin/role-profiles,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,246,POST,/api/admin/role-profiles,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,262,PUT,/api/admin/role-profiles/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,279,DELETE,/api/admin/role-profiles/:id,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,291,GET,/api/admin/doctypes,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,295,GET,/api/admin/doc-permissions,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,311,PUT,/api/admin/doc-permissions,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,333,GET,/api/admin/effective-permissions/:userId,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,353,GET,/api/admin/users,"authenticate, requireBranchAccess('*')"
+Target,routes\stageDAdminAndReports.ts,463,POST,/api/admin/users,"authenticate, requireBranchAccess('*')"
+Target,routes\stageDAdminAndReports.ts,575,PUT,/api/admin/users/:id,"authenticate, requireBranchAccess('*'), manageAccount"
+Target,routes\stageDAdminAndReports.ts,694,POST,/api/admin/users/:id/invite,"authenticate, requireBranchAccess('*'), manageAccount"
+Target,routes\stageDAdminAndReports.ts,729,POST,/api/admin/users/:id/revoke-invite,"authenticate, requireBranchAccess('*'), manageAccount"
+Target,routes\stageDAdminAndReports.ts,751,POST,/api/admin/users/:id/revoke-sessions,"authenticate, requireBranchAccess('*'), manageAccount"
+Target,routes\stageDAdminAndReports.ts,772,POST,/api/admin/users/:id/initiate-reset,"authenticate, requireBranchAccess('*'), manageAccount"
+Target,routes\stageDAdminAndReports.ts,806,POST,/api/admin/users/:id/reset-password,"authenticate, requireBranchAccess('*'), manageAccount"
+Target,routes\stageDAdminAndReports.ts,871,GET,/api/reports/performance,"authenticate, requireBranchAccess('reports:read')"
+Target,routes\stageDAdminAndReports.ts,878,GET,/api/reports/performance/settings,"authenticate, requireBranchAccess('reports:read')"
+Target,routes\stageDAdminAndReports.ts,884,PUT,/api/reports/performance/settings,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\stageDAdminAndReports.ts,904,GET,/api/my-jobs/performance,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\stageDAdminAndReports.ts,928,GET,/api/reports/summary,"authenticate, requireBranchAccess('reports:read')"
+Target,routes\stageDAdminAndReports.ts,991,GET,/api/reports/export.csv,"authenticate, requireBranchAccess('reports:read')"
+Target,routes\stageDAdminAndReports.ts,1016,GET,/api/notifications,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\stageDAdminAndReports.ts,1047,POST,/api/notifications/:id/read,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\stageDAdminAndReports.ts,1070,GET,/api/audit-logs,"authenticate, requireBranchAccess('admin:write')"
+Target,routes\tickets.ts,391,GET,/tickets.json,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\tickets.ts,441,GET,/ticket-detail.json,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\tickets.ts,563,GET,/ticket-status,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\upstreamParityRoutes.ts,106,GET,/api/dashboard/home,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\upstreamParityRoutes.ts,150,GET,/api/records/:key/:id/sidebar,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\upstreamParityRoutes.ts,188,POST,/api/records/:key/:id/assign,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,222,DELETE,/api/records/:key/:id/assign/:userId,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,240,POST,/api/records/:key/:id/comments,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,261,GET,/api/email-templates,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\upstreamParityRoutes.ts,287,POST,/api/email-templates,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,306,PUT,/api/email-templates/:id,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,325,DELETE,/api/email-templates/:id,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,336,GET,/api/customers/:id/communications,"authenticate, requireBranchAccess('masters:read')"
+Target,routes\upstreamParityRoutes.ts,351,POST,/api/customers/:id/communications,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,398,GET,/api/auth/email-signature,authenticate
+Target,routes\upstreamParityRoutes.ts,412,PUT,/api/auth/email-signature,authenticate
+Target,routes\upstreamParityRoutes.ts,429,POST,/api/tickets/:id/engineer-ratings,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,453,GET,/api/public/branding,
+Target,routes\upstreamParityRoutes.ts,461,GET,/api/public/branding/logo/:kind,
+Target,routes\upstreamParityRoutes.ts,476,GET,/api/settings/company,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\upstreamParityRoutes.ts,484,PUT,/api/settings/company,"authenticate, requireBranchAccess('admin:users')"
+Target,routes\upstreamParityRoutes.ts,494,PUT,/api/settings/company/logo/:kind,"authenticate, requireBranchAccess('admin:users')"
+Target,routes\upstreamParityRoutes.ts,505,GET,/api/dashboard/command,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\upstreamParityRoutes.ts,515,POST,/api/tickets/bulk-assign,"authenticate, requireBranchAccess('tickets:write')"
+Target,routes\upstreamParityRoutes.ts,579,GET,/api/tickets/export.csv,"authenticate, requireBranchAccess('tickets:read')"
+Target,routes\visitsAndBlockers.ts,249,GET,/visits.json,"authenticate, requireBranchAccess('visits:read')"
+Target,routes\visitsAndBlockers.ts,506,GET,/blockers.json,"authenticate, requireBranchAccess('blockers:read')"

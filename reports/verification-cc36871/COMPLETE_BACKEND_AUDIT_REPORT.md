@@ -1,0 +1,5 @@
+# Backend review scope
+
+The route census and focused tests cover different levels of evidence. The census can find handler declarations but cannot prove authorization, transaction safety or side effects. Backend changes cover customer discovery, link-preserving employee sync, isolated fixture seeding, batch replay protection and a common visit scheduler. The ticket route locks the ticket before selecting or creating a visit. The scheduler locks the call and sorted engineer rows before reading workload. Assignment records, note, reschedule history, internal notifications and audit entries are part of the transaction.
+
+Existing API tests exercise Express startup and background workers, SLA, role checks, migration integrity, pricing, notifications and simulated integration retries. External provider schedulers, every worker failure path, connection saturation and exhaustive endpoint-by-role tests were not independently verified. No live worker was started by this review. The existing development server and its settings were left alone.

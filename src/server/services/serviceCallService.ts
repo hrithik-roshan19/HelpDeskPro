@@ -10,6 +10,24 @@ export const APPROVAL_METHODS = ['Phone', 'WhatsApp', 'Email', 'In Person', 'Por
 
 export type CallStatus = (typeof CALL_STATUSES)[number];
 
+// Use the stored coverage decision for both immediate and deferred dispatch.
+// Imported tickets may have a non-JSON payload. It cannot authorize a free visit.
+export function visitTerms(ticket: { coverageType: string | null; rawPayload: string | null }) {
+  if (['AMC', 'Free AMC'].includes(ticket.coverageType ?? '')) {
+    return { coverage: 'AMC', chargeType: 'Free (AMC)' } as const;
+  }
+  if (['Warranty', 'Free Warranty'].includes(ticket.coverageType ?? '')) {
+    return { coverage: 'Warranty', chargeType: 'Free (Warranty)' } as const;
+  }
+  let quoted = false;
+  try {
+    quoted = JSON.parse(ticket.rawPayload ?? '{}')?.chargeType === 'Quoted';
+  } catch {
+    // Legacy text-only record.
+  }
+  return { coverage: 'Chargeable', chargeType: quoted ? 'Quoted' : 'Visit charge' } as const;
+}
+
 const ALLOWED_CALL_MOVES: Record<CallStatus, CallStatus[]> = {
   'Pending Assignment': ['Cancelled'],
   Scheduled: ['In Progress', 'Reschedule Required', 'Awaiting Material', 'Awaiting Approval', 'Cancelled'],
@@ -207,6 +225,17 @@ export async function assignScheduleServiceCall(
     actorRef: string;
   },
 ) {
+  return prisma.$transaction(tx => scheduleInTransaction(tx, input));
+}
+
+export async function scheduleInTransaction(
+  tx: Prisma.TransactionClient,
+  input: Parameters<typeof assignScheduleServiceCall>[1],
+) {
+  const date = new Date(input.scheduledDate + 'T00:00:00.000Z');
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== input.scheduledDate) {
+    throw new BadRequestError('Invalid scheduled date');
+  }
   const todayIso = istDateString();
   if (input.scheduledDate < todayIso) {
     throw new BadRequestError('Scheduled date must be today or later');
@@ -221,127 +250,141 @@ export async function assignScheduleServiceCall(
   const uniqueEngIds = [...new Set(input.engineerIds.map(String))].map(s => BigInt(s));
   if (uniqueEngIds.length === 0) throw new BadRequestError('Assign at least one engineer');
 
-  return prisma.$transaction(async tx => {
-    const call = await tx.serviceCall.findFirst({
-      where: { id: input.callId, branchId: input.branchId, isDeleted: false },
-    });
-    if (!call) throw new NotFoundError('Service call not found');
-    if (call.status === 'Completed' || call.status === 'Cancelled') {
-      throw new ConflictError(`Cannot reschedule a ${call.status} service call`);
-    }
-
-    const engineers = await tx.engineer.findMany({
-      where: { id: { in: uniqueEngIds }, branchId: input.branchId, isDeleted: false, status: 'Active' },
-    });
-    if (engineers.length !== uniqueEngIds.length) {
-      throw new BadRequestError('All assigned engineers must be Active in this branch');
-    }
-
-    const leadId = input.leadEngineerId ?? uniqueEngIds[0]!;
-    if (!uniqueEngIds.some(id => id === leadId)) {
-      throw new BadRequestError('Lead engineer must be one of the assigned engineers');
-    }
-    const leadEng = engineers.find(e => e.id === leadId)!;
-    if (uniqueEngIds.length > 1 && !leadEng.canLead) {
-      throw new BadRequestError(`Engineer '${leadEng.displayName}' is not marked as eligible to lead multi-engineer jobs`);
-    }
-
-    const targetDate = new Date(`${input.scheduledDate}T00:00:00.000Z`);
-    for (const eng of engineers) {
-      const dayCalls = await tx.serviceCall.findMany({
-        where: {
-          branchId: input.branchId,
-          id: { not: call.id },
-          scheduledDate: targetDate,
-          isDeleted: false,
-          status: { notIn: ['Cancelled'] },
-          engineers: { some: { engineerId: eng.id } },
-        },
-        select: { id: true, callNo: true, slotStart: true, slotEnd: true },
-      });
-
-      if (dayCalls.length >= eng.maxJobsPerDay) {
-        if (!input.allowOverbook || !input.overbookReason?.trim()) {
-          throw new ConflictError(
-            `Engineer '${eng.displayName}' already has ${dayCalls.length}/${eng.maxJobsPerDay} jobs on ${input.scheduledDate}; overbook approval and reason required`,
-          );
-        }
-      }
-
-      if (input.slotStart && input.slotEnd && !input.confirmSlotClash) {
-        const clash = dayCalls.find(
-          dc => dc.slotStart && dc.slotEnd && !(dc.slotEnd <= input.slotStart! || dc.slotStart >= input.slotEnd!),
-        );
-        if (clash) {
-          throw new ConflictError(
-            `Time slot ${input.slotStart}-${input.slotEnd} clashes with ${clash.callNo} (${clash.slotStart}-${clash.slotEnd}) for ${eng.displayName}`,
-          );
-        }
-      }
-    }
-
-    // Preserve original assignment and GPS timestamps for retained engineers.
-    await tx.callEngineer.deleteMany({ where: { callId: call.id, engineerId: { notIn: uniqueEngIds } } });
-    for (const engineerId of uniqueEngIds) {
-      const isLead = engineerId === leadId;
-      await tx.callEngineer.upsert({
-        where: { callId_engineerId: { callId: call.id, engineerId } },
-        create: { callId: call.id, engineerId, isLead },
-        update: { isLead },
-      });
-    }
-
-    const nextStatus = call.status === 'Pending Assignment' ? 'Scheduled' : call.status;
-    const updated = await tx.serviceCall.update({
-      where: { id: call.id },
-      data: {
-        status: nextStatus,
-        scheduledDate: targetDate,
-        slotStart: input.slotStart ?? null,
-        slotEnd: input.slotEnd ?? null,
-        updatedBy: input.actorId,
-      },
-      include: { engineers: true },
-    });
-
-    await tx.callActivity.create({
-      data: {
-        callId: call.id,
-        activityType: 'Assigned',
-        message: `Scheduled ${input.scheduledDate}${input.slotStart ? ` ${input.slotStart}-${input.slotEnd}` : ''} (${engineers.map(e => e.displayName).join(', ')})${input.allowOverbook ? ` [Overbooked: ${input.overbookReason}]` : ''}`,
-        userId: input.actorId,
-      },
-    });
-
-    // Notify assigned engineers in-app (never notify the actor)
-    for (const eng of engineers) {
-      if (eng.userId && eng.userId !== input.actorId) {
-        await tx.appNotification.create({
-          data: {
-            branchId: input.branchId,
-            userId: eng.userId,
-            kind: 'call_assigned',
-            title: `Assigned ${call.callNo} (${input.scheduledDate})`,
-            body: `${call.subject}`,
-            link: `/calls/${call.id.toString()}`,
-            refModule: 'Call',
-            refId: call.id,
-            actorId: input.actorId,
-          },
-        });
-      }
-    }
-
-    await recordAuditEvent(tx as unknown as PrismaClient, {
-      branchId: input.branchId,
-      action: 'service_call.assign',
-      actorRef: input.actorRef,
-      subjectRef: call.callNo,
-      outcome: 'succeeded',
-    });
-
-    return updated;
+  // Serialize competing dispatches before reading capacity or replacing the team.
+  await tx.$queryRaw`SELECT id FROM "ServiceCall" WHERE id = ${input.callId} AND branch_id = ${input.branchId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM "Engineer" WHERE "branchId" = ${input.branchId} AND id = ANY(${uniqueEngIds}::bigint[]) ORDER BY id FOR UPDATE`;
+  const call = await tx.serviceCall.findFirst({
+    where: { id: input.callId, branchId: input.branchId, isDeleted: false },
   });
+  if (!call) throw new NotFoundError('Service call not found');
+  if (call.status === 'Completed' || call.status === 'Cancelled') {
+    throw new ConflictError(`Cannot reschedule a ${call.status} service call`);
+  }
+
+  if (call.ticketId) {
+    const ticket = await tx.ticket.findFirst({
+      where: { id: call.ticketId, branchId: input.branchId, isDeleted: false },
+      select: { isClosed: true, localStatus: true },
+    });
+    if (!ticket || ticket.isClosed === 1n || ['Closed', 'Resolved', 'Cancelled'].includes(ticket.localStatus ?? '')) {
+      throw new ConflictError('The linked ticket is no longer open for assignment');
+    }
+  }
+
+  const engineers = await tx.engineer.findMany({
+    where: { id: { in: uniqueEngIds }, branchId: input.branchId, isDeleted: false, status: 'Active' },
+  });
+  if (engineers.length !== uniqueEngIds.length) {
+    throw new BadRequestError('All assigned engineers must be Active in this branch');
+  }
+
+  const leadId = input.leadEngineerId ?? uniqueEngIds[0]!;
+  if (!uniqueEngIds.some(id => id === leadId)) {
+    throw new BadRequestError('Lead engineer must be one of the assigned engineers');
+  }
+  const leadEng = engineers.find(e => e.id === leadId)!;
+  if (uniqueEngIds.length > 1 && !leadEng.canLead) {
+    throw new BadRequestError(`Engineer '${leadEng.displayName}' is not marked as eligible to lead multi-engineer jobs`);
+  }
+
+  const targetDate = date;
+  const otherCalls = await tx.serviceCall.findMany({
+    where: {
+      branchId: input.branchId,
+      id: { not: call.id },
+      scheduledDate: targetDate,
+      isDeleted: false,
+      status: { not: 'Cancelled' },
+      engineers: { some: { engineerId: { in: uniqueEngIds } } },
+    },
+    select: {
+      callNo: true, slotStart: true, slotEnd: true,
+      engineers: { select: { engineerId: true } },
+    },
+  });
+  for (const eng of engineers) {
+    const dayCalls = otherCalls.filter(other => other.engineers.some(e => e.engineerId === eng.id));
+    if (dayCalls.length >= eng.maxJobsPerDay) {
+      if (!input.allowOverbook || !input.overbookReason?.trim()) {
+        throw new ConflictError(
+          `Engineer '${eng.displayName}' already has ${dayCalls.length}/${eng.maxJobsPerDay} jobs on ${input.scheduledDate}; overbook approval and reason required`,
+        );
+      }
+    }
+
+    if (input.slotStart && input.slotEnd && !input.confirmSlotClash) {
+      const clash = dayCalls.find(
+        dc => dc.slotStart && dc.slotEnd && !(dc.slotEnd <= input.slotStart! || dc.slotStart >= input.slotEnd!),
+      );
+      if (clash) {
+        throw new ConflictError(
+          `Time slot ${input.slotStart}-${input.slotEnd} clashes with ${clash.callNo} (${clash.slotStart}-${clash.slotEnd}) for ${eng.displayName}`,
+        );
+      }
+    }
+  }
+
+  // Preserve original assignment and GPS timestamps for retained engineers.
+  await tx.callEngineer.deleteMany({ where: { callId: call.id, engineerId: { notIn: uniqueEngIds } } });
+  for (const engineerId of uniqueEngIds) {
+    const isLead = engineerId === leadId;
+    await tx.callEngineer.upsert({
+      where: { callId_engineerId: { callId: call.id, engineerId } },
+      create: { callId: call.id, engineerId, isLead },
+      update: { isLead },
+    });
+  }
+
+  const nextStatus = ['Pending Assignment', 'Reschedule Required'].includes(call.status) ? 'Scheduled' : call.status;
+  const updated = await tx.serviceCall.update({
+    where: { id: call.id },
+    data: {
+      status: nextStatus,
+      scheduledDate: targetDate,
+      slotStart: input.slotStart ?? null,
+      slotEnd: input.slotEnd ?? null,
+      updatedBy: input.actorId,
+    },
+    include: { engineers: true },
+  });
+
+  await tx.callActivity.create({
+    data: {
+      callId: call.id,
+      activityType: 'Assigned',
+      message: `Scheduled ${input.scheduledDate}${input.slotStart ? ` ${input.slotStart}-${input.slotEnd}` : ''} (${engineers.map(e => e.displayName).join(', ')})${input.allowOverbook ? ` [Overbooked: ${input.overbookReason}]` : ''}`,
+      userId: input.actorId,
+    },
+  });
+
+  // Notify assigned engineers in-app (never notify the actor)
+  for (const eng of engineers) {
+    if (eng.userId && eng.userId !== input.actorId) {
+      await tx.appNotification.create({
+        data: {
+          branchId: input.branchId,
+          userId: eng.userId,
+          kind: 'call_assigned',
+          title: `Assigned ${call.callNo} (${input.scheduledDate})`,
+          body: `${call.subject}`,
+          link: `/calls/${call.id.toString()}`,
+          refModule: 'Call',
+          refId: call.id,
+          actorId: input.actorId,
+        },
+      });
+    }
+  }
+
+  await recordAuditEvent(tx as unknown as PrismaClient, {
+    branchId: input.branchId,
+    action: 'service_call.assign',
+    actorRef: input.actorRef,
+    subjectRef: call.callNo,
+    outcome: 'succeeded',
+  });
+
+  return updated;
 }
 
 export async function transitionServiceCall(

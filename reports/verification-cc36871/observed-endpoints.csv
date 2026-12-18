@@ -1,0 +1,262 @@
+Method,Target literal,File,Same upstream method and path shape,Logged responses by status,Minimum ms,Maximum ms
+GET,/favicon.ico,app.ts,no,,,
+GET,/amc.json,routes\amcChargesAttachments.ts,no,200 x 1,61,61
+POST,/amc.json,routes\amcChargesAttachments.ts,no,,,
+GET,/charges.json,routes\amcChargesAttachments.ts,no,,,
+POST,/charges.json,routes\amcChargesAttachments.ts,no,,,
+POST,/upload,routes\amcChargesAttachments.ts,no,,,
+GET,/attachment,routes\amcChargesAttachments.ts,no,,,
+POST,/attachment-delete,routes\amcChargesAttachments.ts,no,,,
+GET,/fsm-data.json,routes\amcChargesAttachments.ts,no,200 x 1,111,111
+GET,/sync-status-state.json,routes\amcChargesAttachments.ts,no,,,
+POST,/sync-status.json,routes\amcChargesAttachments.ts,no,,,
+POST,/import-fsm.json,routes\amcChargesAttachments.ts,no,,,
+GET,/,routes\amcChargesAttachments.ts,no,200 x 1,6,6
+GET,/index.php,routes\amcChargesAttachments.ts,no,,,
+GET,/feedback,routes\amcChargesAttachments.ts,no,,,
+POST,/api/auth/login,routes\authRoutes.ts,yes,200 x 6,67,341
+GET,/api/auth/me,routes\authRoutes.ts,yes,200 x 2,32,45
+POST,/api/auth/change-password,routes\authRoutes.ts,no,,,
+POST,/api/auth/forgot-password,routes\authRoutes.ts,no,,,
+GET,/api/auth/token-info,routes\authRoutes.ts,no,,,
+POST,/api/auth/activate,routes\authRoutes.ts,no,,,
+POST,/api/auth/reset-password,routes\authRoutes.ts,no,,,
+GET,/api/settings,routes\authRoutes.ts,no,,,
+GET,/api/service-zones,routes\configMasters.ts,no,200 x 1,47,47
+POST,/api/service-zones,routes\configMasters.ts,no,,,
+PUT,/api/service-zones/:id,routes\configMasters.ts,no,,,
+DELETE,/api/service-zones/:id,routes\configMasters.ts,no,,,
+GET,/api/ticket-categories,routes\configMasters.ts,yes,,,
+POST,/api/ticket-categories,routes\configMasters.ts,yes,,,
+PUT,/api/ticket-categories/:id,routes\configMasters.ts,yes,,,
+GET,/api/sla-policies,routes\configMasters.ts,yes,,,
+POST,/api/sla-policies,routes\configMasters.ts,yes,,,
+PUT,/api/sla-policies/:id,routes\configMasters.ts,yes,,,
+GET,/api/business-hours,routes\configMasters.ts,yes,,,
+PUT,/api/business-hours,routes\configMasters.ts,yes,,,
+GET,/api/diagnostic-questions,routes\configMasters.ts,no,200 x 1,27,27
+POST,/api/diagnostic-questions,routes\configMasters.ts,no,,,
+DELETE,/api/diagnostic-questions/:id,routes\configMasters.ts,no,,,
+GET,/api/options,routes\configMasters.ts,yes,,,
+GET,/api/admin/options,routes\configMasters.ts,no,200 x 1,922,922
+POST,/api/admin/options/:listKey,routes\configMasters.ts,no,,,
+PUT,/api/admin/options/:id,routes\configMasters.ts,no,,,
+POST,/api/admin/options/:listKey/reorder,routes\configMasters.ts,no,,,
+DELETE,/api/admin/options/:id,routes\configMasters.ts,no,,,
+GET,/api/create-call/find-customer,routes\createCallRoutes.ts,no,200 x 1,39,39
+GET,/api/create-call/catalog,routes\createCallRoutes.ts,no,200 x 2,33,4537
+GET,/api/price-books,routes\createCallRoutes.ts,no,200 x 1,27,27
+POST,/api/price-books,routes\createCallRoutes.ts,no,,,
+PUT,/api/price-books/:id,routes\createCallRoutes.ts,no,,,
+GET,/api/create-call/customer-context/:customerId,routes\createCallRoutes.ts,no,200 x 2,35,57
+POST,/api/create-call/preview-totals,routes\createCallRoutes.ts,no,200 x 2,6,20
+GET,/api/create-call/draft/:localId,routes\createCallRoutes.ts,no,200 x 2,13,40
+POST,/api/create-call,routes\createCallRoutes.ts,no,"200 x 2, 201 x 3, 409 x 3",28,386
+GET,/feedback-data.json,routes\feedback.ts,no,,,
+POST,/feedback-submit,routes\feedback.ts,no,,,
+GET,/feedback.json,routes\feedback.ts,no,,,
+GET,/fsm-feedback.json,routes\feedback.ts,no,,,
+POST,/fsm-feedback.json,routes\feedback.ts,no,,,
+POST,/api/calls/:id/job-action,routes\fieldServiceReportRoutes.ts,no,,,
+POST,/api/service-reports/from-call/:callId,routes\fieldServiceReportRoutes.ts,no,,,
+GET,/api/service-reports,routes\fieldServiceReportRoutes.ts,yes,,,
+GET,/api/service-reports/eligible-calls,routes\fieldServiceReportRoutes.ts,no,200 x 1,570,570
+GET,/api/service-reports/:id,routes\fieldServiceReportRoutes.ts,yes,200 x 1,570,570
+PUT,/api/service-reports/:id,routes\fieldServiceReportRoutes.ts,yes,,,
+POST,/api/service-reports/:id/evidence,routes\fieldServiceReportRoutes.ts,no,,,
+GET,/api/service-reports/:id/evidence/:evidenceId,routes\fieldServiceReportRoutes.ts,no,,,
+DELETE,/api/service-reports/:id/evidence/:evidenceId,routes\fieldServiceReportRoutes.ts,no,,,
+POST,/api/service-reports/:id/acknowledgement,routes\fieldServiceReportRoutes.ts,no,,,
+POST,/api/service-reports/:id/submit,routes\fieldServiceReportRoutes.ts,yes,,,
+POST,/api/service-reports/:id/review,routes\fieldServiceReportRoutes.ts,no,,,
+GET,/api/service-reports/:id/pdf,routes\fieldServiceReportRoutes.ts,yes,,,
+GET,/api/service-history/customer/:customerId,routes\fieldServiceReportRoutes.ts,no,,,
+GET,/api/service-history/asset/:assetId,routes\fieldServiceReportRoutes.ts,no,,,
+GET,/healthz,routes\health.ts,no,,,
+GET,/readyz,routes\health.ts,no,,,
+GET,/api/migration/routes,routes\legacyInventory.ts,no,,,
+GET,/api/public/map-config,routes\mapsTracking.ts,yes,200 x 1,2,2
+GET,/api/maps/live,routes\mapsTracking.ts,no,200 x 1,55,55
+GET,/api/maps/engineers/:id/trail,routes\mapsTracking.ts,no,,,
+POST,/api/maps/my-locations,routes\mapsTracking.ts,no,,,
+POST,/api/integrations/lystloc/push,routes\mapsTracking.ts,no,,,
+POST,/api/maps/sites/:siteId/location-request,routes\mapsTracking.ts,no,,,
+POST,/api/maps/sites/:siteId/device-location,routes\mapsTracking.ts,no,,,
+POST,/api/maps/calls/:callId/on-the-way,routes\mapsTracking.ts,no,,,
+POST,/api/maps/calls/:callId/reached,routes\mapsTracking.ts,no,200 x 2,55,363
+POST,/api/maps/calls/:callId/track-link,routes\mapsTracking.ts,no,,,
+GET,/api/travel/settings,routes\mapsTracking.ts,yes,200 x 1,22,22
+PUT,/api/travel/settings,routes\mapsTracking.ts,yes,200 x 1,79,79
+GET,/api/travel/claims,routes\mapsTracking.ts,yes,200 x 1,50,50
+GET,/api/travel/claims.csv,routes\mapsTracking.ts,no,,,
+PUT,/api/travel/claims/:id/adjust,routes\mapsTracking.ts,no,,,
+POST,/api/travel/claims/decide,routes\mapsTracking.ts,yes,,,
+GET,/api/public/location-request/:token,routes\mapsTracking.ts,no,,,
+POST,/api/public/location-request/:token,routes\mapsTracking.ts,no,,,
+GET,/api/public/track/:token,routes\mapsTracking.ts,yes,,,
+GET,/api/integrations/lystloc/visits,routes\masters.ts,no,200 x 1,106,106
+PUT,/api/integrations/lystloc/visits/:id,routes\masters.ts,no,,,
+POST,/api/integrations/lystloc/action,routes\masters.ts,no,,,
+GET,/api/integrations/lystloc/employees,routes\masters.ts,no,,,
+PUT,/api/integrations/lystloc/mapping/:id,routes\masters.ts,no,,,
+GET,/api/lystloc/attendance,routes\masters.ts,yes,200 x 1,31,31
+POST,/api/lystloc/attendance/refresh,routes\masters.ts,yes,,,
+POST,/api/lystloc/live/refresh,routes\masters.ts,yes,,,
+GET,/api/lystloc/staff,routes\masters.ts,yes,,,
+PUT,/api/lystloc/staff/:empId,routes\masters.ts,yes,,,
+POST,/api/lystloc/staff/:empId/create-engineer,routes\masters.ts,no,,,
+PUT,/api/lystloc/staff/:empId/classify,routes\masters.ts,no,,,
+POST,/api/lystloc/staff/bulk-link,routes\masters.ts,no,,,
+GET,/api/lystloc/mapping-history,routes\masters.ts,no,,,
+GET,/api/lystloc/customers,routes\masters.ts,yes,,,
+POST,/api/lystloc/customers/refresh,routes\masters.ts,yes,,,
+GET,/api/lystloc/customers/:id/contacts,routes\masters.ts,yes,,,
+PUT,/api/lystloc/customers/:id/site,routes\masters.ts,yes,,,
+GET,/api/integrations/status,routes\masters.ts,no,200 x 1,140,140
+POST,/api/integrations/erpnext/test,routes\masters.ts,no,,,
+GET,/api/integrations/erpnext/sync-logs,routes\masters.ts,no,200 x 1,78,78
+POST,/api/integrations/erpnext/sync-logs/:id/retry,routes\masters.ts,no,,,
+POST,/api/integrations/erpnext/sync,routes\masters.ts,no,,,
+GET,/api/customers,routes\masters.ts,yes,200 x 2,59,66
+GET,/api/customers/:id,routes\masters.ts,yes,,,
+POST,/api/customers,routes\masters.ts,no,,,
+PUT,/api/customers/:id,routes\masters.ts,no,,,
+DELETE,/api/customers/:id,routes\masters.ts,no,,,
+GET,/api/erpnext-items,routes\masters.ts,no,,,
+GET,/api/contacts,routes\masters.ts,no,,,
+POST,/api/contacts,routes\masters.ts,no,,,
+PUT,/api/contacts/:id,routes\masters.ts,no,,,
+DELETE,/api/contacts/:id,routes\masters.ts,no,,,
+GET,/api/sites,routes\masters.ts,yes,200 x 1,73,73
+POST,/api/sites,routes\masters.ts,no,,,
+PUT,/api/sites/:id,routes\masters.ts,no,,,
+DELETE,/api/sites/:id,routes\masters.ts,no,,,
+GET,/api/assets,routes\masters.ts,yes,,,
+GET,/api/assets/:id/qr,routes\masters.ts,no,,,
+POST,/api/assets,routes\masters.ts,no,,,
+PUT,/api/assets/:id,routes\masters.ts,no,,,
+DELETE,/api/assets/:id,routes\masters.ts,no,,,
+GET,/api/amc-contracts,routes\masters.ts,no,200 x 1,34,34
+POST,/api/amc-contracts,routes\masters.ts,no,,,
+PUT,/api/amc-contracts/:id,routes\masters.ts,no,,,
+DELETE,/api/amc-contracts/:id,routes\masters.ts,no,,,
+POST,/api/amc-contracts/:id/renew,routes\masters.ts,no,,,
+POST,/api/amc-contracts/:id/activate,routes\masters.ts,no,,,
+POST,/api/amc-contracts/:id/link-matching-assets,routes\masters.ts,no,,,
+GET,/api/skills,routes\masters.ts,yes,,,
+POST,/api/skills,routes\masters.ts,yes,,,
+GET,/api/engineers,routes\masters.ts,yes,200 x 1,158,158
+POST,/api/engineers,routes\masters.ts,yes,,,
+PUT,/api/engineers/:id/skills,routes\masters.ts,no,,,
+GET,/api/native/dashboard,routes\nativeTickets.ts,no,200 x 1,53,53
+POST,/api/native/tickets/coverage-preview,routes\nativeTickets.ts,no,,,
+POST,/api/native/sla-preview,routes\nativeTickets.ts,no,200 x 1,16,16
+GET,/api/native/tickets,routes\nativeTickets.ts,no,200 x 1,65,65
+POST,/api/native/tickets,routes\nativeTickets.ts,no,,,
+GET,/api/native/tickets/:id,routes\nativeTickets.ts,no,,,
+POST,/api/native/tickets/:id/transition,routes\nativeTickets.ts,no,,,
+GET,/api/native/tickets/:id/assign,routes\nativeTickets.ts,no,"200 x 2, 404 x 1",27,301
+POST,/api/native/tickets/:id/assign-engineer,routes\nativeTickets.ts,no,"200 x 1, 400 x 2, 401 x 1, 403 x 1",2,161
+POST,/api/native/tickets/:id/assign,routes\nativeTickets.ts,no,,,
+POST,/api/native/tickets/:id/priority,routes\nativeTickets.ts,no,,,
+POST,/api/native/tickets/:id/coverage-override,routes\nativeTickets.ts,no,,,
+PUT,/api/native/tickets/:id/charges,routes\nativeTickets.ts,no,,,
+POST,/api/native/tickets/:id/activities,routes\nativeTickets.ts,no,,,
+DELETE,/api/native/tickets/:id/activities/:activityId,routes\nativeTickets.ts,no,,,
+POST,/api/native/tickets/:id/feedback,routes\nativeTickets.ts,no,,,
+GET,/api/native/attachments,routes\nativeTickets.ts,no,,,
+POST,/api/native/attachments,routes\nativeTickets.ts,no,,,
+GET,/api/native/attachments/:id/download,routes\nativeTickets.ts,no,,,
+DELETE,/api/native/attachments/:id,routes\nativeTickets.ts,no,,,
+GET,/api/calls,routes\phase2Calls.ts,yes,200 x 1,151,151
+GET,/api/calls/reschedules,routes\phase2Calls.ts,yes,,,
+GET,/api/calls/board/dispatch,routes\phase2Calls.ts,no,200 x 1,128,128
+GET,/api/calls/board/calendar,routes\phase2Calls.ts,no,,,
+GET,/api/calls/board/kanban,routes\phase2Calls.ts,no,,,
+POST,/api/calls,routes\phase2Calls.ts,yes,201 x 1,76,76
+GET,/api/calls/:id,routes\phase2Calls.ts,yes,,,
+POST,/api/calls/:id/assign,routes\phase2Calls.ts,no,200 x 1,115,115
+POST,/api/calls/:id/unassign,routes\phase2Calls.ts,no,,,
+POST,/api/calls/:id/transition,routes\phase2Calls.ts,no,,,
+PUT,/api/calls/:id/charges,routes\phase2Calls.ts,yes,,,
+POST,/api/calls/:id/approve,routes\phase2Calls.ts,no,,,
+PUT,/api/calls/:id/billing,routes\phase2Calls.ts,yes,,,
+POST,/api/calls/:id/leave-for-today,routes\phase2Calls.ts,no,200 x 1,103,103
+POST,/api/calls/:id/reschedule,routes\phase2Calls.ts,no,200 x 1,43,43
+GET,/api/rate-card,routes\phase2Calls.ts,yes,200 x 1,29,29
+POST,/api/rate-card,routes\phase2Calls.ts,yes,,,
+PUT,/api/rate-card/:id,routes\phase2Calls.ts,yes,,,
+PUT,/api/rate-card/settings/tax-rate,routes\phase2Calls.ts,no,,,
+GET,/api/my-jobs,routes\phase2Calls.ts,no,200 x 3,27,475
+GET,/api/app-notifications,routes\phase2Calls.ts,no,200 x 1,179,179
+POST,/api/app-notifications/read,routes\phase2Calls.ts,no,,,
+POST,/api/push-subscriptions,routes\phase2Calls.ts,no,,,
+GET,/planner.json,routes\plannerAndAgents.ts,no,200 x 1,162,162
+POST,/planner.json,routes\plannerAndAgents.ts,no,,,
+POST,/plan-to-call,routes\plannerAndAgents.ts,no,,,
+GET,/pending-calls.json,routes\plannerAndAgents.ts,no,200 x 1,149,149
+GET,/engineer-schedule.json,routes\plannerAndAgents.ts,no,,,
+POST,/assign-engineer,routes\plannerAndAgents.ts,no,,,
+GET,/agents.json,routes\plannerAndAgents.ts,no,200 x 1,92,92
+POST,/agents.json,routes\plannerAndAgents.ts,no,,,
+GET,/agent-ignore,routes\plannerAndAgents.ts,no,,,
+POST,/agent-ignore,routes\plannerAndAgents.ts,no,,,
+POST,/import-agents.json,routes\plannerAndAgents.ts,no,,,
+GET,/api/search,routes\stageDAdminAndReports.ts,yes,,,
+GET,/api/admin/roles,routes\stageDAdminAndReports.ts,no,200 x 1,84,84
+GET,/api/admin/custom-roles,routes\stageDAdminAndReports.ts,no,200 x 1,176,176
+POST,/api/admin/custom-roles,routes\stageDAdminAndReports.ts,no,,,
+PUT,/api/admin/custom-roles/:id,routes\stageDAdminAndReports.ts,no,,,
+DELETE,/api/admin/custom-roles/:id,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/admin/role-profiles,routes\stageDAdminAndReports.ts,no,200 x 1,186,186
+POST,/api/admin/role-profiles,routes\stageDAdminAndReports.ts,no,,,
+PUT,/api/admin/role-profiles/:id,routes\stageDAdminAndReports.ts,no,,,
+DELETE,/api/admin/role-profiles/:id,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/admin/doctypes,routes\stageDAdminAndReports.ts,no,200 x 1,119,119
+GET,/api/admin/doc-permissions,routes\stageDAdminAndReports.ts,no,200 x 1,184,184
+PUT,/api/admin/doc-permissions,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/admin/effective-permissions/:userId,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/admin/users,routes\stageDAdminAndReports.ts,no,200 x 2,68,191
+POST,/api/admin/users,routes\stageDAdminAndReports.ts,no,,,
+PUT,/api/admin/users/:id,routes\stageDAdminAndReports.ts,no,,,
+POST,/api/admin/users/:id/invite,routes\stageDAdminAndReports.ts,no,,,
+POST,/api/admin/users/:id/revoke-invite,routes\stageDAdminAndReports.ts,no,,,
+POST,/api/admin/users/:id/revoke-sessions,routes\stageDAdminAndReports.ts,no,,,
+POST,/api/admin/users/:id/initiate-reset,routes\stageDAdminAndReports.ts,no,,,
+POST,/api/admin/users/:id/reset-password,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/reports/performance,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/reports/performance/settings,routes\stageDAdminAndReports.ts,no,,,
+PUT,/api/reports/performance/settings,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/my-jobs/performance,routes\stageDAdminAndReports.ts,no,200 x 1,50,50
+GET,/api/reports/summary,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/reports/export.csv,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/notifications,routes\stageDAdminAndReports.ts,yes,200 x 1,38,38
+POST,/api/notifications/:id/read,routes\stageDAdminAndReports.ts,no,,,
+GET,/api/audit-logs,routes\stageDAdminAndReports.ts,no,,,
+GET,/tickets.json,routes\tickets.ts,no,200 x 1,81,81
+GET,/ticket-detail.json,routes\tickets.ts,no,,,
+GET,/ticket-status,routes\tickets.ts,no,,,
+GET,/api/dashboard/home,routes\upstreamParityRoutes.ts,no,200 x 1,60,60
+GET,/api/records/:key/:id/sidebar,routes\upstreamParityRoutes.ts,yes,"403 x 1, 404 x 1",13,18
+POST,/api/records/:key/:id/assign,routes\upstreamParityRoutes.ts,yes,,,
+DELETE,/api/records/:key/:id/assign/:userId,routes\upstreamParityRoutes.ts,yes,,,
+POST,/api/records/:key/:id/comments,routes\upstreamParityRoutes.ts,yes,403 x 1,5,5
+GET,/api/email-templates,routes\upstreamParityRoutes.ts,yes,,,
+POST,/api/email-templates,routes\upstreamParityRoutes.ts,yes,,,
+PUT,/api/email-templates/:id,routes\upstreamParityRoutes.ts,yes,,,
+DELETE,/api/email-templates/:id,routes\upstreamParityRoutes.ts,yes,,,
+GET,/api/customers/:id/communications,routes\upstreamParityRoutes.ts,yes,,,
+POST,/api/customers/:id/communications,routes\upstreamParityRoutes.ts,no,,,
+GET,/api/auth/email-signature,routes\upstreamParityRoutes.ts,no,,,
+PUT,/api/auth/email-signature,routes\upstreamParityRoutes.ts,no,,,
+POST,/api/tickets/:id/engineer-ratings,routes\upstreamParityRoutes.ts,no,,,
+GET,/api/public/branding,routes\upstreamParityRoutes.ts,yes,,,
+GET,/api/public/branding/logo/:kind,routes\upstreamParityRoutes.ts,yes,,,
+GET,/api/settings/company,routes\upstreamParityRoutes.ts,yes,,,
+PUT,/api/settings/company,routes\upstreamParityRoutes.ts,yes,,,
+PUT,/api/settings/company/logo/:kind,routes\upstreamParityRoutes.ts,yes,,,
+GET,/api/dashboard/command,routes\upstreamParityRoutes.ts,no,200 x 1,57,57
+POST,/api/tickets/bulk-assign,routes\upstreamParityRoutes.ts,yes,,,
+GET,/api/tickets/export.csv,routes\upstreamParityRoutes.ts,no,,,
+GET,/visits.json,routes\visitsAndBlockers.ts,no,200 x 1,38,38
+GET,/blockers.json,routes\visitsAndBlockers.ts,no,200 x 1,35,35

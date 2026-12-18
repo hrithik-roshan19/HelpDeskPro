@@ -216,6 +216,22 @@ test(
 
       const transport = new SimulatedErpNextTransport({ dataset });
       const erpnextClient = new ErpNextClient({ transport, retryBaseMs: 1 });
+      const { syncErpNextStream } = await import('../src/server/services/erpnextSyncService.ts');
+      const linked = await prisma.engineer.create({
+        data: { branchId: 1n, displayName: 'Existing profile', status: 'Inactive', erpnextEmployeeId: dataset.employees[0]!.name },
+      });
+      const employees = await syncErpNextStream(prisma, {
+        branchId: 1n, stream: 'erpnext_employees', client: erpnextClient, actorRef: 'test:employee', actorId: null,
+      });
+      assert.equal(employees.status, 'succeeded');
+      assert.equal(employees.createdCount, 0);
+      assert.equal(employees.updatedCount, 1);
+      assert.equal(employees.skippedCount, dataset.employees.length - 1);
+      const refreshed = await prisma.engineer.findUniqueOrThrow({ where: { id: linked.id } });
+      assert.equal(refreshed.status, 'Inactive');
+      assert.equal(refreshed.displayName, dataset.employees[0]!.employee_name);
+      assert.equal(await prisma.engineer.count({ where: { branchId: 1n, erpnextEmployeeId: dataset.employees[1]!.name } }), 0);
+
       const env = loadEnv({
         NODE_ENV: 'test',
         TZ: 'UTC',

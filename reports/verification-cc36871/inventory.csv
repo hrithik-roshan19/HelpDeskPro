@@ -1,0 +1,272 @@
+Upstream path at cc36871,Lines,Exports or test names (first 12)
+drizzle/0000_init.sql,77,
+drizzle/0001_sites.sql,39,
+drizzle/0002_zones.sql,25,
+drizzle/0003_sites_zone_id.sql,4,
+drizzle/0004_assets.sql,42,
+drizzle/0005_amc_contracts.sql,55,
+drizzle/0006_engineers.sql,71,
+drizzle/0007_ticket_categories.sql,61,
+drizzle/0008_sla_policies.sql,65,
+drizzle/0009_tickets.sql,97,
+drizzle/0010_attachments.sql,20,
+drizzle/0011_users_roles.sql,9,
+drizzle/0012_drop_is_admin.sql,1,
+drizzle/0013_roles_permissions.sql,130,
+drizzle/0014_drop_users_role.sql,1,
+drizzle/0015_call_planner.sql,163,
+drizzle/0016_notifications.sql,35,
+drizzle/0017_sync_log.sql,15,
+drizzle/0018_select_options.sql,115,
+drizzle/0019_maps_tracking.sql,121,
+drizzle/0020_zone_master.sql,13,
+drizzle/0021_reschedule.sql,36,
+drizzle/0022_form_sidebar.sql,42,
+drizzle/0023_editable_charge_types.sql,9,
+drizzle/0024_ticket_feedback.sql,20,
+drizzle/0025_communications.sql,41,
+drizzle/0026_call_completed_by.sql,2,
+drizzle/0027_email_templates.sql,19,
+drizzle/0028_engineer_performance.sql,92,
+drizzle/0029_lystloc_live.sql,70,
+drizzle/0030_lystloc_raw.sql,2,
+drizzle/0031_erpnext_sites.sql,4,
+drizzle/0032_work_order_wording.sql,4,
+drizzle/0033_service_reports.sql,178,
+drizzle/0034_permission_manager.sql,96,
+drizzle/0035_serial_numbers.sql,69,
+drizzle/meta/0000_snapshot.json,629,
+drizzle/meta/0001_snapshot.json,942,
+drizzle/meta/0002_snapshot.json,1069,
+drizzle/meta/0003_snapshot.json,1063,
+drizzle/meta/0004_snapshot.json,1416,
+drizzle/meta/0005_snapshot.json,1827,
+drizzle/meta/0006_snapshot.json,2313,
+drizzle/meta/0007_snapshot.json,2505,
+drizzle/meta/0008_snapshot.json,2935,
+drizzle/meta/0009_snapshot.json,3681,
+drizzle/meta/0010_snapshot.json,3819,
+drizzle/meta/0011_snapshot.json,3874,
+drizzle/meta/0012_snapshot.json,3867,
+drizzle/meta/0013_snapshot.json,4250,
+drizzle/meta/0014_snapshot.json,4243,
+drizzle/meta/0015_snapshot.json,5231,
+drizzle/meta/0016_snapshot.json,5500,
+drizzle/meta/0017_snapshot.json,5541,
+drizzle/meta/0018_snapshot.json,5619,
+drizzle/meta/0019_snapshot.json,6345,
+drizzle/meta/0020_snapshot.json,6366,
+drizzle/meta/0021_snapshot.json,6598,
+drizzle/meta/0022_snapshot.json,6903,
+drizzle/meta/0023_snapshot.json,6895,
+drizzle/meta/0024_snapshot.json,7044,
+drizzle/meta/0025_snapshot.json,7275,
+drizzle/meta/0026_snapshot.json,7294,
+drizzle/meta/0027_snapshot.json,7390,
+drizzle/meta/0028_snapshot.json,7865,
+drizzle/meta/0029_snapshot.json,8379,
+drizzle/meta/0030_snapshot.json,8392,
+drizzle/meta/0031_snapshot.json,8433,
+drizzle/meta/0032_snapshot.json,8433,
+drizzle/meta/0033_snapshot.json,9672,
+drizzle/meta/0034_snapshot.json,10106,
+drizzle/meta/0035_snapshot.json,10490,
+drizzle/meta/_journal.json,258,
+server/src/amc/amc.service.ts,485,AmcStatus | amcStatus | daysLeft | getContract | listContracts | getContractDetail | createContract | updateContract | removeContract | renewContract | linkMatchingAssets | checkAmcForAsset
+server/src/app.ts,110,AppDeps | createApp
+server/src/assets/assets.service.ts,402,WarrantyStatus | todayIn | warrantyStatus | AssetListQuery | listAssets | getAsset | getAssetDetail | createAsset | updateAsset | removeAsset | assetCountsBySite | assetsOfSite
+server/src/attachments/attachments.service.ts,247,ALLOWED_EXTENSIONS | checkAttachmentAccess | parseRef | listAttachments | UploadInput | saveAttachment | getAttachment | storedPath | removeAttachment
+server/src/auth/auth.ts,72,PublicUser | toPublicUser | hashPassword | verifyLogin | requireLogin | checkPassword
+server/src/auth/fields.ts,106,hiddenKeys | fieldReadFilter | fieldWriteGuard
+server/src/auth/permissions.ts,295,ACTION_LABELS | Action | STANDARD_COLUMNS | NOT_YET | DOCTYPES | Doctype | DOCTYPE_NAMES | MODULE_OF | FieldDef | LEVEL_FIELDS | Level | Perms
+server/src/calls/assign.service.ts,161,assignView | assignEngineers
+server/src/calls/calls.service.ts,1253,CallCtx | allowedCallMoves | engineerUserIds | canOnCall | getCall | log | defaultTaxRate | CallListQuery | listCalls | rescheduleHistory | board | getCallDetail
+server/src/communications/comms.service.ts,347,MailMessage | MailSender | configureMail | PRINT_FORMATS | emailContext | cleanHtml | sendEmail | logContact | history | saveSignature
+server/src/communications/graph.ts,137,GraphSettings | parseAddress | createGraphSender
+server/src/communications/print.ts,98,customerSummaryPdf
+server/src/communications/templates.service.ts,82,TEMPLATE_FIELDS | listTemplates | createTemplate | updateTemplate | deleteTemplate
+server/src/config.ts,182,"ErpnextSettings | Config | loadConfig | , | , | assertSessionSecret"
+server/src/customers/contacts.service.ts,223,ContactValues | cleanContactValues | writeContact | contactInputSchema | ContactInput | getContact | createContact | updateContact | removeContact | makePrimary
+server/src/customers/customers.service.ts,112,CustomerListQuery | listCustomers | getCustomer | getCustomerWithContacts
+server/src/dashboard/command.service.ts,209,CommandFilters | commandCentre
+server/src/dashboard/dashboard.service.ts,254,DASHBOARDS | dashboardsFor | - | homeDashboard | callsDashboard | ticketsDashboard | amcDashboard | engineersDashboard | checkKey
+server/src/db/client.ts,18,Db | Database | createDatabase | runMigrations
+server/src/db/schema.ts,1747,ADMIN_ROLE | users | CUSTOMER_STATUSES | CustomerStatus | customers | contacts | zones | SITE_STATUSES | SiteStatus | siteCodeSeq | sites | ASSET_CATEGORIES
+server/src/engineers/engineers.service.ts,334,EngineerListQuery | listEngineers | getEngineer | getEngineerDetail | userOptions | createEngineer | updateEngineer | removeEngineer
+server/src/engineers/skills.service.ts,99,listSkills | getSkill | createSkill | updateSkill
+server/src/erpnext/client.ts,97,ErpnextError | FetchFn | ErpnextClient
+server/src/erpnext/sync-log.ts,246,SYNC_ENTITIES | SyncEntity | ENTITY_LABELS | SyncTrigger | RunMeta | Counts | STALE_MINUTES | STALE_MESSAGE | closeStaleRuns | SyncBusyError | withSyncLog | syncWatchers
+server/src/erpnext/sync-runner.ts,43,runSync | retrySync
+server/src/erpnext/sync.ts,354,cleanAddress | erpnextDateTime | lastSuccessStart | latestSyncLog | syncCustomers | syncContacts | SyncResult | runErpnextSync | syncSites
+server/src/lib/errors.ts,20,HttpError | shownName | notFound | invalid
+server/src/lib/phone.ts,24,MOBILE_RE | normalizePhone | isValidMobile
+server/src/lib/rate-limit.ts,16,rateLimit
+server/src/lystloc/lystloc.service.ts,427,Place | Session | Visit | buildDay | saveAttendance | refreshAttendance | attendanceBoard | syncLiveTracking | lystlocStaff | linkStaff | syncLystlocCustomers | listLystlocCustomers
+server/src/maps/geo.ts,70,Point | metresBetween | IN_INDIA | round6 | toPoint | parseLocationText | SHORT_MAP_LINK | resolveMapLink | directionsLink
+server/src/maps/routing.ts,72,RoutingFetch | RoadDistance | estimate | roadDistance | routeLine
+server/src/maps/site-location.service.ts,184,REQUEST_DAYS | newToken | whatsappNumber | whatsappLink | createLocationRequest | publicLocationRequest | submitPublicLocation | MAX_DEVICE_ACCURACY_M | saveLocationFromDevice
+server/src/maps/tracking.service.ts,484,LIVE_MINUTES | TRACK_LIVE_MINUTES | newTrackToken | savePoints | recordMyLocations | apiKeyMatches | ingestPushedLocations | deleteOldLocations | tripAction | jobMap | routeBetween | liveBoard
+server/src/maps/travel.service.ts,301,MapsDeps | getTravelSettings | TravelSettings | saveTravelSettings | baseOf | distanceToSite | ensureClaim | claimsForCompletedCall | listClaims | claimsCsv | adjustClaim | recalculateClaim
+server/src/notifications/notifications.service.ts,148,PushPayload | PushSender | configurePush | pushPublicKey | Notice | notify | listMine | markRead | subscribe | unsubscribe | myDevices
+server/src/options/options.service.ts,222,activeOptions | allOptions | optionChecker | isOption | listOptionSetup | addOption | updateOption | deleteOption | reorderOptions
+server/src/options/registry.ts,200,Usage | EditableList | RATE_UNITS | EDITABLE_LISTS | ListKey | LIST_KEYS | isListKey | FIXED_LISTS
+server/src/performance/checkins.service.ts,559,dayIn | zoned | engineerMap | ingestPushedCheckins | syncErpnextCheckins | syncLystlocCheckins | matchEvent | recomputeVerification | rematch | reviewVisit | linkEvent | reviewQueue
+server/src/performance/lystloc-adapter.ts,339,LystlocSettings | LystlocFetch | LystlocRaw | LystlocCheckin | LystlocError | lystlocPost | fetchLystlocDayRaw | fetchLystlocDay | LiveRecord | fetchLiveTracking |   | utcTime
+server/src/performance/metrics.service.ts,529,PerfFilters | median | parseFilters | - | VisitRec | performance | performanceVisits | engineerAnalytics | performanceCsv
+server/src/performance/settings.ts,139,"PerfSettings | getPerfSettings | , | savePerfSettings"
+server/src/records/audit.ts,105,auditMiddleware
+server/src/records/records.service.ts,315,RECORDS | isRecordKey | loadRecord | checkRecord | fieldLabel |   | diffRows | logActivity | sidebar | assignableUsers | assign | unassign
+server/src/routes.ts,1557,"apiRoutes | ,"
+server/src/scripts/create-user.ts,63,
+server/src/scripts/demo-data.ts,251,
+server/src/scripts/erpnext-serial-check.ts,117,
+server/src/scripts/lystloc-check.ts,65,
+server/src/scripts/migrate.ts,11,
+server/src/scripts/sync-erpnext.ts,64,
+server/src/scripts/vapid.ts,11,
+server/src/search/search.service.ts,114,Hit | globalSearch
+server/src/serials/serials.service.ts,385,SerialDeps | cleanSerial | warrantyNow | lookupSerial | amcFor | show | serialDetail | SerialCheck | checkSerialForCustomer | syncCustomerSerials | listSchema | listSerials
+server/src/serials/trace.ts,322,serialTokens | SerialErpError | Trace | SerialReader | warrantyOf | addDays | traceSerial | serialsOfCustomer
+server/src/server.ts,91,
+server/src/service-reports/pdf.ts,365,makeReportPdf
+server/src/service-reports/reports.service.ts,784,SrCtx | reportContext | CheckItem | checklist | reportForCall | startReport | saveReport | addPhoto | removePhoto | photoFile | saveSignature | signatureFile
+server/src/settings/company.service.ts,142,Company | LogoKind | getCompany | getBranding | saveCompany | saveLogo | logoImage
+server/src/sites/constants.ts,20,INDIAN_STATES | PINCODE_RE | LAT_RANGE | LNG_RANGE | GEOFENCE_RANGE | GEOFENCE_DEFAULT
+server/src/sites/sites.service.ts,313,SiteListQuery | listSites | sitesOfCustomer | getSite | createSite | updateSite | removeSite | checkSiteForContact
+server/src/sla/clock.ts,110,DayHours | Calendar | ClockRule | - | : | addSlaHours | slaMinutesBetween
+server/src/sla/holiday-sync.ts,50,syncHolidays
+server/src/sla/sla.service.ts,334,listPolicies | getPolicy | getPolicyDetail | createPolicy | updatePolicy | checkPolicyForAmc | getBusinessHours | saveBusinessHours | listHolidays | addHoliday | removeHoliday | saveErpnextHolidays
+server/src/ticket-categories/ticket-categories.service.ts,176,listCategories | getCategory | createCategory | updateCategory
+server/src/tickets/export.ts,66,ticketsWorkbook
+server/src/tickets/feedback.service.ts,296,ticketEngineers | engineerRatings | recordFeedback | publicFeedback | submitPublicFeedback | WaKind | whatsappInfo |   | logWhatsApp
+server/src/tickets/tickets.service.ts,1010,OPEN_STATUSES | allowedMoves | slaStatusOf | TICKET_SORTS | TicketSort | TicketListQuery | listTickets | bulkAssignAgent | getTicket | getTicketDetail | findCustomers | coverageFor
+server/src/users/permissions.service.ts,355,PermCtx | audit | auditLog | meta | listRules | addRule | updateRule | deleteRule | saveLevel0 | saveLevel | setFieldLevel | Change
+server/src/users/roles.service.ts,144,listRoles | createRole | updateRole | deleteRole | listProfiles | saveProfile | deleteProfile
+server/src/users/users.service.ts,208,passwordProblem | listUsers | getUser | activeAdminIds | assertAdminLeft | createUser | updateUser | resetPassword | changeOwnPassword
+server/src/zones/zones.service.ts,144,listZones | getZone | createZone | updateZone | removeZone
+server/tests/amc.test.ts,284,"status | is worked out from draft flag, renewal and dates | add contract | rejects every missing or wrong field | refuses end before start, more than 5 years, unknown category, Labour only with parts | refuses another customer | refuses double cover: same site  | numbers never repeat, even when many are saved at once | edit, remove, renew | a contract in force cannot go back to Draft | gives 404 for another customer | renew makes a Draft copy starting the day after"
+server/tests/assets.test.ts,265,"warranty status | is worked out from warranty end and today | uses the date in India, not the server clock  | add asset | saves all fields and gives AST-00001, AST-00002 | rejects every missing or wrong field with its own message | refuses an installation date in the future and a warranty that ends before installation | accepts IPv6 too | refuses another customer | refuses the same serial number of the same brand anywhere  | empty serial numbers never clash | parent asset"
+server/tests/assign.test.ts,105,Assign Engineer | shows the ticket and ranked engineers | adds an engineer to the same visit
+server/tests/attachments.test.ts,90,"attachments | uploads a photo and a pdf to a site, lists, downloads, removes the file from disk | refuses unknown types, renamed files, empty and too-large files | checks the record and the module | only the uploader or an admin can remove | ticket files go to the timeline"
+server/tests/auth.test.ts,84,"phone numbers | normalises Indian mobiles and keeps anything else as typed | accepts only 10 digits starting with 6-9 | login | blocks the API without a login | health check is open | logs in, shows the user, logs out | refuses a wrong password, an unknown user and an inactive user with the same message | blocks changes that do not come from our screens  | unknown API paths give a JSON 404"
+server/tests/calls.test.ts,230,"create a service call | from a ticket: copies details, chargeable estimate from the ticket, ticket moves to Visit Required | a complaint needs a ticket | dispatch | schedules with lead  | checks dates, slots, engineers on leave and the lead | max jobs per day: refused without Overbook permission, allowed with a reason | clashing slots and non-working days need confirming | suggests engineers by skill, zone and load | status, charges, approval, billing | chargeable: no work before approval | billing: invoice needs completion and the ERPNext number"
+server/tests/comms.test.ts,113,"email from the customer page | context: From addresses, contacts with email, files, print formats | checks the form | mail server refusing: 502 and kept as Failed | WhatsApp  | logs WhatsApp and calls"
+server/tests/contacts.test.ts,184,"add contact | saves clean numbers and email, defaults WhatsApp, records who added it | rejects missing name and bad mobile, WhatsApp and email, field by field | refuses the same mobile twice for one customer but allows it for another | allows a removed contact | gives 404 for an unknown customer | primary contact | a new primary contact replaces the old one | the database itself refuses two primary contacts | edit and remove | edits a local contact, keeping its own mobile without a duplicate error | refuses to edit or remove an ERPNext contact"
+server/tests/customers.test.ts,135,"customer list | shows customers sorted A-Z with primary contact and contact count | shows each customer | does not count removed contacts | searches by name, ERPNext ID, GSTIN and contact mobile | treats  | filters by status and rejects an unknown status | pages 25 at a time | hides removed customers | customer detail | shows the customer and its contacts, primary first | gives 404 for an unknown, removed or malformed id"
+server/tests/dashboard.test.ts,147,"dashboards | lists the dashboards a user may open | home: month cards, 6-month trend, open work with customer details, completed by engineer | AMC: customer-wise contracts with status, assets, open tickets | tickets and engineers dashboards answer | home command centre | cards, trends, engineers, charges, activity"
+server/tests/engineers.test.ts,179,"skill master | adds, lists by category, refuses duplicates in any letter case | renames and switches off a skill | add engineer | saves all fields with skills, cleans the mobile, default 4 jobs a day | checks required fields and formats | ERPNext ID, Lystloc ID and mobile must be unique | skills: no duplicates, level 1-3, active engineer needs one, switched-off skill not allowed | base zone must be active  | app user: one login per engineer, released when the engineer is removed | edit and list engineers | edit replaces the skills list"
+server/tests/feedback.test.ts,116,"WhatsApp messages | numbers: caller first, then contacts | customer feedback link | opens once resolved | not before resolved"
+server/tests/global-setup.ts,19,
+server/tests/graph.test.ts,96,"Microsoft 365 sender | parses From | small mail: app sign-in, then one sendMail from the mailbox | big attachment: draft, upload session in pieces, small file attached, then send | clear errors: bad secret, no permission"
+server/tests/helpers.ts,289,TEST_UPLOAD_DIR | ZONE | resetDb | testConfig | fakeErpnext | noWait | fakePush | fakeRouting | fakeLystloc | fakeMail | testApp | makeUser
+server/tests/maps.test.ts,325,"site location from the customer | site without location  | engineer at the site saves the phone position | reads a pin from a Google Maps link or pasted numbers | trip and travel allowance | On the way  | road service down  | engineer base overrides the office | live tracking | phone points, Lystloc push, live board and trail | push is off without a key | customer tracking link"
+server/tests/notifications.test.ts,128,"engineer notifications | assigned, rescheduled, removed, updated, note, cancelled  | mark read: one or all | phone push | pushes to every phone of the user, logs delivery, removes phones that are gone | a phone moved to another login is taken over by that login"
+server/tests/options.test.ts,92,"dropdown options | only Admin can see or change them | add, order, hide and delete | rename changes the records too"
+server/tests/performance.test.ts,430,"Lystloc check-ins  | within  | Lystloc API: only site visits verify | ERPNext Employee Checkin source: IN | Engineer Performance figures | medians with sample sizes, multi-day work, first-time fix, cancelled, categories, previous period, CSV, insufficient data | who sees what: an engineer only their own | Lystloc attendance day, live tracking, staff links and customers | Lystloc times in other formats, visits at employee level, Lystloc attendance word | -"
+server/tests/permission-manager.test.ts,229,"Role Permissions Manager | rules: add  | disabled rules give nothing | permission levels: figures are blanked for users without the level, in lists, detail, sort and export | permission levels: changes to a field on a level you cannot write are refused | service call charges need the Commercial level | Restore Original Permissions: preview, confirm, snapshot, audit | Read Only role: looks, never changes"
+server/tests/records.test.ts,95,form sidebar | records created  | assign: needs write | comments: anyone who sees the record | files and contacts are logged on the record
+server/tests/roles.test.ts,190,starting roles  | Director reads everything and changes nothing | Support Agent: own tickets only | Engineer: only own tickets | Role Permission Manager | only Admin  | a new role gets exactly the ticked actions | role profile gives its roles | roles: Admin is a system role | users screen | needs User permission | never without an active Admin
+server/tests/serials.test.ts,202,"Serial Number & Warranty Verification | traces a v15 bundle serial to its Delivery Note and Sales Order | serial typed on the row, ERPNext expiry date, no Sales Order link, missing warranty, not applicable, in stock, not found | return and re-delivery to another customer: ownership follows the proven documents, mismatch is flagged | customer-wise fetch and register: filters, ownership warning, export and permissions | engineers verify warranty but do not see Sales Order details  | work order: verified serial in warranty - | ERPNext down: last copy shown as stale"
+server/tests/service-reports.test.ts,231,"service report | engineer completes the visit with a report | exceptions: customer not available, no completion photo"
+server/tests/settings.test.ts,79,"company & branding | Admin edits company details and logo | global search | finds work orders, customers, contacts by mobile, sites"
+server/tests/setup.ts,10,
+server/tests/sites.test.ts,305,"add site | saves all fields, gives SITE-0001 then SITE-0002, default geo-fence 200 m | rejects every missing or wrong field with its own message | GPS may be blank  | refuses the same site name twice for one customer  | site contact must be the same customer | gives 404 for an unknown customer | edit and remove site | edits a site, keeping its own name without a duplicate error, and keeps the code | gives 404 for another customer | remove is a soft delete | refuses to remove a site that contacts are linked to"
+server/tests/sla-clock.test.ts,60,"SLA clock | within the same working day | carries over to the next morning | before opening starts at opening | Friday evening skips Saturday and Sunday | Saturday counts when the rule includes it | skips holidays | a full 8.5-hour day and multi-day resolution | 24x7 ignores office hours, weekends and holidays | fails clearly when no day is a working day | SLA minutes between | counts only office minutes"
+server/tests/sla.test.ts,173,"SLA policy | first policy becomes the default | checks name, all four priorities, hours and users | Saturday tick is ignored for a 24x7 priority | due times | uses the default policy, office hours, Saturday rule and holidays | no default policy yet gives a clear message | business hours and holidays | saves the week and checks times | adds, refuses duplicates, removes holidays | reads holidays from the ERPNext Holiday List, skipping weekly offs and keeping manual ones | sync explains a missing Holiday List setting"
+server/tests/sync-log.test.ts,108,"sync log | logs a failed run, alerts once, and a retry that works says so | runs one sync per entity at a time | logs holiday syncs too, and a failed one can be retried | checks permissions and input | sync log retry rules | retries only the newest failed run of an entity"
+server/tests/sync.test.ts,350,"customer sync | creates customers with mapped fields | sends the API key in Frappe token format | second run updates  | incremental start  | --full reads everything again | reads every page | brings back a customer removed here | contact sync | links contacts to their customer | a mobile change in ERPNext updates WhatsApp too | two primary contacts in ERPNext: the last one wins, no error"
+server/tests/templates.test.ts,41,email templates | standard templates
+server/tests/test-db.ts,10,TEST_DATABASE_URL | assertTestDatabase
+server/tests/ticket-categories.test.ts,71,"ticket categories | adds a top level and a sub-category | checks required fields, priority, hours and skill | names unique per level, any letter case | only two levels | switching off a parent switches off its sub-categories | a switched-off skill stays on a category that has it, but cannot be newly chosen"
+server/tests/tickets.test.ts,242,"create ticket | numbers TKT-YYMM-0001, picks the AMC, AMC coverage and the AMC SLA policy | asset in warranty - | Charge Type list is editable: an added type is accepted, unknown or Free types are refused when chargeable | coverage override needs a reason and goes to the timeline | site, contact, assets must belong to the customer | duplicate warning within 48 hours, with the open ticket listed | no SLA policy gives a clear message | SLA on tickets | 24x7 P1 due times | clock pauses in On Hold: Customer only | status workflow"
+server/tests/workorders.test.ts,111,"work orders list | sorts on the server, pages, counts per status, new columns and filters | exports to Excel with the same filters, or only the selected rows | bulk assign: assigns open ones, skips closed, needs write permission"
+web/index.html,20,
+web/public/favicon.png,26,
+web/public/icons/apple-touch-icon.png,102,
+web/public/icons/icon-192-maskable.png,33,
+web/public/icons/icon-192.png,35,
+web/public/icons/icon-512-maskable.png,90,
+web/public/icons/icon-512.png,69,
+web/public/manifest.webmanifest,16,
+web/public/sw.js,50,
+web/src/App.tsx,236,useAuth | homeFor | useCan | useField | Can | Flash | useGoWithFlash | App
+web/src/api.ts,727,ApiError | api | Doctype | Action | Perms | docLabel | User | CustomerRow | CustomerList | Customer | Contact | SiteStatus
+web/src/branding.tsx,74,Branding | useBranding | applyColour | BrandingProvider | Logo
+web/src/components/Attachments.tsx,169,Attachments
+web/src/components/Bell.tsx,102,NoticeRow | Bell
+web/src/components/ContactActions.tsx,148,WaIcon | MailIcon | PhoneIcon |   |   | ContactActions
+web/src/components/EmailComposer.tsx,615,Editor | x | EmailComposer
+web/src/components/LocationEditor.tsx,129,LocationEditor | ShareBox
+web/src/components/QuickAdd.tsx,128,ADD | AddOptionDialog | AddCategoryDialog
+web/src/components/QuickSite.tsx,99,QuickSite
+web/src/components/RecordShell.tsx,444,RecordKey | Avatar | RecordShell
+web/src/components/Shell.tsx,415,canSeeSettings | Shell
+web/src/components/TripCard.tsx,193,TripCard
+web/src/components/WhatsAppSend.tsx,151,WhatsAppSend |  
+web/src/components/ZoneSelect.tsx,55,zoneForPlace | ZoneSelect
+web/src/components/maps.tsx,292,LatLng | DEFAULT_CENTER | MarkerKind | MapMarker | MapLine | escapeHtml | MapView | PinPicker | Fix | toFix | geoErrorText | getPosition
+web/src/main.tsx,32,
+web/src/options.ts,17,withSaved | useValidDefault
+web/src/pages/Account.tsx,130,Account
+web/src/pages/AssetForm.tsx,368,AssetForm
+web/src/pages/AssetList.tsx,187,WarrantyBadge | AssetList
+web/src/pages/ContactForm.tsx,142,ContactForm
+web/src/pages/CustomerList.tsx,192,CustomerList
+web/src/pages/DropdownOptions.tsx,323,DropdownOptions
+web/src/pages/EngineerForm.tsx,401,EngineerForm
+web/src/pages/EngineerList.tsx,195,EngineerList
+web/src/pages/Home.tsx,591,Home | Card | BarList
+web/src/pages/LiveMap.tsx,208,LiveMap |  
+web/src/pages/Login.tsx,66,Login
+web/src/pages/MyJobs.tsx,77,MyJobs
+web/src/pages/Notifications.tsx,162,Notifications
+web/src/pages/RolePermissions.tsx,342,RolePermissions | RoleChecks
+web/src/pages/SiteForm.tsx,381,SiteForm
+web/src/pages/SiteList.tsx,156,SiteList
+web/src/pages/SkillList.tsx,191,SkillList
+web/src/pages/SlaCalendar.tsx,235,SlaCalendar
+web/src/pages/SlaPolicyForm.tsx,297,SlaPolicyForm
+web/src/pages/SlaPolicyList.tsx,108,SlaPolicyList
+web/src/pages/SyncLog.tsx,261,SyncLog
+web/src/pages/TicketCategoryForm.tsx,209,TicketCategoryForm
+web/src/pages/TicketCategoryList.tsx,108,TicketCategoryList
+web/src/pages/TravelAllowance.tsx,384,- | TravelAllowance
+web/src/pages/UserList.tsx,308,UserList
+web/src/pages/ZoneList.tsx,232,ZoneList
+web/src/pages/calls/CallDetail.tsx,1134,CallDetail
+web/src/pages/calls/CallForm.tsx,259,CallForm
+web/src/pages/calls/CallPlanner.tsx,619,CallPlanner
+web/src/pages/calls/PlannerViews.tsx,459,team | useScheduler | DayView | MapDayView | HistoryView
+web/src/pages/calls/RateCard.tsx,190,RateCard
+web/src/pages/calls/ScheduleForm.tsx,236,sendSchedule | ScheduleForm
+web/src/pages/customer/AmcForm.tsx,455,AmcForm
+web/src/pages/customer/CustomerAmc.tsx,112,AmcStatusBadge | CustomerAmc
+web/src/pages/customer/CustomerAssets.tsx,196,CustomerAssets
+web/src/pages/customer/CustomerComms.tsx,106,CustomerComms
+web/src/pages/customer/CustomerLayout.tsx,133,CustomerContext | useCustomer | CustomerLayout
+web/src/pages/customer/CustomerOverview.tsx,140,CustomerOverview
+web/src/pages/customer/CustomerSites.tsx,96,CustomerSites
+web/src/pages/customer/CustomerTickets.tsx,8,CustomerTickets
+web/src/pages/home/CommandCentre.tsx,530,CommandCentre |  
+web/src/pages/lystloc/Lystloc.tsx,679,dur | AttendanceDot | LystlocAttendance | LystlocCustomers | LystlocStaff
+web/src/pages/performance/Performance.tsx,1320,fmtMin | VerifyBadge | PerformanceView | VisitList | EngineerTabs | EngineerAnalytics | PerformanceSettings
+web/src/pages/permissions/PermissionManager.tsx,857,usePermMeta | PermissionManager | PermissionLevels | PermissionAudit | PermissionSnapshots
+web/src/pages/reports/ReportCard.tsx,48,ReportCard
+web/src/pages/reports/ServiceReportWizard.tsx,628,ServiceReportWizard
+web/src/pages/reports/ServiceReports.tsx,458,ServiceReportList | ServiceReportView
+web/src/pages/reports/shared.tsx,239,EQUIPMENT_STATUSES | PHOTO_CATEGORIES | Material | CheckItem | Photo | Report | Context | STATUS_CLASS | when | inr | toLocalInput | fromLocalInput
+web/src/pages/serials/SerialParts.tsx,385,Evidence | Serial | SerialDetailData | fmtDate | WarrantyChip | SerialDetailView | SerialCheck | SerialCheckBox
+web/src/pages/serials/Serials.tsx,415,SerialSearch | SerialPage
+web/src/pages/settings/Settings.tsx,218,SettingsHub | CompanySettings
+web/src/pages/settings/sections.ts,46,SettingsLink | SettingsSection | SETTINGS_SECTIONS
+web/src/pages/tickets/AssignEngineer.tsx,400,AssignEngineer
+web/src/pages/tickets/TicketDetail.tsx,572,TicketDetail
+web/src/pages/tickets/TicketForm.tsx,681,TicketForm
+web/src/pages/tickets/TicketList.tsx,606,TicketList
+web/src/public/FeedbackForm.tsx,133,FeedbackForm
+web/src/public/PublicApp.tsx,34,PublicApp
+web/src/public/ShareSiteLocation.tsx,127,ShareSiteLocation
+web/src/public/TrackVisit.tsx,92,TrackVisit |  
+web/src/push.ts,68,pushSupported | isIOS | isStandalone | registerServiceWorker | PushState | pushState | enablePush | disablePush
+web/src/styles.css,1354,
+web/src/tracker.ts,163,TrackerState | subscribeTracker | flush | startTrip | stopTrip | resumeTrip

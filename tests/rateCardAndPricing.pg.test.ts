@@ -316,6 +316,9 @@ test(
 
         await page.click('[data-nav="new-call"]');
         await page.waitForSelector('h1:has-text("Create Call")');
+        await page.fill('#cc-company', `Pricing Test School`);
+        await page.press('#cc-company', 'Enter');
+        await page.getByRole('button', { name: `Pricing Test School`, exact: true }).click();
         await page.click('#cc-add-service');
         await page.click('[role="option"]:has-text("Configured PM Service")');
         await page.click('#cc-add-service');

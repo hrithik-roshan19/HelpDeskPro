@@ -412,6 +412,9 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
   const refreshPhase2 = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: [branchId, 'phase2-dispatch'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'ticket-assign-view'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'phase2-dispatch-timeline'] }),
+      qc.invalidateQueries({ queryKey: [branchId, 'fsr-eligible-calls'] }),
       qc.invalidateQueries({ queryKey: [branchId, 'phase2-calendar'] }),
       qc.invalidateQueries({ queryKey: [branchId, 'phase2-kanban'] }),
       qc.invalidateQueries({ queryKey: [branchId, 'phase2-calls'] }),
@@ -1907,7 +1910,29 @@ export function Phase2CallsViews(props: { initialTab?: Phase2Tab }) {
                   <input type="checkbox" checked={confirmSlotClash} onChange={e => setConfirmSlotClash(e.target.checked)} />
                   <span>Confirm time-slot overlap if engineer has an adjacent call</span>
                 </label>
-                <button type="submit" className="hd-btn hd-btn-primary text-xs">Assign & Schedule</button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="submit" className="hd-btn hd-btn-primary text-xs">Assign &amp; Schedule</button>
+                  {activeCall.engineers.length > 0 && activeCall.status !== 'Completed' && activeCall.status !== 'Cancelled' && (
+                    <button
+                      type="button"
+                      className="hd-btn hd-btn-danger text-xs"
+                      onClick={async () => {
+                        try {
+                          await apiFetch(reqCtx, `/api/calls/${activeCall.id}/unassign`, {
+                            method: 'POST',
+                            body: JSON.stringify({ reason: 'Unassigned from Call Detail' }),
+                          });
+                          notify('Engineers unassigned; call returned to Pending Assignment', 'ok');
+                          await refreshPhase2();
+                        } catch (err) {
+                          notify(err instanceof ApiError ? err.message : 'Unable to unassign', 'err');
+                        }
+                      }}
+                    >
+                      Unassign All
+                    </button>
+                  )}
+                </div>
               </form>
             )}
 
